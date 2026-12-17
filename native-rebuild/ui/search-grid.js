@@ -101,7 +101,12 @@ export function mountSearchGrid(root,state) {
   surface.addEventListener("scroll",schedule,{passive:true});
   grid.addEventListener("keydown",keydown);
   function restoreFocus(id,index) {
-    if (items[index]?.id!==id) index=items.findIndex(item=>item.id===id);
+    if (items[index]?.id!==id) {
+      const found=items.findIndex(item=>item.id===id);
+      // The focused card may have been removed; keep keyboard focus on the
+      // result now occupying the same position.
+      index=found>=0 ? found : Math.min(Number.isInteger(index)?index:0,items.length-1);
+    }
     if (index<0 || disposed) return;
     const target=insert(index);
     target.focus({preventScroll:true});

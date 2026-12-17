@@ -326,6 +326,18 @@ void InvalidFiles(const fs::path& base) {
     Expect(State(fixture.session)["error"]=="WALLPAPER_IMPORT_PATH"&&fixture.Persisted().size()==3,
         "invalid UTF-16, NUL, empty and oversized paths cannot suppress a later valid file");
 }
+void ImportCancelAcknowledgesPage(const fs::path& base) {
+    ImportFixture fixture(base);
+    const auto before=State(fixture.session).value("revision",std::uint64_t{0});
+    lume::ui::WallpaperPageCommand command;command.action=Action::Import;
+    fixture.session.HandlePage(command);
+    Expect(Wait([&]{return State(fixture.session).value("revision",std::uint64_t{0})>before&&
+        !fixture.session.HasWork();}),"a cancelled import publishes a new idle revision");
+    const auto state=State(fixture.session);
+    Expect(state.value("status",std::string{})=="idle"&&state.value("error",std::string{}).empty()&&
+        fixture.Persisted().empty(),"a cancelled import leaves no error and imports nothing");
+    fixture.session.Shutdown();
+}
 void ImportLimit(const fs::path& base,unsigned deadlineMs=10000) {
     for(unsigned variant=0;variant<3;++variant) {
         ImportFixture fixture(base/std::to_string(variant));
@@ -993,6 +1005,7 @@ int main(int argc,char** argv) {
     run("observe-batch",ObserveBatch);
     run("completion-keeps-first-error",CompletionKeepsFirstError);
     run("shutdown-import",ShutdownImport);
+    run("import-cancel-acknowledges-page",ImportCancelAcknowledgesPage);
     if(argc==2&&std::string_view(argv[1])=="--imports-only") {
         Expect(fs::weakly_canonical(base).parent_path()==fs::weakly_canonical(fixtureRoot),
             "isolated import fixtures stay in their owned root");

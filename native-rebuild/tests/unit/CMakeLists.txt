@@ -862,6 +862,15 @@ target_link_libraries(lume-webview-host-test PRIVATE lume-core lume-platform-win
 lume_enable_native_warnings(lume-webview-host-test)
 add_test(NAME lume-webview-host-test COMMAND lume-webview-host-test)
 
+add_executable(lume-webview-thumbnails-test webview_thumbnails_test.cpp)
+target_compile_features(lume-webview-thumbnails-test PRIVATE cxx_std_17)
+target_compile_definitions(lume-webview-thumbnails-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_include_directories(lume-webview-thumbnails-test SYSTEM PRIVATE "${LUME_WEBVIEW2_PACKAGE}/build/native/include")
+target_link_libraries(lume-webview-thumbnails-test PRIVATE lume-page-window lume-core)
+lume_enable_native_warnings(lume-webview-thumbnails-test)
+add_test(NAME lume-webview-thumbnails-test COMMAND lume-webview-thumbnails-test)
+set_tests_properties(lume-webview-thumbnails-test PROPERTIES TIMEOUT 30)
+
 add_executable(lume-wallpaper-service-test wallpaper_service_test.cpp)
 target_compile_features(lume-wallpaper-service-test PRIVATE cxx_std_17)
 target_link_libraries(lume-wallpaper-service-test PRIVATE lume-core)

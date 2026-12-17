@@ -89,6 +89,9 @@ WallpaperSessionOptions WallpaperOptions(const DesktopApplicationOptions& option
 ApplicationSettingsOptions SettingsOptions(const DesktopApplicationOptions& options) {
     auto settings=options.applicationSettings;settings.verification=options.verification;return settings;
 }
+// A widget kind stays alive while any of its instances is still running.
+template<class T> auto ServiceRunning(const T& session, int) -> decltype(session.AnyRunning()) { return session.AnyRunning(); }
+template<class T> auto ServiceRunning(const T& session, long) -> decltype(session.Running()) { return session.Running(); }
 }
 struct DesktopApplication::State {
     void DrainMaterialCapturePermission() {
@@ -623,13 +626,7 @@ struct DesktopApplication::State {
             // The free slot starts from the defaults: its file goes, with the
             // backup the store would otherwise recover from.
             musicDesktopExtras[index].reset();
-            std::error_code error;
-            const auto file=std::filesystem::u8path(MusicDesktopExtraPath(index));
-            const auto name=file.filename().wstring();
-            std::vector<std::filesystem::path> stale;
-            for(std::filesystem::directory_iterator entry(file.parent_path(),error),end;!error&&entry!=end;entry.increment(error))
-                if(entry->path().filename().wstring().rfind(name,0)==0)stale.push_back(entry->path());
-            for(const auto& path:stale)std::filesystem::remove_all(path,error);
+            widget_files::RemoveSlotFiles(std::filesystem::u8path(MusicDesktopExtraPath(index)));
             auto session=MakeMusicDesktopExtra(index);
             session->Restore();
             session->HandleMessage(L"{\"version\":1,\"scope\":\"music-desktop\",\"action\":\"setEnabled\",\"value\":true}");
@@ -656,10 +653,10 @@ struct DesktopApplication::State {
         // Registration is startup order. Priorities preserve the production
         // teardown order independently of how features are declared below.
         lifecycle.Add({"wallpaper",150,start(wallpaper),stop(wallpaper),[this]{return wallpaper.HasWork();}});
-        lifecycle.Add({"clock",290,start(clock),stop(clock),[this]{return clock->Running();}});
-        lifecycle.Add({"calendar",280,start(calendar),stop(calendar),[this]{return calendar->Running();}});
+        lifecycle.Add({"clock",290,start(clock),stop(clock),[this]{return clock.AnyRunning();}});
+        lifecycle.Add({"calendar",280,start(calendar),stop(calendar),[this]{return calendar.AnyRunning();}});
         const auto widget=[&](const char* name, int order, auto& session){
-            lifecycle.Add({name,order,start(session),stop(session),[target=&session]{return target->Handle()!=nullptr;}});
+            lifecycle.Add({name,order,start(session),stop(session),[target=&session]{return ServiceRunning(*target,0);}});
         };
         widget("performance",250,performance);
         widget("spectrum",260,spectrum);
@@ -678,7 +675,11 @@ struct DesktopApplication::State {
             dynamicIsland.SetEnglish(english);TodoSheetWindow::SetEnglish(english);ControlCenterWindow::SetEnglish(english);dynamicIsland.Restore();
         },stop(dynamicIsland),[this]{return dynamicIsland.Running();}});
         lifecycle.Add({"music-desktop",70,[this]{if(!options.musicDesktop.path.empty()){musicDesktop.Restore();RestoreMusicDesktopExtras();}},
-            [this]{for(auto& extra:musicDesktopExtras)if(extra)extra->Shutdown();musicDesktop.Shutdown();return true;},[this]{return musicDesktop.Running();}});
+            [this]{for(auto& extra:musicDesktopExtras)if(extra)extra->Shutdown();musicDesktop.Shutdown();return true;},[this]{
+                if(musicDesktop.Running())return true;
+                for(const auto& extra:musicDesktopExtras)if(extra&&extra->Running())return true;
+                return false;
+            }});
         lifecycle.Add({"application-settings",142,start(applicationSettings),stop(applicationSettings),[this]{return applicationSettings.HasWork();}});
         lifecycle.Add({"diagnostic-jobs",10,{},stop(diagnosticJobs),{}});
         lifecycle.Add({"material-permission",20,{},[this]{materialPermission.Cancel();return true;},{}});
@@ -1184,8 +1185,8 @@ void DesktopApplication::Open(ManagerPage page){state_->Open(page);}
 void DesktopApplication::CloseManager(){state_->CloseManager();}
 void DesktopApplication::Exit(){state_->Exit();}
 void DesktopApplication::OnTray(TrayAction action){state_->Tray(action);}
-bool DesktopApplication::ClockRunning()const{return state_->clock->Running();}
-bool DesktopApplication::CalendarRunning()const{return state_->calendar->Running();}
+bool DesktopApplication::ClockRunning()const{return state_->clock.AnyRunning();}
+bool DesktopApplication::CalendarRunning()const{return state_->calendar.AnyRunning();}
 HWND DesktopApplication::CalendarHandle()const{return state_->calendar.Handle();}
 HWND DesktopApplication::ManagerHandle()const{return state_->window.Handle();}
 bool DesktopApplication::ManagerReady()const{return state_->ready&&state_->window.Handle();}

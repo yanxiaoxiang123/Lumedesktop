@@ -103,6 +103,22 @@ bool WriteFlushed(const fs::path& path, const std::string& value) {
     return false;
 #endif
 }
+// Replace the recovery copy only with a complete, validated manifest. The
+// caller decides when it is safe to advertise new records here.
+bool RefreshBackup(const fs::path& directory, const std::string& text) noexcept {
+    fs::path staging;
+    try {
+        staging = directory / ("library.json.bak." + Unique() + ".tmp");
+        if (!WriteFlushed(staging, text)) { std::error_code error; fs::remove(staging, error); return false; }
+        if (!AtomicReplace(staging, directory / "library.json.bak")) {
+            std::error_code error; fs::remove(staging, error); return false;
+        }
+        return true;
+    } catch (...) {
+        if (!staging.empty()) { std::error_code error; fs::remove(staging, error); }
+        return false;
+    }
+}
 std::string Lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
         [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); }); return value;
@@ -288,6 +304,23 @@ LibraryResult Library::Load() noexcept {
     } catch (...) { return Error("WALLPAPER_LIBRARY_INVALID"); }
 }
 
+const char* Library::EncodeManifest(std::string& text) const noexcept {
+    try {
+        if (root_.empty() || items_.size() > kMaxLibraryItems) return "WALLPAPER_LIBRARY_ROOT";
+        Json records = Json::array();
+        for (const auto& entry : items_) {
+            const auto path = fs::u8path(entry.localPath);
+            if (!Owned(root_, path, false)) return "WALLPAPER_LIBRARY_PATH";
+            records.push_back(ManifestRecord(entry));
+        }
+        Json manifest = {{"version", 1}};
+        manifest["items"] = std::move(records);
+        text = manifest.dump(2);
+        if (text.size() > kMaxLibraryBytes) return "WALLPAPER_LIBRARY_SIZE";
+        return nullptr;
+    } catch (...) { return "WALLPAPER_LIBRARY_SAVE"; }
+}
+
 LibraryResult Library::Save() noexcept {
     try {
         JournalLease lease;
@@ -303,21 +336,14 @@ LibraryResult Library::SaveManifest(bool initialBatch) noexcept {
         if (!staging.empty()) fs::remove(staging, error);
         if (!backupStaging.empty()) fs::remove(backupStaging, error);
     };
+    backupFresh_ = false;
+    primaryCommitted_ = false;
     try {
-        if (root_.empty() || items_.size() > kMaxLibraryItems) return Error("WALLPAPER_LIBRARY_ROOT");
+        std::string text;
+        if (const auto* error = EncodeManifest(text)) return Error(error);
         const auto directory = fs::u8path(root_);
         fs::create_directories(directory / "media");
         const auto target = directory / "library.json";
-        Json records = Json::array();
-        for (const auto& entry : items_) {
-            const auto path = fs::u8path(entry.localPath);
-            if (!Owned(root_, path, false)) return Error("WALLPAPER_LIBRARY_PATH");
-            records.push_back(ManifestRecord(entry));
-        }
-        Json manifest = {{"version", 1}};
-        manifest["items"] = std::move(records);
-        const auto text = manifest.dump(2);
-        if (text.size() > kMaxLibraryBytes) return Error("WALLPAPER_LIBRARY_SIZE");
         const auto primary = ReadManifest(root_, target);
         if (primary.state == ManifestState::Unsupported)
             return Error("WALLPAPER_LIBRARY_EXISTING_INVALID");
@@ -333,8 +359,14 @@ LibraryResult Library::SaveManifest(bool initialBatch) noexcept {
             }
         }
         staging = directory / ("library.json." + Unique() + ".tmp");
-        if (!WriteFlushed(staging, text)) return Error("WALLPAPER_LIBRARY_WRITE");
+        if (!WriteFlushed(staging, text)) {
+            cleanup();
+            return Error("WALLPAPER_LIBRARY_WRITE");
+        }
         if (primary.state == ManifestState::Valid) {
+            // Keep the previous good manifest as the backup before replacing
+            // the primary. The recovery copy is advanced to the new manifest
+            // only after that primary has been committed and verified.
             backupStaging = directory / ("library.json.bak." + Unique() + ".tmp");
             const bool created = WriteFlushed(backupStaging, primary.text);
             if (!created) backupStaging.clear();
@@ -342,6 +374,7 @@ LibraryResult Library::SaveManifest(bool initialBatch) noexcept {
                 cleanup();
                 return Error("WALLPAPER_LIBRARY_BACKUP");
             }
+            backupStaging.clear();
         } else if (primary.state == ManifestState::Invalid) {
             // Keep the damaged original for inspection without sacrificing the
             // validated backup used for recovery.
@@ -355,20 +388,19 @@ LibraryResult Library::SaveManifest(bool initialBatch) noexcept {
             cleanup();
             return Error("WALLPAPER_LIBRARY_REPLACE");
         }
+        staging.clear();
+        primaryCommitted_ = true;
+        // Confirm the committed bytes before advertising the same records in
+        // the recovery copy. Callers keep their import journal if this fails.
+        std::string written;
+        if (!Read(target, written) || written != text)
+            return Error("WALLPAPER_LIBRARY_VERIFY");
+        const bool wasRecovered = recovered_;
         recovered_ = false;
-        if (initialBatch && primary.state==ManifestState::Missing) {
-            // An empty library has no prior primary to back up. Keep a valid
-            // recovery copy after the very first multi-file commit as well.
-            // Once the primary is installed no failure may roll back its media.
-            try {
-                const auto backup = directory / "library.json.bak";
-                if (!fs::exists(backup)) {
-                    backupStaging = directory / ("library.json.bak." + Unique() + ".tmp");
-                    if (WriteFlushed(backupStaging,text) && !AtomicReplace(backupStaging,backup))
-                        cleanup();
-                }
-            } catch (...) {}
-        }
+        // The first save into an empty library has no earlier manifest to
+        // recover from; only a multi-file first batch creates that copy.
+        const bool recoveryCopy = primary.state != ManifestState::Missing || wasRecovered || initialBatch;
+        backupFresh_ = recoveryCopy ? RefreshBackup(directory, text) : true;
         return {true, {}, {}, {}};
     } catch (...) {
         cleanup();
@@ -448,10 +480,19 @@ LibraryResult Library::CopyLocal(const std::string& value, const std::atomic<boo
     }
 }
 
-LibraryResult Library::CommitCopies(std::size_t start) noexcept {
+LibraryResult Library::CommitCopies(std::size_t start,
+    std::vector<std::pair<std::string,std::string>>* failures) noexcept {
     if (items_.size()==start) return {true,{},{},{}};
     const auto saved=SaveManifest(!start && items_.size()>1);
     if (saved.ok) return saved;
+    if (primaryCommitted_) {
+        // The new primary was replaced but could not be verified. Never roll
+        // back or retry over it; report every copied item as uncommitted so
+        // callers keep their recovery journal.
+        if (failures) for (auto i=start;i<items_.size();++i)
+            failures->emplace_back(items_[i].item.id, saved.error);
+        return saved;
+    }
     // When the group cannot be persisted, retry in source order. This keeps
     // successes if a short-lived lock or a manifest limit affects only part
     // of the batch. Never reread sources that might have changed in the meantime.
@@ -464,7 +505,7 @@ LibraryResult Library::CommitCopies(std::size_t start) noexcept {
             LibraryResult first{true,{},{},{}};
             for (auto& copy:copies) {
                 items_.push_back(std::move(copy));
-                auto one=CommitCopies(items_.size()-1);
+                auto one=CommitCopies(items_.size()-1,failures);
                 if (!one.ok && first.ok) first=std::move(one);
             }
             return first;
@@ -474,6 +515,7 @@ LibraryResult Library::CommitCopies(std::size_t start) noexcept {
         try {
             std::error_code ignored;
             const auto path=fs::u8path(items_.back().localPath);
+            if (failures) failures->emplace_back(items_.back().item.id, saved.error);
             if(Owned(root_,path)) fs::remove(path,ignored);
         } catch(...) {}
         items_.pop_back();
@@ -523,6 +565,17 @@ LibraryResult Library::RecoverImports() noexcept {
         if(items_.size()!=start) {
             const auto saved=SaveManifest(!start && items_.size()>1);
             if(!saved.ok) { items_.resize(start); return saved; }
+            // The new primary is committed; keep the journal until the
+            // recovery copy advertises the same records.
+            if(!backupFresh_) return {true,{},{},{}};
+        } else {
+            // The primary already lists every recorded copy (replay after a
+            // completed replace). Advance the recovery copy before consuming
+            // the journal so a later corruption still recovers the batch.
+            std::string text;
+            if(const auto* error=EncodeManifest(text)) return Error(error);
+            if(!RefreshBackup(journal.parent_path(),text)) return {true,{},{},{}};
+            backupFresh_=true;
         }
         fs::remove(journal,ec);
         return {true,{},{},{}};
@@ -536,9 +589,30 @@ LibraryResult Library::ImportLocalBatch(const std::vector<std::string>& paths,
                                          const std::atomic<bool>* cancel) noexcept {
     if(paths.empty())return {true,{},{},{}};
     std::size_t start=items_.size();
-    LibraryResult first{true,{},{},{}};
+    // One outcome per source position. The earliest failing entry in source
+    // order is reported, so a later copy error cannot hide that earlier
+    // copies were never saved to the manifest.
+    std::vector<std::string> outcomes(paths.size());
+    const auto remember=[&](std::size_t index,const std::string& error){
+        if(outcomes[index].empty())outcomes[index]=error;
+    };
+    // Copies awaiting the batch commit: source position and item id.
+    std::vector<std::pair<std::size_t,std::string>> pending;
+    LibraryResult saved{true,{},{},{}};
+    const auto commit=[&]{
+        std::vector<std::pair<std::string,std::string>> failures;
+        saved=CommitCopies(start,&failures);
+        for(const auto& entry:pending){
+            const auto failed=std::find_if(failures.begin(),failures.end(),
+                [&](const auto& item){return item.first==entry.second;});
+            if(failed!=failures.end())remember(entry.first,failed->second);
+            else if(!saved.ok&&primaryCommitted_)remember(entry.first,saved.error);
+        }
+        pending.clear();
+        start=items_.size();
+    };
     fs::path journal,staging;
-    bool journalOwned=false;
+    bool journalOwned=false,failed=false;
     JournalLease lease;
     std::error_code ignored;
     try {
@@ -548,25 +622,37 @@ LibraryResult Library::ImportLocalBatch(const std::vector<std::string>& paths,
         if(lease.busy)return Error("WALLPAPER_BUSY");
         if(paths.size()==1)return ImportOne(paths.front(),cancel);
         bool batch=exclusive && fs::symlink_status(journal,ignored).type()==fs::file_type::not_found;
-        Json pending={{"version",1},{"type",kPendingType},{"items",Json::array()}};
+        Json pendingJournal={{"version",1},{"type",kPendingType},{"items",Json::array()}};
         std::size_t added=0;
-        for(const auto& path:paths) {
+        for(std::size_t index=0;index<paths.size();++index) {
             if(added>=kMaxImportFiles) {
-                if(first.ok)first=Error("WALLPAPER_IMPORT_LIMIT");
+                remember(index,"WALLPAPER_IMPORT_LIMIT");
                 break;
             }
-            const auto result=batch?CopyLocal(path,cancel):ImportOne(path,cancel);
+            const auto& path=paths[index];
+            if(!batch) {
+                const auto result=ImportOne(path,cancel);
+                if(!result.ok) {
+                    remember(index,result.error);
+                    if(result.error=="WALLPAPER_CANCELLED")break;
+                    continue;
+                }
+                ++added;
+                start=items_.size();
+                continue;
+            }
+            const auto result=CopyLocal(path,cancel);
             if(!result.ok) {
-                if(first.ok)first=result;
+                remember(index,result.error);
                 if(result.error=="WALLPAPER_CANCELLED")break;
                 continue;
             }
             ++added;
-            if(!batch) { start=items_.size(); continue; }
-            pending["items"].push_back(ManifestRecord(items_.back()));
+            pending.emplace_back(index,items_.back().item.id);
+            pendingJournal["items"].push_back(ManifestRecord(items_.back()));
             auto temporary=journal;
             temporary+="."+Unique()+".tmp";
-            if(WriteFlushed(temporary,pending.dump())) {
+            if(WriteFlushed(temporary,pendingJournal.dump())) {
                 staging=std::move(temporary);
                 if(AtomicReplace(staging,journal)) {
                     staging.clear();
@@ -578,18 +664,24 @@ LibraryResult Library::ImportLocalBatch(const std::vector<std::string>& paths,
             }
             // If the sidecar cannot be written, commit current work before
             // proceeding with the original per-file durability policy.
-            const auto saved=CommitCopies(start);
-            if(!saved.ok) { if(first.ok)first=saved; break; }
-            start=items_.size();
+            commit();
+            if(!saved.ok)break;
             batch=false;
         }
     } catch(...) {
         if(!staging.empty())fs::remove(staging,ignored);
-        if(first.ok)first=Error("WALLPAPER_IMPORT_FAILED");
+        failed=true;
     }
-    const auto saved=CommitCopies(start);
-    if(journalOwned)fs::remove(journal,ignored);
-    return first.ok?saved:first;
+    if(!pending.empty())commit();
+    if(failed&&std::none_of(outcomes.begin(),outcomes.end(),[](const auto& error){return !error.empty();}))
+        return Error("WALLPAPER_IMPORT_FAILED");
+    // Keep the journal while it is the only recoverable copy of the batch:
+    // after a committed replace whose recovery copy could not be refreshed,
+    // or when the replaced primary could not be verified.
+    if(journalOwned&&(saved.ok?backupFresh_:!primaryCommitted_))
+        fs::remove(journal,ignored);
+    for(const auto& error:outcomes) if(!error.empty()) return Error(error.c_str());
+    return saved.ok?saved:Error("WALLPAPER_IMPORT_FAILED");
 }
 
 std::optional<LibraryEntry> Library::Find(const std::string& id) const noexcept {

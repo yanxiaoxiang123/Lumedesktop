@@ -10,10 +10,49 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace lume::shell {
+namespace widget_files {
+inline std::wstring Lower(std::wstring value) {
+    for (auto& ch : value)
+        if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch + (L'a' - L'A'));
+    return value;
+}
+// Files a widget slot owns beside its settings file: the preference store's
+// backup, staging and quarantine copies plus the small per-widget sidecars.
+// Any other file that merely shares the name prefix belongs to the user.
+inline bool OwnedSlotFile(const std::wstring& name, const std::wstring& base) {
+    const auto lowerName = Lower(name), lowerBase = Lower(base);
+    if (lowerName == lowerBase) return true;
+    if (lowerName.size() <= lowerBase.size() || lowerName.compare(0, lowerBase.size(), lowerBase) != 0) return false;
+    const auto suffix = lowerName.substr(lowerBase.size());
+    static constexpr const wchar_t* known[] = {
+        L".bak", L".tmp", L".bak.tmp", L".corrupt",
+        L".timer", L".timer.tmp", L".event", L".event.tmp",
+        L".media", L".media.tmp", L".look", L".look.tmp",
+    };
+    for (const auto* value : known) if (suffix == value) return true;
+    constexpr std::wstring_view corrupt = L".corrupt.";
+    if (suffix.size() > corrupt.size() && std::wstring_view(suffix).substr(0, corrupt.size()) == corrupt)
+        return suffix.find_first_not_of(L"0123456789", corrupt.size()) == std::wstring::npos;
+    return false;
+}
+inline void RemoveSlotFiles(const std::filesystem::path& file) {
+    std::error_code error;
+    const auto base = file.filename().wstring();
+    std::vector<std::filesystem::path> stale;
+    for (std::filesystem::directory_iterator entry(file.parent_path(), error), end; !error && entry != end; entry.increment(error)) {
+        std::error_code statusError;
+        const auto status = entry->symlink_status(statusError);
+        if (statusError || status.type() != std::filesystem::file_type::regular) continue;
+        if (OwnedSlotFile(entry->path().filename().wstring(), base)) stale.push_back(entry->path());
+    }
+    for (const auto& path : stale) std::filesystem::remove(path, error);
+}
+}  // namespace widget_files
 // The widgets of one kind on the desktop. The first is the one the component
 // list switches on and off; the others are added with 新建 in a widget's
 // right-click menu and are gone again once closed. Each keeps its own
@@ -73,6 +112,13 @@ public:
     Session& Selected() { return *items_[Shown()]; }
     const Session& Selected() const { return *items_[Shown()]; }
     HWND Handle() const { return items_[0]->Handle(); }
+    // Whether any widget of the kind, the first or an added one, is on the
+    // desktop. Keep-alive checks must not end while only added ones remain.
+    bool AnyRunning() const {
+        for (const auto& item : items_)
+            if (item && item->Running()) return true;
+        return false;
+    }
 
     bool Restore() {
         const bool ok = items_[0]->Restore();
@@ -176,14 +222,9 @@ private:
     // store would otherwise recover from, a style file, a cache).
     void Forget(std::size_t index) const {
         if (!index || path_.empty()) return;
-        std::error_code error;
         const auto file = std::filesystem::u8path(Path(index));
         if (resetScope_ && glassKind_) resetScope_(platform::windows::glass_scope::ForInstance(glassKind_, static_cast<uint32_t>(index)));
-        const auto name = file.filename().wstring();
-        std::vector<std::filesystem::path> stale;
-        for (std::filesystem::directory_iterator entry(file.parent_path(), error), end; !error && entry != end; entry.increment(error))
-            if (entry->path().filename().wstring().rfind(name, 0) == 0) stale.push_back(entry->path());
-        for (const auto& path : stale) std::filesystem::remove_all(path, error);
+        widget_files::RemoveSlotFiles(file);
     }
     std::string Path(std::size_t index) const {
         return index ? path_ + ".instance-" + std::to_string(index) + ".json" : path_;

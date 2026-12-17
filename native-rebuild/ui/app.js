@@ -251,6 +251,9 @@ async function showApplicationSettings(section="general") {
       // Mounting replaces the page. Ignore an earlier load if the user has
       // already left or requested another section while styles were pending.
       if (disposed || visit!==settingsVisit) return;
+      // The first mount replaces the page content itself. Remember the list
+      // position before the grid leaves the document.
+      wallpaperScroll.capture(content);
       applicationSettings = mountApplicationSettings(content, {
         bridge,
         diagnostics,
@@ -350,7 +353,8 @@ function dispatch(event) {
         state.wallpaperSelection?.source===selection.source) {
         state=reduce(state,{type:"back"});
         render();
-      } else syncWallpaperControls(content,state,wallpaperPreview.playing);
+      } else if (state.view==="search") render();
+      else syncWallpaperControls(content,state,wallpaperPreview.playing);
       showNotice(t("壁纸已从我的壁纸移除","Wallpaper removed from My wallpapers."));
       return;
     }

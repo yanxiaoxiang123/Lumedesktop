@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace lume::wallpaper {
@@ -68,13 +69,19 @@ private:
     LibraryResult ImportOne(const std::string& path, const std::atomic<bool>* cancel) noexcept;
     LibraryResult CopyLocal(const std::string& path, const std::atomic<bool>* cancel) noexcept;
     LibraryResult RecoverImports() noexcept;
-    LibraryResult CommitCopies(std::size_t start) noexcept;
+    LibraryResult CommitCopies(std::size_t start,
+        std::vector<std::pair<std::string, std::string>>* failures = nullptr) noexcept;
+    const char* EncodeManifest(std::string& text) const noexcept;
     std::string root_;
     std::vector<LibraryEntry> items_;
     // Built on first lookup. The actor serializes all access, including reads.
     mutable std::unordered_map<std::string, std::size_t> byId_;
     ProtectedResolver protectedResolver_;
     bool recovered_ = false;
+    // The last committed primary was replaced by SaveManifest.
+    bool primaryCommitted_ = false;
+    // library.json.bak matches the last committed primary.
+    bool backupFresh_ = false;
 };
 
 } // namespace lume::wallpaper

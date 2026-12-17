@@ -300,6 +300,116 @@ void BatchRecovery(const std::filesystem::path& base) {
             "batch never leaks owned staging files or the writer lease");
 }
 }
+void BatchBackupSafety(const std::filesystem::path& base) {
+    namespace fs = std::filesystem;
+    const auto source = [&](const char* name, const char* content) {
+        const auto path = base / name;
+        WriteText(path, content);
+        return path;
+    };
+    const auto seed = source("safety-seed.jpg", "s");
+    const auto a = source("safety-a.jpg", "aa");
+    const auto b = source("safety-b.png", "bbb");
+    const auto bad = source("safety-bad.unknown", "cccc");
+    // Non-empty library, consecutive batch imports, then a damaged primary.
+    {
+        const auto root = base / "consecutive";
+        Library library(root.u8string());
+        Expect(library.Load().ok && library.ImportLocal(seed.u8string()).ok, "seed non-empty library");
+        Expect(library.ImportLocalBatch({a.u8string(), b.u8string()}).ok && library.Items().size() == 3,
+            "first batch into a non-empty library");
+        Expect(library.ImportLocalBatch({a.u8string(), b.u8string()}).ok && library.Items().size() == 5,
+            "second batch into a non-empty library");
+        Expect(FileText(root / "library.json.bak") == FileText(root / "library.json"),
+            "backup tracks the latest committed manifest");
+        WriteText(root / "library.json", "{");
+        Library check(root.u8string());
+        Expect(check.Load().ok && check.Recovered() && check.Items().size() == 5,
+            "damaged primary recovers every imported record");
+        Expect(std::distance(fs::directory_iterator(root / "media"), fs::directory_iterator{}) == 5,
+            "media files remain for every record");
+    }
+    // A backup that cannot be replaced before the commit rolls the batch back.
+    {
+        const auto root = base / "backup-locked";
+        Library library(root.u8string());
+        Expect(library.Load().ok && library.ImportLocal(seed.u8string()).ok && library.Save().ok,
+            "seed backup-locked library");
+        const auto primaryText = FileText(root / "library.json");
+        const auto backup = root / "library.json.bak";
+        const auto lock = CreateFileW(backup.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Expect(lock != INVALID_HANDLE_VALUE, "lock backup against replacement");
+        const auto refused = library.ImportLocalBatch({a.u8string(), b.u8string()});
+        CloseHandle(lock);
+        Expect(!refused.ok && refused.error == "WALLPAPER_LIBRARY_BACKUP" && library.Items().size() == 1 &&
+            FileText(root / "library.json") == primaryText && FileText(backup) == primaryText &&
+            !fs::exists(root / "library.import.pending") &&
+            std::distance(fs::directory_iterator(root / "media"), fs::directory_iterator{}) == 1,
+            "backup failure before replace keeps the old primary and rolls back copies");
+    }
+    // A backup refresh failure after the commit retains the import journal.
+    {
+        const auto root = base / "backup-stale";
+        Library library(root.u8string());
+        Expect(library.Load().ok && library.ImportLocal(seed.u8string()).ok && library.Save().ok,
+            "seed backup-stale library");
+        WriteText(root / "library.json", "{");
+        Library recovered(root.u8string());
+        Expect(recovered.Load().ok && recovered.Recovered() && recovered.Items().size() == 1,
+            "recover from backup before the stale-backup import");
+        const auto backup = root / "library.json.bak";
+        const auto lock = CreateFileW(backup.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Expect(lock != INVALID_HANDLE_VALUE, "lock backup during commit");
+        const auto imported = recovered.ImportLocalBatch({a.u8string(), b.u8string()});
+        CloseHandle(lock);
+        const auto journal = root / "library.import.pending";
+        Expect(imported.ok && recovered.Items().size() == 3, "committed batch succeeds while backup is locked");
+        Expect(fs::exists(journal) && FileText(root / "library.json.bak") != FileText(root / "library.json"),
+            "journal is retained until the recovery copy matches the new primary");
+        Library reopened(root.u8string());
+        Expect(reopened.Load().ok && reopened.Items().size() == 3 && !fs::exists(journal) &&
+            FileText(root / "library.json.bak") == FileText(root / "library.json"),
+            "replay after the lock clears refreshes the backup and consumes the journal");
+        WriteText(root / "library.json", "{");
+        Library check(root.u8string());
+        Expect(check.Load().ok && check.Recovered() && check.Items().size() == 3,
+            "recovery copy contains the committed batch");
+    }
+    // The earliest source item decides the reported error.
+    {
+        const auto root = base / "error-order";
+        Library library(root.u8string());
+        Expect(library.Load().ok && library.ImportLocal(seed.u8string()).ok, "seed error-order library");
+        const auto primary = root / "library.json";
+        const auto hold = [&] {
+            const auto handle = CreateFileW(primary.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Expect(handle != INVALID_HANDLE_VALUE, "lock primary manifest");
+            return handle;
+        };
+        auto lock = hold();
+        auto refused = library.ImportLocalBatch({a.u8string(), b.u8string(), bad.u8string()});
+        CloseHandle(lock);
+        Expect(!refused.ok && refused.error == "WALLPAPER_LIBRARY_REPLACE" && library.Items().size() == 1 &&
+            !fs::exists(root / "library.import.pending"),
+            "a trailing format error cannot hide an earlier save failure");
+        lock = hold();
+        refused = library.ImportLocalBatch({a.u8string(), b.u8string(), std::string{}});
+        CloseHandle(lock);
+        Expect(!refused.ok && refused.error == "WALLPAPER_LIBRARY_REPLACE" && library.Items().size() == 1,
+            "a trailing empty path cannot hide an earlier save failure");
+        lock = hold();
+        refused = library.ImportLocalBatch({bad.u8string(), a.u8string()});
+        CloseHandle(lock);
+        Expect(!refused.ok && refused.error == "WALLPAPER_IMPORT_FORMAT" && library.Items().size() == 1,
+            "an earlier format error stays the reported failure");
+        const auto mixed = library.ImportLocalBatch({a.u8string(), b.u8string(), bad.u8string()});
+        Expect(!mixed.ok && mixed.error == "WALLPAPER_IMPORT_FORMAT" && library.Items().size() == 3,
+            "valid copies survive a later invalid entry and report its error");
+    }
+}
 int main() {
     const auto fixtureRoot = std::filesystem::absolute(std::filesystem::current_path() / "build-artifacts" / "fixtures");
     const auto base = fixtureRoot /
@@ -310,6 +420,7 @@ int main() {
     LibraryLifecycle(base);
     LibraryBackupRecovery(base);
     BatchRecovery(base);
+    BatchBackupSafety(base);
     // Only this test's uniquely created temporary directory is removed.
     Expect(std::filesystem::weakly_canonical(base).parent_path() ==
         std::filesystem::weakly_canonical(fixtureRoot), "fixture cleanup remains in explicitly owned directory");

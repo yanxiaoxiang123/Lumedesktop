@@ -109,7 +109,18 @@ int main() {
 
         // The freed slot starts over from the defaults.
         forgotten.clear();
+        // Reusing the slot removes only files the widget owns; user files that
+        // merely share the name prefix stay.
+        const auto ownedBackup = std::filesystem::u8path(second.u8string() + ".bak");
+        const auto ownedLook = std::filesystem::u8path(second.u8string() + ".look");
+        const auto userBackup = std::filesystem::u8path(second.u8string() + ".manual-backup");
+        const auto userNotes = std::filesystem::u8path(second.u8string() + ".notes");
+        { std::ofstream(ownedBackup) << "{}"; std::ofstream(ownedLook) << "{}";
+          std::ofstream(userBackup) << "{}"; std::ofstream(userNotes) << "{}"; }
         f.group.Create();
+        Expect(!std::filesystem::exists(ownedBackup) && !std::filesystem::exists(ownedLook) &&
+               std::filesystem::exists(userBackup) && std::filesystem::exists(userNotes),
+               "reusing a slot removes only files the widget owns, not same-prefix user files");
         Expect(forgotten.size() == 1 && forgotten[0] == scope::ForInstance(scope::Almanac, 1), "reusing a slot forgets its glass settings too");
         Pump();
         reply = f.group.HandlePage(Instance(2));
@@ -281,17 +292,19 @@ int main() {
         reply = clocks.HandlePage(PageCommand::ClockSimple);
         Expect(reply && clocks.Selected().Snapshot().style == "simple" && clocks->Snapshot().style == "welfare", "a style chosen for the second leaves the first alone");
         // The page's size slider moves in single percents; sizes are kept in tens.
-        reply = clocks.HandlePage(static_cast<PageCommand>(static_cast<int>(PageCommand::ClockScaleFirst) + 137 - 50));
+        reply = clocks.HandlePage(static_cast<PageCommand>(static_cast<int>(PageCommand::ClockScaleFirst) + 137 - 40));
         Expect(reply && clocks.Selected().Snapshot().Active().scale == 140 && clocks->Snapshot().Active().scale == 100, "and so does its size");
         Expect(saved.size() == 2 && saved[clockPath].style == "welfare", "each time widget saved its own settings");
         reply = clocks.HandlePage(PageCommand::ClockDisable, clocks.Handle());
         Expect(reply && Has(*reply, L"\"instance\":1,\"instances\":1}") && !clocks->Running() && clocks.Selected().Running(),
                "closing the first time widget leaves only the enabled second in the settings count");
+        Expect(clocks.AnyRunning(), "keep-alive sees the added time widget while the first is closed");
         reply = clocks.HandlePage(PageCommand::ClockEnable, clocks.Handle());
         Expect(reply && Has(*reply, L"\"instance\":2,\"instances\":2}") && clocks->Running(),
                "the first time widget can be enabled again while the second remains selected");
         reply = clocks.HandlePage(PageCommand::ClockDisable, clocks.Selected().Handle());
         Expect(reply && Has(*reply, L"\"instance\":1,\"instances\":1}") && clocks->Running(), "closing the second time widget leaves the first running");
+        Expect(clocks.AnyRunning(), "keep-alive sees the first time widget after the second is closed");
         clocks.Shutdown();
     }
     std::filesystem::remove_all(root, error);

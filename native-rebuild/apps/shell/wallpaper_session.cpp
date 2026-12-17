@@ -784,6 +784,14 @@ struct WallpaperSession::Impl {
             });
         });
     }
+    // The file picker returned nothing: acknowledge the page's import request
+    // with a fresh idle revision so it leaves the saving state. A cancelled
+    // selection is not an error.
+    void CancelImport() {
+        if(stopping)return;
+        error.clear();
+        Publish();
+    }
     void Command(const ui::WallpaperPageCommand& command,const std::string& imported,
         std::uint64_t requestCancellation) {
         error.clear();
@@ -1330,7 +1338,15 @@ bool WallpaperSession::SetBalancedMode(bool enabled){return impl_->SetBalancedMo
 void WallpaperSession::HandlePage(const ui::WallpaperPageCommand& command,HWND owner) {
     if(impl_->stopping)return;
     std::string path;
-    if(command.action==Action::Import){if(impl_->options.verification)return;path=ChooseMedia(owner);if(path.empty())return;}
+    if(command.action==Action::Import){
+        if(!impl_->options.verification)path=ChooseMedia(owner);
+        if(path.empty()) {
+            // Cancelling the picker produces no state of its own. Publish an
+            // idle snapshot with a new revision so the page can leave "saving".
+            impl_->Enqueue([self=impl_.get()]{self->CancelImport();});
+            return;
+        }
+    }
     const auto requestCancellation=impl_->operationCancellation.load();
     impl_->Enqueue([self=impl_.get(),command,path=std::move(path),requestCancellation]{
         self->Command(command,path,requestCancellation);

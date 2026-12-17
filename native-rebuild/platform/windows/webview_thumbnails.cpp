@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstring>
 #include <deque>
+#include <mutex>
+#include <thread>
 
 namespace lume::platform::windows {
 using webview_detail::ComPtr;
@@ -66,6 +68,9 @@ bool Share(ICoreWebView2Environment* environment, ICoreWebView2* view,
 }
 
 struct WebViewThumbnails::Work {
+    // Guards window: the decode callback only posts while it is attached, and
+    // detaching waits for any post already in flight to finish.
+    std::mutex mutex;
     HWND window;
     std::filesystem::path directory;
     PTP_WORK task;
@@ -83,6 +88,18 @@ struct WebViewThumbnails::Work {
             CloseThreadpoolWork(task);
         }
     }
+    // Called on the UI thread when the window stops using these thumbnails.
+    // After this returns a late decode cannot post to the old window.
+    void Detach() {
+        cancelled=true;
+        pending.clear();
+        std::lock_guard<std::mutex> lock(mutex);
+        window=nullptr;
+    }
+    void NotifyReady() {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (window) PostMessageW(window,Ready,0,0);
+    }
     // One active decode, no private idle thread, no COM pointers in the queue.
     static void CALLBACK Decode(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) {
         auto& work=*static_cast<Work*>(context);
@@ -93,7 +110,7 @@ struct WebViewThumbnails::Work {
             CoUninitialize();
         }
         work.done=true;
-        PostMessageW(work.window,Ready,0,0);
+        work.NotifyReady();
     }
     void Start() {
         if (current.token || pending.empty() || !task) return;
@@ -106,8 +123,21 @@ struct WebViewThumbnails::Work {
 };
 
 WebViewThumbnails::WebViewThumbnails()=default;
-WebViewThumbnails::~WebViewThumbnails()=default;
-void WebViewThumbnails::Stop() { work_.reset(); }
+WebViewThumbnails::~WebViewThumbnails(){Stop();}
+void WebViewThumbnails::Stop() {
+    if (!work_) return;
+    auto work=std::move(work_);
+    work->Detach();
+    // A synchronous file read already in progress cannot be interrupted.
+    // Waiting for the threadpool callback here would stall the window's close
+    // path, so the unfinished work finishes and closes itself off the UI thread.
+    try {
+        std::thread([work=std::move(work)]() mutable { work.reset(); }).detach();
+    } catch (...) {
+        // Thread creation failed: fall back to the synchronous wait.
+        work.reset();
+    }
+}
 void WebViewThumbnails::Cancel() {
     if (!work_) return;
     work_->cancelled=true;

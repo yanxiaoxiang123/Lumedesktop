@@ -18,7 +18,9 @@ export function createWallpaperScrollMemory() {
       if (!current || !grid) return;
       const focused=root.ownerDocument?.activeElement;
       const id=focused && grid.contains(focused) ? focused.dataset.wallpaperId : undefined;
-      positions.set(current.view,{key:current.key,top:grid.scrollTop,id,index:focused?.dataset.resultIndex});
+      const index=focused?.dataset.resultIndex ??
+        (id ? Array.from(grid.querySelectorAll("[data-wallpaper-id]")).indexOf(focused) : undefined);
+      positions.set(current.view,{key:current.key,top:grid.scrollTop,id,index});
     },
     restore(root,state,searchGrid) {
       current=listContext(state);
@@ -32,8 +34,12 @@ export function createWallpaperScrollMemory() {
       // from the search input while the user is changing the query.
       if (!sameList || !saved.id || root.ownerDocument.activeElement!==root.ownerDocument.body) return;
       if (searchGrid) searchGrid.restoreFocus(saved.id,Number(saved.index));
-      else Array.from(grid.querySelectorAll("[data-wallpaper-id]"))
-        .find(node=>node.dataset.wallpaperId===saved.id)?.focus({preventScroll:true});
+      else {
+        const cards=Array.from(grid.querySelectorAll("[data-wallpaper-id]"));
+        const node=cards.find(node=>node.dataset.wallpaperId===saved.id) ||
+          (Number.isInteger(saved.index) ? cards[saved.index] : null);
+        node?.focus({preventScroll:true});
+      }
     },
     reset() {
       if (current) positions.delete(current.view);

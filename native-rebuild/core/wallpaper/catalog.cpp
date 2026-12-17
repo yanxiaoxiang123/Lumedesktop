@@ -121,13 +121,8 @@ std::string MediaExtension(const CatalogItem& item) noexcept {
     } catch (...) { return {}; }
 }
 
-CatalogResult ParseCatalog(const std::string& json) noexcept {
+CatalogResult ParseCatalogRoot(const Json& root) noexcept {
     try {
-        if (json.empty() || json.size() > kMaxCatalogBytes) return {{}, "WALLPAPER_CATALOG_SIZE"};
-        auto root = Json::parse(json, [](int depth, Json::parse_event_t, Json&) {
-            if (depth > 24) throw std::invalid_argument("catalog depth");
-            return true;
-        });
         if (!root.is_object() || !root.contains("wallpapers") ||
             !root["wallpapers"].is_array() || root["wallpapers"].size() > kMaxLibraryItems)
             return {{}, "WALLPAPER_CATALOG_SCHEMA"};
@@ -196,6 +191,16 @@ CatalogResult ParseCatalog(const std::string& json) noexcept {
             result.items.push_back(std::move(item));
         }
         return result;
+    } catch (...) { return {{}, "WALLPAPER_CATALOG_INVALID"}; }
+}
+CatalogResult ParseCatalog(const std::string& json) noexcept {
+    try {
+        if (json.empty() || json.size() > kMaxCatalogBytes) return {{}, "WALLPAPER_CATALOG_SIZE"};
+        auto root = Json::parse(json, [](int depth, Json::parse_event_t, Json&) {
+            if (depth > 24) throw std::invalid_argument("catalog depth");
+            return true;
+        });
+        return ParseCatalogRoot(root);
     } catch (...) { return {{}, "WALLPAPER_CATALOG_INVALID"}; }
 }
 
@@ -281,7 +286,7 @@ CatalogCacheStatus CatalogCache::Load() noexcept {
         const auto images = root["imageCatalogLoaded"].get<bool>();
         const auto videos = root["videoCatalogLoaded"].get<bool>();
         if (!images && !videos) return CacheError("WALLPAPER_CATALOG_CACHE_SCHEMA");
-        auto parsed = ParseCatalog(text);
+        auto parsed = ParseCatalogRoot(root);
         if (!parsed.error.empty()) return CacheError("WALLPAPER_CATALOG_CACHE_CATALOG");
         for (const auto& item : parsed.items) {
             if ((item.kind == MediaKind::Image && !images) || (item.kind == MediaKind::Video && !videos))
@@ -321,7 +326,7 @@ CatalogCacheStatus CatalogCache::Save(const CatalogResult& refreshed) noexcept {
         const auto videos = videoCatalogLoaded_ || refreshed.videoCatalogLoaded;
         auto snapshot = Json{{"version", 1}, {"imageCatalogLoaded", images},
             {"videoCatalogLoaded", videos}, {"wallpapers", records}};
-        auto parsed = ParseCatalog(snapshot.dump());
+        auto parsed = ParseCatalogRoot(snapshot);
         if (!parsed.error.empty()) return CacheError("WALLPAPER_CATALOG_CACHE_CATALOG");
         ApplyOfficialCatalogPolicy(parsed.items);
         snapshot["wallpapers"] = Json::array();

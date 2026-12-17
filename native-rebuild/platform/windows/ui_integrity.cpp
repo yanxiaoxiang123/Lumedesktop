@@ -3,7 +3,9 @@
 #include <bcrypt.h>
 #include <array>
 #include <algorithm>
+#include <atomic>
 #include <fstream>
+#include <thread>
 
 namespace lume::platform::windows {
 namespace {
@@ -25,9 +27,14 @@ struct Hash {
     BCRYPT_HASH_HANDLE hash=nullptr;
     Hash(){
         if(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,nullptr,0)>=0)
-            BCryptCreateHash(algorithm,&hash,nullptr,0,nullptr,0,0);
+            Reset();
     }
     ~Hash(){if(hash)BCryptDestroyHash(hash);if(algorithm)BCryptCloseAlgorithmProvider(algorithm,0);}
+    bool Reset(){
+        if(!algorithm)return false;
+        if(hash){BCryptDestroyHash(hash);hash=nullptr;}
+        return BCryptCreateHash(algorithm,&hash,nullptr,0,nullptr,0,0)>=0;
+    }
     bool Add(const void* data,ULONG length){return hash&&BCryptHashData(hash,static_cast<PUCHAR>(const_cast<void*>(data)),length,0)>=0;}
     std::string Finish(){
         std::array<UCHAR,32> digest{};
@@ -59,7 +66,7 @@ bool Directory(const fs::path& root,bool create){
     }
     return true;
 }
-bool Matches(const fs::path& root,const UiIntegrityEntry& entry){
+bool Matches(const fs::path& root,const UiIntegrityEntry& entry,Hash& hash){
     const auto path=root/fs::path(entry.relative);
     if(!Directory(path.parent_path(),false))return false;
     Handle file(CreateFileW(Native(path).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
@@ -68,13 +75,41 @@ bool Matches(const fs::path& root,const UiIntegrityEntry& entry){
     if(file.value==INVALID_HANDLE_VALUE||!GetFileInformationByHandle(file.value,&info)||
         (info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))||
         ((static_cast<std::uint64_t>(info.nFileSizeHigh)<<32)|info.nFileSizeLow)!=entry.bytes)return false;
-    Hash hash;std::array<unsigned char,65536> buffer{};DWORD read=0;
+    if(!hash.Reset())return false;
+    std::array<unsigned char,65536> buffer{};DWORD read=0;
     for(;;){
         if(!ReadFile(file.value,buffer.data(),static_cast<DWORD>(buffer.size()),&read,nullptr))return false;
         if(!read)break;
         if(!hash.Add(buffer.data(),read))return false;
     }
     return hash.Finish()==entry.sha256;
+}
+bool Matches(const fs::path& root,const UiIntegrityEntry& entry){
+    Hash hash;
+    return Matches(root,entry,hash);
+}
+void VerifyAll(const fs::path& root,const std::vector<UiIntegrityEntry>& entries,
+    UiIntegrityResult& result){
+    const auto workers=entries.size()<16?1u:std::clamp(std::thread::hardware_concurrency(),1u,8u);
+    std::atomic<std::size_t> next{0},first{entries.size()},damaged{0};
+    auto verify=[&]{
+        Hash hash;
+        for(std::size_t index=next.fetch_add(1);index<entries.size();index=next.fetch_add(1)){
+            if(Matches(root,entries[index],hash))continue;
+            ++damaged;
+            auto current=first.load();
+            while(index<current&&!first.compare_exchange_weak(current,index)){}
+        }
+    };
+    if(workers==1)verify();
+    else{
+        std::vector<std::thread> pool;
+        pool.reserve(workers);
+        for(unsigned index=0;index<workers;++index)pool.emplace_back(verify);
+        for(auto& thread:pool)thread.join();
+    }
+    result.damaged=static_cast<unsigned>(damaged.load());
+    if(result.damaged)result.failedFile=entries[first.load()].relative;
 }
 bool CopyVerified(const fs::path& source,const fs::path& cache,const UiIntegrityEntry& entry){
     const auto from=source/fs::path(entry.relative),to=cache/fs::path(entry.relative);
@@ -117,17 +152,18 @@ UiIntegrityResult PrepareUiDirectory(const fs::path& ui,const fs::path& backup,c
     if(entries.empty()){result.failedFile=L"UI manifest";return result;}
     for(const auto& entry:entries){
         if(!Relative(entry)){result.failedFile=L"UI manifest";return result;}
-        if(!Matches(ui,entry)){
-            if(result.failedFile.empty())result.failedFile=entry.relative;
-            ++result.damaged;
-        }
     }
+    VerifyAll(ui,entries,result);
     if(!result.damaged){result.directory=ui;return result;}
     // The installer already flushed and verified this independent copy. Prefer
     // it directly when intact: recovery must not copy the entire asset tree at boot.
-    if(std::all_of(entries.begin(),entries.end(),[&](const auto& entry){return Matches(backup,entry);})){result.directory=backup;result.recovered=true;result.failedFile.clear();return result;}
+    UiIntegrityResult backupCheck;
+    VerifyAll(backup,entries,backupCheck);
+    if(!backupCheck.damaged){result.directory=backup;result.recovered=true;result.failedFile.clear();return result;}
     if(cache.empty())return result;
-    const bool cached=std::all_of(entries.begin(),entries.end(),[&](const auto& entry){return Matches(cache,entry);});
+    UiIntegrityResult cacheCheck;
+    VerifyAll(cache,entries,cacheCheck);
+    const bool cached=!cacheCheck.damaged;
     if(!cached){
         if(!Directory(cache,true))return result;
         for(const auto& entry:entries){

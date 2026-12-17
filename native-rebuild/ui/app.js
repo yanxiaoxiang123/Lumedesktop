@@ -31,7 +31,6 @@ import {updateClockPreview} from './clock.js';
 import {mountRadialShortcut} from './radial.js';
 import {mountDockSummonShortcut,syncDockControls} from './dock.js';
 import {islandStatus,syncIslandControls,validIslandHoverDelay,previewIslandHoverDelay} from './dynamic-island.js';
-import {createComponentSettingsController} from './component-settings.js';
 import {createComponentSettingsCommands} from './component-settings-commands.js';
 import {mountOrganizerTitleEditor} from './organizer.js';
 import {islandStyleWidgets} from './island-styles.js';
@@ -64,12 +63,12 @@ import {createWallpaperPreloader} from './wallpaper-preloader.js';
 import { mountWallpaperDrop } from "./wallpaper-drop.js";
 import {createMusicDesktop,musicDesktopPage,syncMusicDesktopSettings} from './music-desktop.js';
 import { createWallpaperScrollMemory } from "./wallpaper-navigation.js";
-import { mountApplicationSettings } from "./application-settings.js";
 import { createNoticeController } from "./notice.js";
 import { createLumeModalController } from "./lume-modal.js";
 import { createDailyUpdateReminder } from "./daily-update-reminder.js";
 import { setLanguage, t } from "./localization.js";
 import { DIAGNOSTICS_ENABLED, createDiagnosticsRecorder, buildDiagnosticReport, diagnosticReportText } from "./diagnostics.js";
+import { primaryShell } from "./management.js";
 const bridge = createBridge();
 const diagnosticsRecorder = createDiagnosticsRecorder({enabled:DIAGNOSTICS_ENABLED});
 const announcedDiagnosticMismatches=new Set();
@@ -97,14 +96,20 @@ let state = initialState(),
   tab = "settings",
   activeDropZone = "",
   applicationSettingsSection = "general",
+  applicationSettings = null,
+  applicationSettingsLoading = null,
   initialized = false;
 const content = document.querySelector("#content"),
   app = document.querySelector("#app"),
   notice = document.querySelector("#notice");
+const componentViews = new Set(["clock","calendar","performance","spectrum","todayTodo","almanac",
+  "pomodoro","countdown","moments","weather","organizer","icons","taskbar","minimize","dock","dynamicIsland","radial"]);
+let componentSettings = null, componentSettingsLoading = null;
 const interactionMotion=mountInteractionMotion(app);
 const notices = createNoticeController(notice);
 let wallpaperPreviewLease=null,wallpaperPreviewIntent=null,wallpaperPendingRemove=null;
 let wallpaperStatsId="";
+let wallpaperCatalogPageLoaded=false;
 const wallpaperPreloader=createWallpaperPreloader({onSuccess:rememberWallpaperAssetSuccess,onFailure:rememberWallpaperAssetFailure});
 let rememberedHomeView=null;
 const wallpaperScroll=createWallpaperScrollMemory();
@@ -161,15 +166,34 @@ const dockSummonShortcut=mountDockSummonShortcut(content,{
   getState:()=>state,onShortcut:code=>request('dock','summonShortcut',code),
   onCaptureChange:active=>bridge.send('dock','summonCapture',active),
 });
-const componentSettings=createComponentSettingsController({
-  root:content,showNotice,
-  afterSync:(scope,nextState)=>{
-    if(scope==='radial'||scope==='all')radialShortcut.sync();
-    if(scope==='dock'||scope==='all')dockSummonShortcut.sync();
-    if(scope==='all')syncWallpaperControls(content,nextState,wallpaperPreview.playing);
-    unmountChoice.refresh();
-  },
-});
+function ensureComponentSettings() {
+  if (componentSettings) return Promise.resolve(componentSettings);
+  if (!componentSettingsLoading) {
+    componentSettingsLoading = import("./component-settings.js").then(({ createComponentSettingsController }) => {
+      componentSettings = createComponentSettingsController({
+        root: content,
+        showNotice,
+        afterSync: (scope, nextState) => {
+          if (scope === "radial" || scope === "all") radialShortcut.sync();
+          if (scope === "dock" || scope === "all") dockSummonShortcut.sync();
+          if (scope === "all") syncWallpaperControls(content, nextState, wallpaperPreview.playing);
+          unmountChoice.refresh();
+        },
+      });
+      return componentSettings;
+    }).catch(error => {
+      componentSettingsLoading = null;
+      throw error;
+    });
+  }
+  return componentSettingsLoading;
+}
+function showComponentSettingsLoading() {
+  content.innerHTML = `<div class="settings settings--sidebar"><div class="settings-card"><div class="settings-body"><p class="status">${t("正在打开设置…","Opening settings…")}</p></div></div></div>`;
+  ensureComponentSettings().then(() => {
+    if (initialized && componentViews.has(state.view)) render();
+  }).catch(() => showNotice(t("组件设置暂时无法打开，请重试","Widget settings could not be opened. Please try again.")));
+}
 // A per-style key such as "pulse.barWidth" becomes v1|spectrum|pulse|barWidth|N.
 const unmountRanges=mountSettingsRanges(content,(scope,key,value)=>request(scope,...key.split('.'),value));
 const todoBoards=mountTodoBoards(content,{bridge});
@@ -204,18 +228,18 @@ const titlebar = mountTitlebar(
   document.querySelector("#titlebar"),
   bridge,
   notify,
-  { onSettings: showApplicationSettings, onLogout: () => applicationSettings.logout() },
+  { onSettings: showApplicationSettings, onLogout: () => applicationSettings ? applicationSettings.logout() : bridge.account("logout", {}) },
 );
 const modal = createLumeModalController(document, {
   onLogin: () => showApplicationSettings("user"),
   onUpdateDownload: () => {
-    const accepted = applicationSettings.downloadUpdate();
+    const accepted = applicationSettings?.downloadUpdate() || false;
     if (!accepted)
       showNotice(t("暂时无法开始更新，请稍后重试","Could not start the update. Please try again."));
     return accepted;
   },
   onUpdateInstall: () => {
-    const accepted = applicationSettings.installUpdate();
+    const accepted = applicationSettings?.installUpdate() || false;
     if (!accepted)
       showNotice(t("暂时无法安装更新，请稍后重试","Could not install the update. Please try again."));
     return accepted;
@@ -223,31 +247,47 @@ const modal = createLumeModalController(document, {
 });
 const dailyUpdateReminder = createDailyUpdateReminder(update =>
   state.visible && modal.showPageUpdateReminder(update));
-const applicationSettings = mountApplicationSettings(content, {
-  bridge,
-  diagnostics,
-  getDiagnosticsContext: () => ({
-    language: document.documentElement.lang || "zh-CN",
-    view: state.view,
-  }),
-  onUpdateChange: (update, busy, updateReminders) => {
-    modal.syncUpdate(update, busy, false);
-    dailyUpdateReminder.observe(update, busy, updateReminders);
-  },
-  onAccountBusyChange: (busy) => titlebar.setAccountBusy(busy),
-  onBack: () => dispatch({ type: "back" }),
-  onLanguage: (language) => {
-    setLanguage(language);
-    document.documentElement.lang = language;
-    titlebar.setLanguage(language);
-    modal.setLanguage(language);
-    if (initialized && state.view !== "applicationSettings") render();
-  },
-});
+function applyLanguage(language) {
+  const next = ["zh-CN", "zh-TW", "en"].includes(language) ? language : "zh-CN";
+  setLanguage(next);
+  document.documentElement.lang = next;
+  titlebar.setLanguage(next);
+  modal.setLanguage(next);
+  if (initialized && state.view !== "applicationSettings") render();
+}
+function ensureApplicationSettings() {
+  if (applicationSettings) return Promise.resolve(applicationSettings);
+  if (!applicationSettingsLoading) {
+    applicationSettingsLoading = import("./application-settings.js").then(({ mountApplicationSettings }) => {
+      applicationSettings = mountApplicationSettings(content, {
+        bridge,
+        diagnostics,
+        getDiagnosticsContext: () => ({
+          language: document.documentElement.lang || "zh-CN",
+          view: state.view,
+        }),
+        onUpdateChange: (update, busy, updateReminders) => {
+          modal.syncUpdate(update, busy, false);
+          dailyUpdateReminder.observe(update, busy, updateReminders);
+        },
+        onAccountBusyChange: (busy) => titlebar.setAccountBusy(busy),
+        onBack: () => dispatch({ type: "back" }),
+        onLanguage: applyLanguage,
+      });
+      return applicationSettings;
+    }).catch(error => {
+      applicationSettingsLoading = null;
+      throw error;
+    });
+  }
+  return applicationSettingsLoading;
+}
 function showApplicationSettings(section = "general") {
   applicationSettingsSection = ["general", "performance", "user", "diagnostics", "support", "about"].includes(section) ? section : "general";
-  if (state.view === "applicationSettings") applicationSettings.show(applicationSettingsSection);
-  else dispatch({ type: "navigate", view: "applicationSettings" });
+  return ensureApplicationSettings().then(controller => {
+    if (state.view === "applicationSettings") controller.show(applicationSettingsSection);
+    else dispatch({ type: "navigate", view: "applicationSettings" });
+  }).catch(() => showNotice(t("应用设置暂时无法打开，请重试","App settings could not be opened. Please try again.")));
 }
 function openMusicDesktopSettings() {
   tab='settings';
@@ -329,7 +369,7 @@ function dispatch(event) {
     updateHomeCarousel(content, state);
     carouselTimer.dispose();
     updateVisibility();
-  } else if (componentSettings.receive(event,previousState,state)) {
+  } else if (componentSettings?.receive(event,previousState,state)) {
     return;
   } else if (event.type === "host" && event.message.type === "window") {
     app.classList.toggle("fullscreen", state.fullscreen);
@@ -350,7 +390,7 @@ function render() {
   dockSummonShortcut.cancel();
   syncWallpaperStats();
   wallpaperScroll.capture(content);
-  if (state.view !== "applicationSettings") applicationSettings.hide();
+  if (state.view !== "applicationSettings") applicationSettings?.hide();
   stopWallpaperPreview();
   const previewItem=state.view==="wallpaperDetail" ? selectedWallpaper(state) : null;
   wallpaperPreviewIntent=previewItem && ["video","image"].includes(previewItem.kind)
@@ -361,33 +401,40 @@ function render() {
   if(homeRoot)rememberedHomeView={root:homeRoot,key:homeRoot.dataset.homeKey};
   switch (state.view) {
     case "applicationSettings":
-      applicationSettings.show(applicationSettingsSection);
+      if (applicationSettings) applicationSettings.show(applicationSettingsSection);
+      else content.innerHTML = `<div class="management-layout"><p class="management-page-head">${t("正在打开应用设置…","Opening app settings…")}</p></div>`;
       break;
     case "home":
       {
         const key=JSON.stringify([t('首页','Home'),state.wallpaper.catalogStatus,
           wallpaperHomeItems(state).map(item=>[item.id,item.title,item.width,item.height,item.kind,wallpaperHeroImageUrl(item)])]);
-        if(rememberedHomeView?.key===key){
-          if(!content.contains(rememberedHomeView.root))content.replaceChildren(rememberedHomeView.root);
-          updateHomeCarousel(content,state);
-        }else{
-          const template=document.createElement('template');template.innerHTML=home(state);
-          const oldImage=rememberedHomeView?.root.querySelector('.preview.current img');
-          const nextImage=template.content.querySelector('.preview.current img');
-          if(oldImage&&nextImage&&oldImage.getAttribute('src')===nextImage.getAttribute('src'))nextImage.replaceWith(oldImage);
-          content.replaceChildren(template.content);
-          const root=content.querySelector('.HomeRoot');root.dataset.homeKey=key;
-          rememberedHomeView={root,key};
+        if(rememberedHomeView?.key===key&&content.contains(rememberedHomeView.root)) updateHomeCarousel(content,state);
+        else {
+          const template=document.createElement('template');template.innerHTML=primaryShell(state,home(state));
+          const nextRoot=template.content.querySelector('.HomeRoot');
+          if(rememberedHomeView?.key===key&&rememberedHomeView.root&&nextRoot){
+            const retained=rememberedHomeView.root;nextRoot.replaceWith(retained);
+            content.replaceChildren(template.content);updateHomeCarousel(content,state);
+            rememberedHomeView={root:retained,key};
+          }else{
+            const oldImage=rememberedHomeView?.root.querySelector('.preview.current img');
+            const nextImage=nextRoot?.querySelector('.preview.current img');
+            if(oldImage&&nextImage&&oldImage.getAttribute('src')===nextImage.getAttribute('src'))nextImage.replaceWith(oldImage);
+            content.replaceChildren(template.content);
+            const root=content.querySelector('.HomeRoot');root.dataset.homeKey=key;
+            rememberedHomeView={root,key};
+          }
         }
       }
       break;
     case "desktopBeauty":
-      content.innerHTML = catalog(state, false);
+      content.innerHTML = primaryShell(state,catalog(state, false));
       break;
     case "widgets":
-      content.innerHTML = catalog({...state,musicDesktop:musicDesktopState}, true);
+      content.innerHTML = primaryShell(state,catalog({...state,musicDesktop:musicDesktopState}, true));
       break;
     case "dynamicIsland":
+      if (!componentSettings) { showComponentSettingsLoading(); break; }
       content.innerHTML = componentSettings.render(state.view,{...state,...islandTools.getState()},tab);
       break;
     case "musicDesktop":
@@ -395,17 +442,21 @@ function render() {
       break;
     case "wallpaperLocal":
     case "wallpaperOfficial":
-      content.innerHTML = library(state);
+      content.innerHTML = primaryShell(state,library(state));
       break;
     case "search":
-      content.innerHTML = search({...state,musicDesktop:musicDesktopState});
+      content.innerHTML = primaryShell(state,search({...state,musicDesktop:musicDesktopState}));
       break;
     case "wallpaperDetail":
       content.innerHTML = wallpaperDetail(state);
       updateWallpaperDetailLayout(content);
       break;
     default: {
-      const page=componentSettings.render(state.view,state,tab);
+      if (componentViews.has(state.view) && !componentSettings) {
+        showComponentSettingsLoading();
+        break;
+      }
+      const page=componentSettings?.render(state.view,state,tab);
       if(page!==undefined){content.innerHTML=page;break;}
       const item = [...modules, ...widgets].find(item => item.title === unavailableTitle);
       content.innerHTML = unavailablePage(item ? localizedItem(item).title
@@ -413,7 +464,7 @@ function render() {
     }
   }
   wallpaperScroll.restore(content,state);
-  componentSettings.syncScopes(['radial','dock','dynamicIsland',...(state.view==='weather'?['weather']:[])],state);
+  componentSettings?.syncScopes(['radial','dock','dynamicIsland',...(state.view==='weather'?['weather']:[])],state);
   glass.sync();
   unmountChoice.refresh();
   syncDropZone();
@@ -563,6 +614,9 @@ function continueWallpaperPreview() {
   playWallpaperPreviewAttempt(lease,media,source,candidate);
 }
 function ensureWallpaperCatalog() {
+  if (["wallpaperOfficial","search"].includes(state.view) && !wallpaperCatalogPageLoaded) {
+    wallpaperCatalogPageLoaded = bridge.wallpaper("loadCatalog");
+  }
   if (!["home","wallpaperOfficial","wallpaperDetail","search"].includes(state.view) || state.wallpaperCatalogRequested ||
     ["loading","saving","unavailable"].includes(state.wallpaperStatus) || state.wallpaper.catalogStatus==="loading") return;
   state=reduce(state,{type:"wallpaper-catalog-requested"});
@@ -681,6 +735,8 @@ content.addEventListener("click", (event) => {
   } else if (button.dataset.wallpaperId && button.dataset.wallpaperSource) {
     state=reduce(state,{type:"wallpaper-select",source:button.dataset.wallpaperSource,id:button.dataset.wallpaperId});
     dispatch({type:"navigate",view:"wallpaperDetail"});
+  } else if (button.dataset.view === "applicationSettings") {
+    showApplicationSettings();
   } else if (button.dataset.view) {
     tab = button.dataset.view === "todayTodo" ? "todo" : button.dataset.view === "dock" ? "dock" : "settings";
     dispatch({ type: "navigate", view: button.dataset.view });
@@ -699,10 +755,12 @@ content.addEventListener("click", (event) => {
       delta: Number(button.dataset.dot) - state.slide,
       count: wallpaperHomeItems(state).length,
     });
-  else if (button.dataset.open) {
-    const id = button.dataset.open;
+  else if (button.dataset.open || button.dataset.settingsEntry) {
+    const id = button.dataset.open || button.dataset.settingsEntry;
     if(id==="music")openMusicDesktopSettings();
     else if(id==="notes"){if(!bridge.notes("openWindow"))showNotice(t("便签暂不可用","Notes are unavailable"));}
+    else if(id==="applicationSettings")showApplicationSettings();
+    else if(id==="search")dispatch({type:"navigate",view:"search"});
     else if (["widgets", "clock", "calendar", "performance", "pomodoro", "countdown", "moments", "spectrum", "almanac", "todayTodo", "weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland"].includes(id)) {
       if(id==="dynamicIsland")tab="home";
       else if(id==="todayTodo")tab="todo";
@@ -789,6 +847,12 @@ document.addEventListener("click",event=>{
   setWallpaperPanel(null,{restoreFocus:true});
 });
 document.addEventListener("keydown",event=>{
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k") {
+    event.preventDefault();
+    if(state.view==="search")content.querySelector(".SearchInput")?.focus();
+    else dispatch({type:"navigate",view:"search"});
+    return;
+  }
   if (state.view!=="wallpaperDetail" || !state.wallpaperPanel) return;
   if (event.key==="Escape") {
     event.preventDefault();
@@ -953,14 +1017,17 @@ const unsubscribe = bridge.subscribe((message) => {
     dispatch({type:"host",message});
     modal.syncAccount(state.wallpaperAccount.status === "signed-in");
   }
+  if (!applicationSettings && message.type==="app-settings-state") {
+    applyLanguage(message.language);
+    modal.syncUpdate(message.update,message.busy,false);
+    dailyUpdateReminder.observe(message.update,message.busy,message.updateReminders??true);
+  }
   if (message.type === "notes-state") {
     receiveNotes(message);
     return;
   }
-  if (applicationSettings.handleMessage(message)) {
-    if (message.type === "account-state") {
-      titlebar.updateAccount(message);
-    }
+  if (message.type === "account-state") titlebar.updateAccount(message);
+  if (applicationSettings?.handleMessage(message)) {
   } else if (message.type === "navigate") {
     if (message.page === "applicationSettings") {
       showApplicationSettings(message.section);
@@ -1016,7 +1083,7 @@ window.addEventListener("beforeunload", () => {
     wallpaperStatsId="";
     bridge.wallpaper("endStats");
   }
-  applicationSettings.dispose();
+  applicationSettings?.dispose();
   titlebar.dispose();
   unsubscribe();
 });
@@ -1026,7 +1093,7 @@ prepareInitialView(content).then(() => {
   if (!bridge.send("ready")) dispatch({ type: "unavailable", scope:"all" });
   else {
     dailyUpdateReminder.open();
-    applicationSettings.requestSnapshot();
+    bridge.applicationSettings("snapshot", {});
   }
 }).catch(() => {
   // Keep the native startup deadline active; its visible error path handles

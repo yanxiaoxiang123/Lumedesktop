@@ -21,6 +21,7 @@ endforeach()
 file(REMOVE "${UI_DESTINATION}/extract-reference.mjs")
 # Local browser mockup uses a development-only wallpaper route.
 file(REMOVE "${UI_DESTINATION}/dynamic-island-preview.html")
+file(REMOVE "${UI_DESTINATION}/theme.css")
 # A deleted feature must not survive in incremental installers. A future
 # implementation may reuse this filename once it exists in source again.
 if(NOT EXISTS "${UI_SOURCE}/island-customization.js")
@@ -33,7 +34,7 @@ foreach(relative IN LISTS ui_files)
   if(relative MATCHES "${ui_development_directories}" OR relative MATCHES "\\.test\\.|^music-(visualizers|background|effects|material)/(.*/)?(source|src)/|^music-visualizers/reference/contracts\\.js$")
     continue()
   endif()
-  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative STREQUAL "assets/notifications/off-work-squidward.wav" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/music/(SOURCES\\.md|lucide-LICENSE\\.txt)$" AND NOT relative MATCHES "^vendor/notes-(math|editor)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material|provider-qr)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material)/.*/licenses/.*(LICENSE|LICENCE|COPYING|NOTICE)$")
+  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative STREQUAL "assets/notifications/off-work-squidward.wav" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/fonts/lume/.*\\.txt$" AND NOT relative MATCHES "^assets/music/(SOURCES\\.md|lucide-LICENSE\\.txt)$" AND NOT relative MATCHES "^vendor/notes-(math|editor)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material|provider-qr)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material)/.*/licenses/.*(LICENSE|LICENCE|COPYING|NOTICE)$")
     continue()
   endif()
   get_filename_component(parent "${relative}" DIRECTORY)

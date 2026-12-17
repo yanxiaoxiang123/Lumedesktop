@@ -16,7 +16,7 @@ test('tools controller subscribes only while visible, preserves history, validat
   const harness=await createBrowserHarness(output),context=await harness.browser.newContext({viewport:{width:1280,height:900},serviceWorkers:'block'});
   try {
     const page=await context.newPage();
-    await page.route('**/island-tools-fixture.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head>'+['reference.css','titlebar.css','app.css','settings-frame.css','dynamic-island.css','island-tools.css','interaction-motion.css','theme.css'].map(name=>'<link rel="stylesheet" href="/'+name+'">').join('')+'</head><body><main id="app"></main></body></html>'}));
+    await page.route('**/island-tools-fixture.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head>'+['reference.css','titlebar.css','app.css','settings-frame.css','dynamic-island.css','island-tools.css','interaction-motion.css'].map(name=>'<link rel="stylesheet" href="/'+name+'">').join('')+'</head><body><main id="app"></main></body></html>'}));
     await page.goto(harness.origin+'/island-tools-fixture.html');
     await page.evaluate(async()=>{
       const tools=await import('/island-tools.js'),{settingsFrame}=await import('/settings-frame.js'),root=document.querySelector('#app');

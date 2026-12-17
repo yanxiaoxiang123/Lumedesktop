@@ -65,14 +65,16 @@ const server=http.createServer((req,res)=>{
   const file=path.resolve(ui,'.'+(route==='/'?'/index.html':route));
   if(!file.startsWith(ui+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {res.writeHead(404).end();return;}
   res.setHeader('Content-Type',({'.css':'text/css','.js':'text/javascript','.html':'text/html;charset=utf-8','.svg':'image/svg+xml','.png':'image/png',
-    '.webp':'image/webp','.ttf':'font/ttf','.otf':'font/otf'})[path.extname(file)] || 'application/octet-stream');
+    '.webp':'image/webp','.ttf':'font/ttf','.otf':'font/otf','.woff2':'font/woff2'})[path.extname(file)] || 'application/octet-stream');
   res.end(fs.readFileSync(file));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 const results=[],errors=[],remoteRequests=[];
 try {
-  browser=await chromium.launch({headless:true,channel:'msedge'});
+  browser=await chromium.launch({headless:true,channel:process.env.LUME_BROWSER_EXECUTABLE?undefined:'msedge',
+    executablePath:process.env.LUME_BROWSER_EXECUTABLE,
+    args:['--disable-breakpad','--disable-crash-reporter']});
   for(const viewport of [{width:1536,height:864},{width:1280,height:720},{width:960,height:540},{width:800,height:600},{width:680,height:864}]) {
     // Exercise settings state deterministically; shared transitions have their own real-browser suite.
     const page=await browser.newPage({viewport,reducedMotion:'reduce'});
@@ -113,7 +115,7 @@ try {
       profile:{id:'test-user',displayName:'测试用户',avatarUrl:'',vip:true,vipExpiresAt:'2030-01-01T00:00:00Z'}}));
     assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),
       ['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css',
-        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css','settings-choice.css','theme.css']);
+        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css','settings-choice.css','design-system.css']);
     await page.locator('[data-titlebar-settings]').click();
     const updateReminders=page.getByRole('switch',{name:'更新提醒'});
     assert.equal(await updateReminders.isChecked(),true,'旧快照默认开启更新提醒');
@@ -126,7 +128,8 @@ try {
     await page.evaluate(()=>harness.settingsSnapshot({gamePrograms:['C:/Games/Example.exe']}));
     assert.equal(await page.locator('[data-game-settings]').count(),0);
     await page.locator('[data-settings-section="performance"]').click();
-    assert.equal(await page.locator('[data-performance-setting="fullscreenBehavior"]').isVisible(),true);
+    assert.equal(await page.locator('[data-performance-setting="fullscreenBehavior"]').locator('xpath=..')
+      .locator('[data-settings-choice-trigger]').isVisible(),true);
     await page.locator('[data-settings-section="general"]').click();
     await page.evaluate(()=>harness.settingsSnapshot({gamePrograms:[]}));
     for(const section of ['general','user',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about']) {
@@ -136,10 +139,13 @@ try {
         const panel=document.querySelector(`[data-settings-panel="${section}"]`);
         return {nav:box('.application-settings__nav'),titlebar:box('[data-lume-shared-titlebar]'),
           panel:box(`[data-settings-panel="${section}"]`),horizontalOverflow:panel.scrollWidth>panel.clientWidth,
+          activeNav:(()=>{const node=document.querySelector('.application-settings__nav button.active');const style=getComputedStyle(node);
+            return {text:node.textContent.trim(),background:style.backgroundColor,boxShadow:style.boxShadow};})(),
           avatar:section==='user'?box('.application-account__avatar-frame'):null};
       },section);
-      const expectedNav=viewport.width<=820?60:Math.max(168,(viewport.width-40)*.16);
-      assert.ok(Math.abs(geometry.nav.width-expectedNav)<1,'application settings use the shared responsive sidebar ratio');
+      const expectedNav=viewport.width<=900?64:232;
+      assert.ok(Math.abs(geometry.nav.width-expectedNav)<1,'application settings use the shared responsive sidebar');
+      assert.equal(geometry.activeNav.background,'rgb(36, 44, 42)','selected navigation stays neutral instead of accent-filled');
       assert.equal(geometry.titlebar.height,35);
       assert.equal(geometry.horizontalOverflow,false,`${viewport.width}/${section} 横向溢出`);
       const back=await page.locator('[data-settings-back]').boundingBox();
@@ -149,6 +155,11 @@ try {
           descriptions:panel.querySelectorAll('.application-settings__description').length,
           cards:[...panel.querySelectorAll('.application-settings__field')].map(card=>{
             const box=card.getBoundingClientRect(),style=getComputedStyle(card);
+            return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundColor,
+              scale:card.hasAttribute('data-interface-scale-control')};
+          }),
+          groups:[...panel.querySelectorAll('.application-settings__fields')].map(group=>{
+            const box=group.getBoundingClientRect(),style=getComputedStyle(group);
             return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundColor};
           }),
           width:panel.clientWidth,
@@ -156,10 +167,14 @@ try {
             const box=control.getBoundingClientRect();return {width:box.width,height:box.height};
           }),
         }));
-        assert.equal(surface.descriptions,0,'general omits the explanatory small text');
-        assert.equal(surface.cards.length,7);
-        for(const card of surface.cards){assert.ok(Math.abs(card.width-surface.width)<1);assert.equal(card.radius,viewport.width<=820?22:26);assert.equal(card.background,'rgb(25, 27, 32)');}
-        for(const control of surface.switches){assert.equal(control.width,34);assert.equal(control.height,20);}
+        assert.ok(surface.descriptions>=2,'general keeps explanatory small text beside controls');
+        assert.equal(surface.cards.length,6);
+        for(const card of surface.cards){
+          assert.equal(card.radius,card.scale?14:0);
+          assert.equal(card.background,card.scale?'rgb(27, 34, 32)':'rgba(0, 0, 0, 0)');
+        }
+        for(const group of surface.groups){assert.ok(Math.abs(group.width-surface.width)<1);assert.equal(group.radius,14);assert.equal(group.background,'rgb(27, 34, 32)');}
+        for(const control of surface.switches){assert.equal(control.width,40);assert.equal(control.height,22);}
         geometry.surface=surface;
       }
       if(section==='user') {
@@ -329,14 +344,14 @@ try {
   await fixedTheme.route('**/app.js',async route=>{await entryReady;await route.continue();});
   try {
     await fixedTheme.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'commit'});
-    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(18, 18, 18)');
+    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(17, 21, 20)');
     const firstPaint=await fixedTheme.evaluate(()=>({
       theme:document.documentElement.dataset.uiTheme,
       declaredScheme:document.querySelector('meta[name="color-scheme"]').content,
       scheme:getComputedStyle(document.documentElement).colorScheme,
       page:getComputedStyle(document.querySelector('#app')).backgroundColor,
     }));
-    assert.deepEqual(firstPaint,{theme:'dark-violet',declaredScheme:'dark',scheme:'dark',page:'rgb(18, 18, 18)'});
+    assert.deepEqual(firstPaint,{theme:'dark-violet',declaredScheme:'dark',scheme:'dark',page:'rgb(17, 21, 20)'});
   } finally {releaseEntry();}
   await fixedTheme.waitForFunction(()=>document.documentElement.lang==='zh-TW');
   await fixedTheme.locator('[data-titlebar-settings]').click();
@@ -351,7 +366,7 @@ try {
     scheme:getComputedStyle(document.documentElement).colorScheme,
     accent:getComputedStyle(document.documentElement).getPropertyValue('--beauty-accent').trim(),
     themeCommands:harness.commands.filter(command=>command?.action==='uiTheme').length,
-  })),{theme:'dark-violet',scheme:'dark',accent:'#5b7bea',themeCommands:0});
+  })),{theme:'dark-violet',scheme:'dark',accent:'#58b9a6',themeCommands:0});
   await fixedTheme.screenshot({path:path.join(output,'1280-zh-TW-ink-night.png')});
   await fixedTheme.close();
   const scalePage=await browser.newPage({viewport:{width:1536,height:864}});
@@ -368,10 +383,11 @@ try {
     const language=document.querySelector('[data-setting="language"]').closest('.application-settings__field');
     const startup=language.nextElementSibling;
     const reminders=startup.nextElementSibling;
+    const scale=document.querySelector('[data-interface-scale-control]');
     return [startup.querySelector('[data-setting="autostart"]')!==null,
       reminders.querySelector('[data-setting="updateReminders"]')!==null,
-      reminders.nextElementSibling.hasAttribute('data-interface-scale-control')];
-  }),[true,true,true],'language, startup, update reminders, and scale are in order');
+      reminders.compareDocumentPosition(scale)&Node.DOCUMENT_POSITION_FOLLOWING];
+  }),[true,true,4],'language, startup, update reminders, and scale are in order');
   await number.fill('49');await number.press('Enter');
   assert.equal(await number.inputValue(),'75','invalid numeric input restores the confirmed scale');
   await scalePage.evaluate(()=>{harness.simulateScale=true;harness.commands.length=0;});

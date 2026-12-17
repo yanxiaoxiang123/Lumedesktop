@@ -183,11 +183,14 @@ test(`wallpaper browser commands, snapshot updates and preview cleanup${mediaFix
     await page.waitForSelector('.HomeHero [data-wallpaper-id="official-1"]');
     const dragCount=()=>page.evaluate(()=>window.wallpaperCommands.filter(command=>command==="v1|window|drag").length);
     const dragsBeforeBlank=await dragCount();
-    const toolbarBounds=await page.locator(".ModuleToolbar").boundingBox();
-    await page.mouse.click(toolbarBounds.x+10,toolbarBounds.y+24);
-    assert.equal(await dragCount(),dragsBeforeBlank+1,"the actual toolbar gap sends a window drag");
+    const heroBounds=await page.locator(".HomeHero").boundingBox();
+    await page.mouse.click(heroBounds.x+heroBounds.width*.55,heroBounds.y+heroBounds.height*.3);
+    assert.equal(await dragCount(),dragsBeforeBlank+1,"the actual home image surface sends a window drag");
+    await page.locator('.lume-sidebar [data-view="search"]').click();
     await page.locator(".SearchInput").click();
     assert.equal(await dragCount(),dragsBeforeBlank+1,"the search input remains an input, not a drag surface");
+    await page.locator('.lume-sidebar [data-view="home"]').click();
+    await page.waitForSelector(".HomeHero");
     assert.doesNotMatch(await page.locator(".HomeHero").textContent(),/内置预览/);
     failPublicImages=true;
     await page.evaluate(()=>window.emitWallpaper({catalog:window.wallpaperFixture.catalog.map((item,index)=>index ? item :
@@ -349,7 +352,7 @@ test(`wallpaper browser commands, snapshot updates and preview cleanup${mediaFix
     assert.deepEqual(await page.locator("#wallpaper-target-menu .is-cancel").allTextContents(),
       ["取消屏幕1","取消屏幕2"]);
     assert.equal(await page.locator(".wallpaper-apply").evaluate(button=>getComputedStyle(button).backdropFilter),
-      "blur(18px) saturate(1.25)");
+      "none");
     if(process.env.LUME_UI_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.LUME_UI_SCREENSHOT_DIR,"wallpaper-cancel-dual.png")});
     await page.getByRole("menuitem",{name:"取消屏幕1",exact:true}).click();
     assert.deepEqual(await page.evaluate(()=>window.wallpaperCommands.filter(c=>c.action==="stop").at(-1)),
@@ -601,8 +604,8 @@ test(`wallpaper browser commands, snapshot updates and preview cleanup${mediaFix
     });
     assert.equal(detailLayout.width,detailLayout.expectedWidth,"detail capsule follows the original content width");
     assert.equal(detailLayout.height,60);
-    assert.equal(detailLayout.background,"rgba(20, 24, 30, 0.44)");
-    assert.equal(detailLayout.blur,"blur(18px) saturate(1.25)");
+    assert.equal(detailLayout.background,"rgb(20, 25, 24)");
+    assert.equal(detailLayout.blur,"none");
     assert.ok(detailLayout.applyTop>=detailLayout.barTop && detailLayout.applyBottom<=detailLayout.barBottom,
       JSON.stringify(detailLayout));
     await page.locator('[data-wallpaper-panel="settings"]').click();
@@ -611,7 +614,7 @@ test(`wallpaper browser commands, snapshot updates and preview cleanup${mediaFix
       return {x:bounds.x,y:bounds.y,width:bounds.width,bottom:bounds.bottom,
         background:style.backgroundColor,blur:style.backdropFilter,imageFit:getComputedStyle(sidebar.querySelector("img")).objectFit};
     });
-    assert.deepEqual(settingsLayout,{x:1196,y:44,width:340,bottom:864,background:"rgba(0, 0, 0, 0.2)",blur:"blur(24px)",imageFit:"cover"});
+    assert.deepEqual(settingsLayout,{x:1196,y:44,width:340,bottom:864,background:"rgb(21, 25, 24)",blur:"none",imageFit:"cover"});
     if (process.env.LUME_UI_SCREENSHOT_DIR)
       await page.screenshot({path:path.join(process.env.LUME_UI_SCREENSHOT_DIR,"wallpaper-settings.png")});
     await page.locator(".wallpaper-detail-media").click({position:{x:300,y:300}});
@@ -713,6 +716,7 @@ test(`wallpaper browser commands, snapshot updates and preview cleanup${mediaFix
     await page.evaluate(()=>window.emitWallpaper({playerAvailable:true}));
     await page.getByRole("button",{name:"返回壁纸列表",exact:true}).click();
     await page.getByRole("button",{name:"首页",exact:true}).click();
+    await page.locator('.lume-sidebar [data-view="search"]').click();
     await page.locator(".SearchInput").fill("Forest");
     await page.locator(".SearchInput").press("Enter");
     await page.waitForSelector(".wallpaper-search-results");
@@ -761,9 +765,10 @@ for (const width of [1536,390]) {
         const pathname=decodeURIComponent(new URL(request.url,"http://localhost").pathname);
         const target=path.resolve(root,pathname==="/"?"index.html":pathname.slice(1));
         if(!target.startsWith(`${path.resolve(root)}${path.sep}`)){response.writeHead(403).end();return;}
-        const type={".html":"text/html",".js":"text/javascript",".css":"text/css"}[path.extname(target)];
-        response.writeHead(200,{"Content-Type":type || "application/octet-stream"}).end(await readFile(target));
-      } catch {response.writeHead(404).end();}
+        const type={".html":"text/html",".js":"text/javascript",".css":"text/css",".woff2":"font/woff2"}[path.extname(target)];
+        const body=await readFile(target);
+        response.writeHead(200,{"Content-Type":type || "application/octet-stream"}).end(body);
+      } catch {if(!response.headersSent)response.writeHead(404).end();else response.end();}
     });
     await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
     let browser;

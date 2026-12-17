@@ -1456,6 +1456,7 @@ struct DesktopApplication::State {
                 visible=false;ready=false;dynamicIsland.SetToolsVisible(false);dynamicIsland.ReleasePreview();radial.CancelCapture();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});dock.Refresh();
                 ui::WallpaperPageCommand releasePreview;releasePreview.action=ui::WallpaperAction::EndPreview;
                 wallpaper.HandlePage(releasePreview);
+                wallpaper.ResetPageCatalog();
                 account.HandleWallpaper({ui::WallpaperAction::EndStats});
             }
             // WebView Run consumes its own WM_QUIT and releases all COM ownership.

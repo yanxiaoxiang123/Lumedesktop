@@ -25,7 +25,7 @@ export const components=[
   {scope:'minimize',controls:['minimize-durationMs','minimize-restore','minimize-launch',
     'minimize-multiMonitor','minimize-unhideTaskbar','minimize-unhideDurationMs','minimize-engine']},
 ];
-const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css','island-notifications.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css'];
+const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css','island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css','settings-choice.css','design-system.css'];
 const ui=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const action=scope=>scope==='clock'?'toggle':`${scope}-toggle`;
 const reset=scope=>scope==='clock'?'reset':`${scope}-reset`;
@@ -135,6 +135,10 @@ function installNativeFixture({messages,initial}) {
         else unexpected.push(command);
       } else if(command?.action==='snapshot'&&['app-settings','account'].includes(command.scope)) {
         queueMicrotask(()=>receive(initial.find(message=>message.type===`${command.scope}-state`)));
+      } else if(command?.scope==='wallpaper'&&command.action==='loadCatalog') {
+        queueMicrotask(()=>receive(initial.find(message=>message.type==='wallpaper-state')));
+      } else if(command?.action==='snapshot'&&command.scope==='glass-settings') {
+        return;
       } else if(!['v1|window|dropzone-none','v1|window|drag'].includes(command))unexpected.push(command);
     },
   }};

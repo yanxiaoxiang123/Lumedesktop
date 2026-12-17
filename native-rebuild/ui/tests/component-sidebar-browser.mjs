@@ -97,14 +97,14 @@ try {
           assert.deepEqual(geometry.selected,[tab],`${scope}: actual app tab state follows sidebar click`);
           assert.equal(geometry.legacyTabs,0,`${scope}: old top tabs/header removed`);
           assert.equal(geometry.title,geometry.expectedTitle,`${scope}: settings and details visibly identify their component`);
-          assert.equal(geometry.titleSize,26);assert.ok(geometry.titleWeight>=700);
+          assert.equal(geometry.titleSize,24);assert.ok(geometry.titleWeight>=600);
           assert.ok(Math.abs(geometry.titleOffset)<1);
           if(scope==='taskbar')assert.equal(geometry.title,'任务栏美化');
           if(scope==='icons')assert.equal(geometry.title,'图标隐藏');
           if(scope==='weather'&&tab==='details')assert.doesNotMatch(geometry.text,/数据来源与许可|CC BY 4.0/);
-          assert.equal(geometry.navWidth,viewport.width<=480?60:viewport.width<=760?64:72);
+          assert.equal(geometry.navWidth,viewport.width<=900?64:232);
           assert.equal(geometry.navRight,geometry.bodyLeft);
-          assert.equal(geometry.background,'rgb(18, 18, 18)');
+          assert.equal(geometry.background,'rgb(17, 21, 20)');
           assert.equal(geometry.horizontalOverflow,false,`${scope}: narrow viewport has no horizontal overflow`);
           assert.ok(geometry.text,`${scope}: settings/details content remains`);
           if(tab==='details')assert.ok(Math.abs(geometry.detailsOffset)<1,`${scope}: details align at body inset`);

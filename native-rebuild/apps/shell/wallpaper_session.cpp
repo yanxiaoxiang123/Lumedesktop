@@ -29,6 +29,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <unordered_set>
 namespace lume::shell {
 bool detail::WallpaperDisplayCovered(const RECT& display,const std::vector<WallpaperCoverageWindow>& windows,
                                      bool desktopForeground) {
@@ -299,6 +300,9 @@ struct WallpaperSession::Impl {
     std::uint64_t nextJob=0;
     std::atomic<std::uint64_t> downloadGeneration{0};
     Json snapshot=Json::object(),pendingSnapshot=Json::object();
+    std::string catalogSnapshot="[]",librarySnapshot="[]",likedIdsSnapshot="[]";
+    std::unordered_set<std::string> officialIds;
+    bool hasLikedIdsSnapshot=false;
     Json latestProgress;
     bool notifyPending=false,fullNotification=false;
     std::unique_ptr<MpvProcessController> controller;
@@ -309,6 +313,7 @@ struct WallpaperSession::Impl {
     lume::wallpaper::Library library;
     lume::wallpaper::CatalogCache catalogCache;
     std::vector<lume::wallpaper::CatalogItem> catalog;
+    bool catalogLoadedToPage=false;
     std::vector<MpvDisplay> displays;
     std::map<std::uint64_t,std::string> errors;
     std::map<std::uint64_t,unsigned> retries;
@@ -674,7 +679,13 @@ struct WallpaperSession::Impl {
     }
     std::wstring Snapshot()const {
         std::lock_guard<std::mutex> lock(snapshotMutex);
-        return snapshot.empty()?std::wstring{}:Wide(snapshot.dump());
+        if(snapshot.empty())return {};
+        auto text=snapshot.dump();
+        if(text.empty()||text.back()!='}')return {};
+        text.pop_back();
+        text+=",\"catalog\":"+catalogSnapshot+",\"library\":"+librarySnapshot+
+            ",\"likedIds\":"+likedIdsSnapshot+"}";
+        return Wide(text);
     }
     bool NotificationPending()const {
         std::lock_guard<std::mutex> lock(snapshotMutex);
@@ -749,7 +760,25 @@ struct WallpaperSession::Impl {
         Json items=Json::array(),local=Json::array(),screens=Json::array();
         std::map<std::string,const lume::wallpaper::LibraryEntry*> storedById;
         if(catalogDirty)for(const auto& entry:library.Items())storedById.emplace(entry.item.id,&entry);
-        if(catalogDirty)for(const auto& item:catalog) {
+        std::vector<bool> selected;
+        if(catalogDirty){
+            selected.assign(catalog.size(),catalogLoadedToPage||catalog.size()<=32);
+            if(!catalogLoadedToPage&&catalog.size()>32){
+                std::size_t count=0;
+                for(std::size_t index=0;index<catalog.size();++index){
+                    const auto order=catalog[index].homeOrder;
+                    if(order&&*order<10){selected[index]=true;++count;}
+                }
+                for(const auto video:{true,false})for(std::size_t index=0;
+                    index<catalog.size()&&count<10;++index){
+                    if(selected[index]||(catalog[index].kind==lume::wallpaper::MediaKind::Video)!=video)continue;
+                    selected[index]=true;++count;
+                }
+            }
+        }
+        if(catalogDirty)for(std::size_t index=0;index<catalog.size();++index) {
+            if(!selected[index])continue;
+            const auto& item=catalog[index];
             const auto found=storedById.find(item.id);
             const auto* stored=found==storedById.end()?nullptr:found->second;
             // A video not downloaded yet previews from its short clip when the
@@ -790,6 +819,15 @@ struct WallpaperSession::Impl {
             (controller&&!controller->ActiveDisplays().empty());
         auto queued=Json::array();
         for(const auto& request:downloadQueue)queued.push_back(request.id);
+        const bool refreshIds=catalogDirty||libraryDirty;
+        const auto catalogText=catalogDirty?items.dump():std::string{};
+        const auto libraryText=libraryDirty?local.dump():std::string{};
+        const bool publishLikes=complete||!hasLikedIdsSnapshot;
+        std::unordered_set<std::string> official;
+        if(refreshIds){
+            for(const auto& item:catalog)official.insert(item.id);
+            for(const auto& entry:library.Items())if(!entry.imported)official.insert(entry.item.id);
+        }
         Json update={{"version",1},{"type","wallpaper-state"},{"revision",++revision},
             {"status",networkBusy?"busy":"idle"},{"error",error},{"loadStatus",loadStatus},
             {"playerAvailable",playerAvailable},{"catalogStatus",catalogStatus},{"catalogError",catalogError},
@@ -797,13 +835,19 @@ struct WallpaperSession::Impl {
             {"pauseFullscreen",preferences.pauseFullscreen}};
         if(catalogDirty){update["catalog"]=std::move(items);catalogDirty=false;}
         if(libraryDirty){update["library"]=std::move(local);libraryDirty=false;}
-        if(complete||!snapshot.contains("likedIds"))update["likedIds"]=Json::array();
+        if(publishLikes)update["likedIds"]=Json::array();
         bool post=false;
         {
             std::lock_guard<std::mutex> lock(snapshotMutex);
             // Keep a complete snapshot for reopening the page, but only send
             // changed collections across WebView's JSON boundary.
-            snapshot.update(update);
+            if(!catalogText.empty())catalogSnapshot=catalogText;
+            if(!libraryText.empty())librarySnapshot=libraryText;
+            if(publishLikes){likedIdsSnapshot="[]";hasLikedIdsSnapshot=true;}
+            if(refreshIds)officialIds.swap(official);
+            auto metadata=update;
+            metadata.erase("catalog");metadata.erase("library");metadata.erase("likedIds");
+            snapshot.update(std::move(metadata));
             if(notifyPending&&fullNotification)pendingSnapshot.update(update);
             else pendingSnapshot=update;
             latestProgress=download;
@@ -1215,6 +1259,9 @@ struct WallpaperSession::Impl {
         error.clear();
         switch(command.action) {
         case Action::Snapshot:Publish(true);break;
+        case Action::LoadCatalog:
+            if(!catalogLoadedToPage){catalogLoadedToPage=true;catalogDirty=true;Publish();}
+            break;
         case Action::Refresh:Refresh();break;
         case Action::RefreshVideos:Refresh(true);break;
         case Action::Download:RequestDownload(command.id,{},requestCancellation);break;
@@ -1647,7 +1694,7 @@ struct WallpaperSession::Impl {
         }
         const auto cached=catalogCache.Load();
         if(cached.ok&&cached.found) {
-            catalog=catalogCache.Items();catalogStatus="ready";catalogError="WALLPAPER_CATALOG_CACHED";
+            catalog=catalogCache.TakeItems();catalogStatus="ready";catalogError="WALLPAPER_CATALOG_CACHED";
             imageCatalogKnown=catalogCache.HasImageCatalog();videoCatalogKnown=catalogCache.HasVideoCatalog();
         }else if(!cached.ok)catalogError=cached.error;
         if(options.verification&&options.verificationSystemWallpaperPaths)SweepFrames();
@@ -1804,16 +1851,17 @@ void WallpaperSession::HandleDroppedFiles(std::vector<std::wstring> paths) {
     });
 }
 std::wstring WallpaperSession::State()const{return impl_->Snapshot();}
+void WallpaperSession::ResetPageCatalog(){
+    if(impl_->stopping)return;
+    impl_->Enqueue([self=impl_.get()]{
+        if(!self->catalogLoadedToPage)return;
+        self->catalogLoadedToPage=false;self->catalogDirty=true;self->Publish();
+    });
+}
 bool WallpaperSession::IsOfficialId(std::string_view id)const {
     if(!ui::ValidWallpaperId(id)||impl_->stopping)return false;
     std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
-    for(const auto* key:{"catalog","library"}) {
-        const auto records=impl_->snapshot.find(key);
-        if(records==impl_->snapshot.end()||!records->is_array())continue;
-        for(const auto& item:*records)if(item.value("id",std::string{})==id&&
-            (std::string_view(key)=="catalog"||item.value("official",false)))return true;
-    }
-    return false;
+    return impl_->officialIds.find(std::string(id))!=impl_->officialIds.end();
 }
 std::wstring WallpaperSession::MediaDirectory()const {
     return impl_->options.root.empty()?std::wstring{}:(fs::u8path(impl_->options.root)/"media").wstring();

@@ -8,6 +8,7 @@ export function mountInterfaceScaleControl(field,{onPreview,onCommit}) {
   let confirmed=75,shown=75,disabled=true,drag=null,frame=0,lastPreview=null,disposed=false;
   const valid=value=>Number.isInteger(value)&&value>=50&&value<=75;
   function paint() {
+    field.style.setProperty('--sample-scale',String(shown/75));
     slider.value=String(shown);number.value=String(shown);output.textContent=`${shown}%`;
     slider.setAttribute('aria-valuetext',`${shown}%`);
     slider.style.setProperty('--range-progress',`${(shown-50)*4}%`);

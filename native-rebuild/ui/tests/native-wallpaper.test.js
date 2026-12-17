@@ -341,7 +341,7 @@ test("wallpaper commands are structured objects with only the defined action fie
   const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
   assert.equal(typeof bridge.wallpaper,"function");
   const commands=[
-    ["snapshot"],["refresh"],["refreshVideos"],["import"],["stopAll"],["download",{id:"official-1"}],["cancel"],
+    ["snapshot"],["refresh"],["refreshVideos"],["loadCatalog"],["import"],["stopAll"],["download",{id:"official-1"}],["cancel"],
     ["cancelDownload",{id:"official-1"}],
     ["remove",{id:"library-1"}],["apply",{id:"library-1",display:"18446744073709551615"}],
     ["pause",{display:"1"}],["resume",{display:"1"}],["stop",{display:"1"}],
@@ -928,7 +928,8 @@ test("wallpaper pagination uses the original text controls and page summary", ()
   assert.match(html,/aria-label="下一页"[^>]*>下一页<\/button>/);
   assert.match(html,/共 3 页，跳至/);
   assert.match(html,/>页<\/label>/);
-  assert.doesNotMatch(html,/共 78 张|>‹<\/button>|>›<\/button>/);
+  assert.match(html,/data-wallpaper-result-count>共 78 张壁纸<\/p>/);
+  assert.doesNotMatch(html,/>‹<\/button>|>›<\/button>/);
 });
 
 test("wallpaper filters render dark glass menus with native value hooks", () => {
@@ -1184,8 +1185,12 @@ test("wallpaper CSP permits only trusted local media mappings and the official C
     "https://lume-wallpaper.local","https://static.lumedesktop.com",
     "https://lume-12345-1444884137.cos.ap-nanjing.myqcloud.com",
     "https://p1.music.126.net","https://p2.music.126.net","https://p3.music.126.net","https://p4.music.126.net",
-    "https://y.gtimg.cn","https://y.qq.com","https://qpic.y.qq.com","https://q1.qlogo.cn","https://q2.qlogo.cn","https://thirdqq.qlogo.cn",
-    "https://imge.kugou.com","https://imgessl.kugou.com","https://img.kgimg.com","http://127.0.0.1:*"]);
+    "https://y.gtimg.cn","https://y.qq.com","https://qpic.y.qq.com","https://music-file.y.qq.com",
+    "https://q1.qlogo.cn","https://q2.qlogo.cn","https://thirdqq.qlogo.cn",
+    "https://imge.kugou.com","https://imgessl.kugou.com","https://img.kgimg.com",
+    "https://p3.douyinpic.com","https://p6.douyinpic.com","https://p9.douyinpic.com","https://p11.douyinpic.com",
+    "https://p26.douyinpic.com","https://p1-douyin.byteimg.com","https://p3-douyin.byteimg.com",
+    "https://p6-douyin.byteimg.com","https://p9-douyin.byteimg.com","http://127.0.0.1:*"]);
   assert.match(html,/media-src https:\/\/lume-music\.local https:\/\/lume-wallpaper\.local https:\/\/static\.lumedesktop\.com https:\/\/lume-12345-1444884137\.cos\.ap-nanjing\.myqcloud\.com http:\/\/127\.0\.0\.1:\*;/);
   assert.match(html,/connect-src 'self' https:\/\/lume-music\.local https:\/\/lume-fonts\.local http:\/\/127\.0\.0\.1:\*;/);
   assert.doesNotMatch(html,/media-src\s+\*|img-src[^;]*https:;/);

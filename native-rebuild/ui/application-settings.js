@@ -127,6 +127,8 @@ const text={
     diagnosticClearFailed:'Native records could not be cleared. Try again later.',diagnosticClearConfirm:'Clear the issue note and runtime events?',
   },
 };
+Object.assign(text['zh-CN'],{preferences:'启动与偏好',storage:'存储位置',scaleHint:'调整 Lume 窗口、文字和控件的大小。'});
+Object.assign(text.en,{preferences:'Startup and preferences',storage:'Storage locations',scaleHint:'Resize the Lume window, text and controls.'});
 text['zh-TW']=Object.fromEntries(Object.entries(text['zh-CN']).map(([key,value])=>[
   key,typeof value==='string'?localizeChinese(value,'zh-TW'):value,
 ]));
@@ -174,19 +176,24 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   const doc=host.ownerDocument,root=doc.createElement('div');
   root.className='application-settings';root.dataset.applicationSettings='';
   root.innerHTML=`<button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-settings-back>${titlebarBackIcon}</button><aside class="application-settings__nav settings-side-nav"><div class="application-settings__title-row">
-    <h1 class="settings-side-nav__title" data-settings-text="settings"></h1></div>
+    ${LUME_LOGO}<strong>Lume</strong><span data-settings-text="settings"></span></div>
     <nav class="settings-side-nav__links">${sections.map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span class="settings-side-nav__label" data-settings-text="${section}"></span></button>`).join('')}</nav></aside>
-    <section class="application-settings__content"><h2 data-settings-heading></h2>
+    <section class="application-settings__content"><h1 data-settings-heading></h1>
     <div class="application-settings__body"><div class="application-settings__panel" data-settings-panel="general">
+    <h2 data-settings-text="preferences"></h2>
     <div class="application-settings__fields"><label class="application-settings__field"><span class="application-settings__label" data-settings-text="language"></span>
     <select data-setting="language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
     <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="autostartLabel"></span>
     <input type="checkbox" role="switch" data-setting="autostart"></label></div>
     <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="updateReminders"></span>
     <input type="checkbox" role="switch" data-setting="updateReminders"></label></div>
+    </div>
+    <h2 data-settings-text="interfaceScale"></h2>
     <div class="application-settings__field" data-interface-scale-control>
-    <div class="application-settings__label" data-settings-text="interfaceScale"></div>
+    <div class="scale-sample" aria-hidden="true"><span>${LUME_LOGO}Lume</span></div>
+    <p class="application-settings__description" data-settings-text="scaleHint"></p>
     ${settingsRange('application-interface-scale','缩放比例',75,50,75,'%',true,'app-settings','interfaceScale')}</div>
+    <h2 data-settings-text="storage"></h2><div class="application-settings__fields locations">
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="dataFolder"></div>
     <div class="application-settings__path-row"><code class="application-settings__path" data-settings-path="data">—</code>
     <button type="button" class="application-settings__path-button" data-settings-action="chooseDataDirectory" data-settings-text="changeFolder"></button></div>

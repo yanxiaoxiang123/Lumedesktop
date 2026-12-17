@@ -266,8 +266,8 @@ export function reduce(state, event) {
         const selected=m.displays.find(display=>display.id===state.wallpaperDisplay) ||
           m.displays.find(display=>display.primary) || m.displays[0];
         return {...state,wallpaper:{...wallpaper,
-          catalog:m.catalog ? m.catalog.map(item=>({...item})) : state.wallpaper.catalog,
-          library:m.library ? m.library.map(item=>({...item})) : state.wallpaper.library,
+          catalog:m.catalog ?? state.wallpaper.catalog,
+          library:m.library ?? state.wallpaper.library,
           likedIds:m.likedIds ? [...m.likedIds] : state.wallpaper.likedIds,
           displays:m.displays.map(display=>({...display})),download:{...m.download},
           downloadQueue:m.downloadQueue ? [...m.downloadQueue] : []},

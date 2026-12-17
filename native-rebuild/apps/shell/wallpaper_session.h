@@ -92,6 +92,7 @@ public:
     // Verification permits explicit file imports, but does not enable system playback.
     void HandleDroppedFiles(std::vector<std::wstring> paths);
     std::wstring State()const;
+    void ResetPageCatalog();
     bool IsOfficialId(std::string_view id)const;
     std::wstring MediaDirectory()const;
     bool HasWork()const;

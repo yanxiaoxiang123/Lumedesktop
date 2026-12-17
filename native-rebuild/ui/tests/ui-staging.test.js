@@ -24,6 +24,7 @@ test('UI staging excludes browser evidence and removes artifacts from incrementa
     assert.equal(result.status,0,result.error?.message||result.stderr||result.stdout);
   };
   const included=['index.html','app.js','assets/icons/example.png','assets/sources/example.md',
+    'assets/fonts/lume/inter.css','assets/fonts/lume/Inter-OFL.txt',
     'vendor/notes-editor/LICENSE.txt','music-visualizers/reference/runtime.js'];
   const excluded=['build-artifacts/screenshots/new.png','test-results/example.png','playwright-report/report.html',
     'coverage/report.js','.cache/example.png','tests/fixture.js','tools/probe.js','node_modules/example/index.js',

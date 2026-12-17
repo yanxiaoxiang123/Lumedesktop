@@ -162,3 +162,9 @@ node tests/dom-integration.mjs H:/refactor/history/lume1.0.1/src/vscode-windhawk
 - 原始 Markdown 通过 `setMarkdown()` 加载时不会触发保存回调并清理撤销历史；真实编辑事务通过 `onChange(markdown)` 回传。粘贴只读取 `text/plain`，拖放被拦截，链接不导航，外部图片/HTML不请求或执行。公式节点使用 `.MdMath` / `.MdMathBlock` / `.MdMathError`，可由页面样式统一调整。
 - `vendor/notes-editor/manifest.json` 记录上游 npm 归档地址、integrity、依赖版本、许可文件及 bundle SHA-256；所有依赖许可证随包存放于 `vendor/notes-editor/licenses/*.txt`。`node tools/vendor-notes-editor.mjs` 可在干净临时目录重复安装并生成相同 bundle 哈希；本轮复现 SHA-256 为 `47188C7BD62FC54431BA9B4AD1B4DAF9403566A3844F4946A95ADD7D988C3CA9`。
 - 最小真实 Edge 回归：`$env:LUME_UI_BROWSER_TESTS='1'; node --test tests/notes-rich-editor-browser.test.js`，覆盖格式按钮事务、撤销/重做、切换便签清理历史、硬换行/任务/表格/数学 Markdown 往返、公式编辑、纯文本粘贴、不可导航链接、禁止外部请求和 HTML/尖括号文本。当前 1/1 通过；未由该用例替代完整 WebView2/Win10/DPI 矩阵验收。
+
+## Lume 管理界面字体（assets/fonts/lume）
+
+- 管理界面随包使用 Inter 可变字体与 Noto Sans SC 可变字体。CSS 和 WOFF2 来自 Google Fonts 的 `Inter` v21 与 `Noto Sans SC` v41 分发，下载时使用桌面 Chrome User-Agent；Inter 保留 7 个 `unicode-range` 分片，Noto Sans SC 保留 101 个中文子集分片。运行时只读取本地 `assets/fonts/lume/`，不连接 Google Fonts 或其他 CDN。
+- 许可证原文保存在 `assets/fonts/lume/Inter-OFL.txt` 与 `assets/fonts/lume/NotoSansSC-OFL.txt`。前者为 Copyright 2020 The Inter Project Authors，后者为 Copyright 2014-2021 Adobe，均采用 SIL Open Font License 1.1。
+- `cmake/StageUi.cmake` 将 WOFF2、CSS 和两份许可证一起纳入 UI 清单及完整性校验。`design-system.css` 是管理界面的最终共享主题，取代仅作用于设置页的旧覆盖样式；`index.html` 预加载 Inter 拉丁分片并保留现有 `font-src 'self'` CSP。

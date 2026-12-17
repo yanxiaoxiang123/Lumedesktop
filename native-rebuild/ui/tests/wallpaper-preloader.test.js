@@ -54,10 +54,10 @@ test('preload queue has a fixed capacity and only completed entries can be evict
   assert.equal(f.images.length,8);f.preloader.dispose();
 });
 
-test('home preheats only ten cover images in carousel order and never wallpaper videos',()=>{
-  const state={slide:3,wallpaper:{catalog:targets(20).map((entry,i)=>({id:`cover-${i}`,kind:'video',title:`Cover ${i}`,
+test('home preheats only the current and next cover in carousel order and never wallpaper videos',()=>{
+  const state={view:'home',slide:3,wallpaper:{catalog:targets(20).map((entry,i)=>({id:`cover-${i}`,kind:'video',title:`Cover ${i}`,
     thumbnail:entry.url.replace('example.test','static.lumedesktop.com'),url:`https://static.lumedesktop.com/${i}.mp4`}))}};
   const list=wallpaperHomePreloadTargets(state);
-  assert.equal(list.length,10);assert.match(list[0].url,/\/3.jpg$/);assert.match(list.at(-1).url,/\/2.jpg$/);
+  assert.equal(list.length,2);assert.match(list[0].url,/\/3.jpg$/);assert.match(list.at(-1).url,/\/4.jpg$/);
   assert.ok(list.every(entry=>entry.kind==='hero'&&!entry.url.endsWith('.mp4')));
 });

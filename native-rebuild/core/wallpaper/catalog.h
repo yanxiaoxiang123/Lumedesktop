@@ -70,6 +70,11 @@ public:
     CatalogCacheStatus Load() noexcept;
     CatalogCacheStatus Save(const CatalogResult& refreshed) noexcept;
     const std::vector<CatalogItem>& Items() const noexcept { return items_; }
+    std::vector<CatalogItem> TakeItems() noexcept {
+        std::vector<CatalogItem> result;
+        result.swap(items_);
+        return result;
+    }
     bool HasImageCatalog() const noexcept { return imageCatalogLoaded_; }
     bool HasVideoCatalog() const noexcept { return videoCatalogLoaded_; }
 private:

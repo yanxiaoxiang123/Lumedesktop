@@ -31,11 +31,11 @@ function fixture(){
     postMessage(command){commands.push(command);if(command==='v1|ready')queueMicrotask(()=>{
       emit({version:1,type:'app-settings-state',revision:1,language:'zh-CN',performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,
         busy:false,error:'',update:{status:'idle',version:'',progress:0}});emit(current);
-    });},
+    });else if(command?.scope==='wallpaper'&&command.action==='loadCatalog')queueMicrotask(()=>window.homeFixture.catalog());},
   }};
 }
 
-test('home retains loaded cover nodes, restores the remembered slide and preheats only ten images',{
+test('home retains loaded cover nodes, restores the remembered slide and preheats only two images',{
   skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:45000,
 },async()=>{
   const output=fileURLToPath(new URL('../../../build-artifacts/page-warmup-dock-20261105/home-browser',import.meta.url));
@@ -54,9 +54,12 @@ test('home retains loaded cover nodes, restores the remembered slide and preheat
     await page.evaluate(()=>{window.firstCover=document.querySelector('.preview.current img');window.homeFixture.catalog();});
     await page.locator('.HomeHero [data-wallpaper-id="warm-3"]').waitFor();
     assert.equal(await page.evaluate(()=>window.firstCover===document.querySelector('.preview.current img')),true,
-      'catalog arrival preserves the already decoded first cover');
-    await page.waitForFunction(()=>performance.getEntriesByType('resource').filter(entry=>entry.name.includes('/hero-thumbnails/')).length>=10);
-    assert.equal(new Set(requests).size,10,'only the ten home covers are warmed');
+      `catalog arrival preserves the already decoded first cover：${JSON.stringify(await page.evaluate(()=>({
+        first:window.firstCover.getAttribute('src'),current:document.querySelector('.preview.current img')?.getAttribute('src'),
+        covers:document.querySelectorAll('.preview.current img').length,connected:window.firstCover.isConnected,
+      })))}`);
+    await page.waitForFunction(()=>performance.getEntriesByType('resource').filter(entry=>entry.name.includes('/hero-thumbnails/')).length>=2);
+    assert.equal(new Set(requests).size,2,'only the current and next home covers are warmed');
     assert.ok(requests.every(url=>url.endsWith('.jpg')&&url.includes('/hero-thumbnails/')),'no wallpaper video is downloaded');
     await page.evaluate(()=>{window.homeRoot=document.querySelector('.HomeRoot');window.homeImage=document.querySelector('.preview.current img');
       for(let i=0;i<4;i++)window.homeFixture.snapshot();});
@@ -81,6 +84,6 @@ test('home retains loaded cover nodes, restores the remembered slide and preheat
     await page.locator('.HomeHero [data-wallpaper-id="warm-7"]').waitFor();
     assert.deepEqual(errors,[]);
     await page.screenshot({path:path.join(output,'home-warmed.png'),animations:'disabled'});
-    harness.report.viewports.push({width:1536,passed:true,warmedCovers:10,retainedImage:true,restoredSlide:7});
+    harness.report.viewports.push({width:1536,passed:true,warmedCovers:2,retainedImage:true,restoredSlide:7});
   }finally{await context.close();await harness.close();}
 });

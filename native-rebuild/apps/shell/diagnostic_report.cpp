@@ -417,7 +417,7 @@ Json RelatedSoftware() {
 
 Json Installation(const fs::path& install) {
     Json result{{"directory", install.u8string()}};
-    for (const auto* name : {L"LumeShell.exe",L"LumeGlass.dll", L"wallpaper-runtime\\mpv.exe", L"LumeMusicHost.exe", L"WebView2Loader.dll"}) {
+    for (const auto* name : {L"LumeShell.exe",L"LumeGlass.dll", L"wallpaper-runtime\\mpv.exe", L"WebView2Loader.dll"}) {
         const auto file = install / name;
         std::error_code error;
         if (!fs::is_regular_file(file, error)) { result["files"][Utf8(name)] = "missing"; continue; }
@@ -671,11 +671,10 @@ std::vector<std::string> Problems(const Json& modules) {
     for (auto item = modules.begin(); item != modules.end(); ++item) {
         if (!item.value().is_object()) continue;
         std::string line;
-        for (const auto* field : {"error", "catalogError", "weatherError", "materialStatus", "loadStatus", "status", "effectStatus"}) {
+        for (const auto* field : {"error", "weatherError", "materialStatus", "loadStatus", "status", "effectStatus"}) {
             const auto value = item.value().find(field);
             if (value == item.value().end() || !value->is_string()) continue;
             const auto text = value->get<std::string>();
-            if(std::string_view(field)=="catalogError"&&text=="WALLPAPER_CATALOG_CACHED")continue;
             const bool bad = (std::string(field).find("rror") != std::string::npos && !text.empty()) ||
                 text == "failed" || text == "unavailable" || text == "degraded" || text == "error" ||
                 (std::string_view(field)=="materialStatus"&&text=="transparent-fallback") ||
@@ -730,7 +729,7 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
     if (!report) {
         text += "\r\n日志位置: " + input.logDirectory.u8string() + "\r\n";
         if (!input.note.empty()) text += "\r\n用户描述: " + input.note + "\r\n";
-        text += "\r\n需要更多信息时，请在 Lume 设置 > 问题反馈 中生成诊断报告并发送 zip 文件。\r\n";
+        text += "\r\n可在 Lume 设置 > 本地诊断报告 中生成 ZIP 文件，保存到桌面。\r\n";
         return text;
     }
     if (!skipped.empty()) {
@@ -744,7 +743,7 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
     text += "\r\n启动台图标拖动卡顿的采集方法:\r\n"
             "  1. 保持平时的屏幕、缩放、壁纸和组件设置，打开启动台并等打开动画结束。\r\n"
             "  2. 第一轮按住一个图标在同一格附近移动约 3 秒后松开；第二轮跨多个槽位往返约 5 秒后松开；各重复 2–3 次。\r\n"
-            "  3. 感到卡顿后立即在 设置 > 问题反馈 生成新的诊断报告；可在描述中补充大致时刻及是跟手图标还是其他图标换位卡顿。\r\n"
+            "  3. 感到卡顿后立即在 设置 > 本地诊断报告 生成新报告。可在描述中补充大致时刻及是跟手图标还是其他图标换位卡顿。\r\n"
             "  logs/launchpad-frames.log 的 launchpad-drag 是每次拖动汇总，launchpad-open 只测打开动画。\r\n"
             "  拖动数据包含条目数、DPI/刷新率/材质、指针处理、落点计算、预览复制量、动画消息间隔与重绘各阶段耗时。\r\n"
             "  slow_frame_gaps 是超过 1.6 个刷新周期的 UI 帧消息间隔次数，不是 GPU 实际丢帧数；耗时分项有嵌套，不能直接相加。\r\n"
@@ -753,7 +752,7 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
     text += "\r\n动态壁纸长时间占用的采集方法:\r\n"
             "  本版本运行时每分钟记录一次 Lume 拥有的壁纸进程 CPU、内存、显存及播放状态，无需额外开启采集。\r\n"
             "  持续记录最近 72 小时，轮转文件总量上限 8 MiB；数据多时实际保留时段可能更短。\r\n"
-            "  出现整夜占用升高、游戏退出或息屏恢复后停住时，请在问题反馈中生成报告，并注明异常的大致时间。\r\n"
+            "  出现整夜占用升高、游戏退出或息屏恢复后停住时，请在设置的本地诊断报告页生成报告，并注明异常的大致时间。\r\n"
             "  wallpaper-resource-summary.txt / .json 汇总记录时段、异常时间、峰值与变化、进程更换和播放器重建线索；CSV 可按时间核对。\r\n"
             "  显存计数仅作辅助分析，缺测不是零；占用升高或一次计数不能单独判定泄漏。\r\n"
             "  历史用于归因 Lume 壁纸进程占用，不能单独证明动态壁纸导致全机异常。旧版本未记录的时段不会凭空补出历史。\r\n"
@@ -806,7 +805,7 @@ std::optional<DiagnosticReportCommand> ParseDiagnosticReportCommand(std::wstring
     if (!value.is_object() || value.value("version", 0) != 1 || value.value("scope", std::string{}) != "diagnostic-report") return std::nullopt;
     DiagnosticReportCommand command{value.value("action", std::string{}), value.value("note", std::string{})};
     if (command.action != "create" && command.action != "open-logs" && command.action != "copy" &&
-        command.action != "self-check" && command.action != "open-help") return std::nullopt;
+        command.action != "self-check") return std::nullopt;
     if (command.note.size() > 4000) command.note.resize(4000);
     return command;
 }

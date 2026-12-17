@@ -56,16 +56,6 @@ void Saved(shell::DynamicIslandSession& session, const char* key, Json value) {
 bool Overlay(HWND window) {
     return window && (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
 }
-std::vector<HWND> IslandWindows() {
-    std::vector<HWND> result;
-    EnumThreadWindows(GetCurrentThreadId(), [](HWND window, LPARAM data) -> BOOL {
-        wchar_t name[80]{}; GetClassNameW(window, name, 80);
-        if (std::wstring(name) == L"LumeWindowsDynamicIsland")
-            reinterpret_cast<std::vector<HWND>*>(data)->push_back(window);
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&result));
-    return result;
-}
 void Pump(unsigned milliseconds) {
     const auto end = GetTickCount64() + milliseconds;
     do {
@@ -176,214 +166,47 @@ void CheckNotificationDispatcher() {
     }
     Check(NotificationDispatchers().empty(), "ordinary session destruction also releases its notification dispatcher");
 }
-void CheckSquidwardPresentation(layer::Context& policy) {
-    Check(IslandWindows().empty(), "earlier session leaves no island windows before voice verification");
-    auto connected = platform::windows::ConnectedIslandMonitors();
-    Check(!connected.empty(), "read one actual monitor for isolated mirror geometry");
-    auto first = connected.front(); first.primary = true;
-    auto second = first; second.primary = false; second.device = L"verification-voice-screen-2";
-    const auto width = first.bounds.right - first.bounds.left;
-    OffsetRect(&second.bounds, -width, 0); OffsetRect(&second.work, -width, 0);
-    connected = {first, second};
-    Files files; shell::IslandReminderTick context;
-    context.localDay = 21000; context.minuteOfDay = 17 * 60 + 59; context.secondOfMinute = 54;
-    unsigned voiceStarts = 0, voiceStops = 0, levelReads = 0, positionReads = 0;
-    std::optional<unsigned> audioPosition = 0;
-    bool voicePlaying = false;
-    shell::DynamicIslandSessionOptions options; options.preferencesPath = "voice-session.json";
-    options.monitors = [&] { return connected; };
-    options.notificationContext = [&] { return context; };
-    options.monotonicMillis = [&] { return context.nowMs; };
-    options.notificationAllowed = [&] { return !context.locked; };
-    options.reminderVoice = [&](bool playing) {
-        Check(voicePlaying != playing, "shared voice receives balanced start and stop transitions");
-        voicePlaying = playing;
-        if (playing) ++voiceStarts; else ++voiceStops;
-    };
-    options.reminderVoiceLevel = [&] { ++levelReads; return voicePlaying ? .75f : 0.f; };
-    options.reminderVoicePosition = [&] { ++positionReads; return audioPosition; };
-    shell::DynamicIslandSession session(GetModuleHandleW(nullptr), options, &files);
-    Check(session.Restore(), "restore isolated voice session without enabling it");
-    session.HandlePage(PageCommand::IslandScreenFirst);
-    Saved(session, "offWorkStyle", "squidward"); Saved(session, "offWorkEnabled", true);
-    Check(!session.Running() && voiceStarts == 0, "saved voice choices alone create no island or audio");
-    session.HandlePage(PageCommand::IslandEnable); session.HandlePage(PageCommand::IslandAutoHideOff);
-    const auto mirrored = [&](bool overlay, const char* stage) {
-        const auto windows = IslandWindows();
-        std::cout << "VOICE_STAGE " << stage << " windows=" << windows.size() << " expectedOverlay=" << overlay
-            << " starts=" << voiceStarts << " stops=" << voiceStops << " day=" << context.localDay
-            << " minute=" << context.minuteOfDay << " second=" << context.secondOfMinute << '\n';
-        Check(windows.size() == 2 && State(session)["screen"] == 0, "all-screen policy creates exactly two isolated native islands");
-        for (const auto window : windows) {
-            std::cout << "VOICE_WINDOW " << stage << " handle=" << window << " overlay=" << Overlay(window)
-                << " visible=" << IsWindowVisible(window) << " exStyle=" << GetWindowLongPtrW(window, GWL_EXSTYLE)
-                << " suppressed=" << layer::Suppressed(window) << '\n';
-            Check(Overlay(window) == overlay, "both native mirrors share the expected notification layer");
-        }
-    };
-    mirrored(false, "before-trigger");
-    Check(voiceStarts == 0, "17:59:54 remains silent before an 18:00 squidward reminder");
-    const auto foreground = GetForegroundWindow();
-    context.nowMs += 1000; context.secondOfMinute = 55; session.PollNotifications();
-    mirrored(true, "first-trigger");
-    Check(voiceStarts == 1 && voiceStops == 0 && voicePlaying,
-        "both actual native mirrors present at 17:59:55 while sharing one voice start");
-    session.PollNotifications(); Pump(120);
-    Check(voiceStarts == 1 && levelReads > 0 && GetForegroundWindow() == foreground,
-        "repeated polls do not restart voice and native rendering reads its PCM level without activation");
-    const auto readsBeforeAdvance=positionReads;
-    audioPosition=1367;Pump(80);
-    Check(positionReads>=readsBeforeAdvance+2 && voiceStarts==1,
-        "both native mirrors read the shared recording position without starting another voice");
-    audioPosition.reset();Pump(45);
-    Check(voiceStarts==1&&voicePlaying,"an unavailable device-position sample does not stop or restart shared voice");
-    audioPosition=3720;Pump(45);
-    NoMessaging(Notifications(session));
-    Saved(session, "offWorkEnabled", false);
-    mirrored(false, "reminder-disabled");
-    Check(!voicePlaying && voiceStops == 1, "disabling the reminder releases both mirrors and stops voice once");
-    Saved(session, "offWorkEnabled", true); session.PollNotifications();
-    Check(voiceStarts == 1 && !voicePlaying, "reenabling during the consumed second does not replay voice");
-    const auto nextVoice = [&] {
-        ++context.localDay; context.minuteOfDay = 17 * 60 + 59; context.secondOfMinute = 54;
-        context.nowMs += Minute; context.locked = false; policy.allDisplays = false; layer::Refresh();
-        session.PollNotifications();
-        const auto starts = voiceStarts;
-        context.nowMs += 1000; context.secondOfMinute = 55; session.PollNotifications();
-        mirrored(true, "next-day-trigger");
-        Check(voicePlaying && voiceStarts == starts + 1 && voiceStarts == voiceStops + 1,
-            "a fresh target day starts one shared voice for two native presentations");
-    };
-    nextVoice();
-    session.HandlePage(PageCommand::IslandDisable);
-    Check(IslandWindows().empty() && !voicePlaying && voiceStops == 2,
-        "disabling the island destroys both mirrors and stops their shared voice once");
-    session.HandlePage(PageCommand::IslandEnable); session.PollNotifications();
-    mirrored(false, "island-reopened");
-    Check(voiceStarts == 2 && !voicePlaying, "reopening the island cannot replay its consumed target day");
-    nextVoice();
-    context.locked = true; session.PollNotifications();
-    mirrored(false, "locked");
-    Check(!voicePlaying && voiceStops == 3, "locking clears both live presentations and immediately cancels voice");
-    context.locked = false; context.nowMs += 1000; context.secondOfMinute = 56; session.PollNotifications();
-    Check(voiceStarts == 3 && !voicePlaying, "unlocking within the early time window does not replay the canceled voice");
-    nextVoice();
-    policy.allDisplays = true; layer::Refresh();
-    // Exercise the same foreground policy check used by the production 1s timer.
-    for (const auto window : IslandWindows()) SendMessageW(window, WM_TIMER, 1, 0);
-    const auto protectedWindows = IslandWindows();
-    Check(protectedWindows.size() == 2, "fullscreen protection preserves both native window lifetimes");
-    for (const auto window : protectedWindows)
-        Check(!IsWindowVisible(window) && layer::Suppressed(window), "fullscreen protection hides and suppresses both native mirrors");
-    Check(!voicePlaying && voiceStops == 4, "fullscreen protection cancels the two live mirrors with one shared voice stop");
-    policy.allDisplays = false; layer::Refresh();
-    for (const auto window : IslandWindows()) SendMessageW(window, WM_TIMER, 1, 0);
-    Pump(40); session.PollNotifications(); mirrored(false, "fullscreen-restored");
-    Check(voiceStarts == 4 && !voicePlaying, "leaving fullscreen does not restart a canceled voice");
-
-    ++context.localDay; context.minuteOfDay = 17 * 60 + 59; context.secondOfMinute = 54; context.nowMs += Minute;
-    policy.allDisplays = true; layer::Refresh(); session.PollNotifications();
-    context.secondOfMinute = 55; context.nowMs += 1000; session.PollNotifications();
-    Check(voiceStarts == 4 && !voicePlaying, "a timed notification blocked on both screens never starts voice");
-    policy.allDisplays = false; layer::Refresh();
-    for (const auto window : IslandWindows()) SendMessageW(window, WM_TIMER, 1, 0);
-    session.PollNotifications(); mirrored(false, "fullscreen-trigger-skipped");
-    Check(voiceStarts == 4, "a skipped fullscreen countdown is not queued for later playback");
-
-    ++context.localDay; context.minuteOfDay = 17 * 60 + 59; context.secondOfMinute = 54; context.nowMs += Minute;
-    context.locked = true; session.PollNotifications();
-    context.secondOfMinute = 55; context.nowMs += 1000; session.PollNotifications();
-    context.locked = false; context.secondOfMinute = 56; context.nowMs += 1000; session.PollNotifications();
-    mirrored(false, "locked-trigger-skipped");
-    Check(voiceStarts == 4 && !voicePlaying, "a locked trigger is consumed without audio or an unlock replay");
-    Saved(session,"offWorkTime","18:01");
-    Check(voiceStarts==4&&!voicePlaying,"saving a different future time rearms without playing immediately");
-    files.fail=true;
-    const auto rejectedTime=Set(session,"offWorkTime","18:03");
-    Check(rejectedTime["saved"]==false&&Notifications(session)["preferences"]["offWorkTime"]=="18:01",
-        "a failed time save leaves the confirmed schedule intact");
-    files.fail=false;
-    context.minuteOfDay=18*60;context.secondOfMinute=54;context.nowMs+=58000;session.PollNotifications();
-    Check(voiceStarts==4,"the new schedule remains silent before its own five-second lead");
-    context.secondOfMinute=55;context.nowMs+=1000;audioPosition=0;session.PollNotifications();
-    mirrored(true,"retimed-same-day");
-    Check(voiceStarts==5&&voiceStops==4&&voicePlaying,
-        "a saved future time on the same day starts exactly one shared voice on both mirrors");
-    Saved(session,"offWorkTime","18:02");
-    Check(voiceStarts==5&&voiceStops==5&&!voicePlaying,
-        "changing time during playback closes the old capsule and arms the new time");
-    context.minuteOfDay=18*60+1;context.secondOfMinute=54;context.nowMs+=59000;session.PollNotifications();
-    context.secondOfMinute=55;context.nowMs+=1000;session.PollNotifications();
-    mirrored(true,"retimed-again-same-day");
-    Check(voiceStarts==6&&voiceStops==5&&voicePlaying,
-        "a second distinct time on the same day also starts once without restarting Lume");
-    Saved(session,"offWorkTime","18:00");
-    Saved(session,"offWorkTime","18:01");
-    Saved(session,"offWorkTime","18:02");
-    Saved(session,"offWorkEnabled",false);Saved(session,"offWorkEnabled",true);session.PollNotifications();
-    mirrored(false,"used-slots-stay-consumed");
-    Check(voiceStarts==6&&voiceStops==6&&!voicePlaying,
-        "switching back to a consumed slot or toggling it never replays its voice");
-    session.Shutdown();
-    Check(IslandWindows().empty() && voiceStarts == 6 && voiceStops == 6,
-        "shutdown leaves no mirrored windows or outstanding voice leases");
-}
 void CheckReminderHistory() {
     Files files;
     shell::IslandReminderTick context;
     context.localDay = 20000;
     context.minuteOfDay = 12 * 60;
-    unsigned opened = 0;
     std::string openedTask;
     shell::DynamicIslandSessionOptions options;
     options.preferencesPath = "history-island.json";
     options.notificationContext = [&] { return context; };
     options.monotonicMillis = [&] { return context.nowMs; };
     options.notificationAllowed = [&] { return !context.locked; };
-    options.openUpdateSettings = [&] { ++opened; };
     options.todos.openTask = [&](const std::string& task) { openedTask = task; };
     const std::string path = "history-island-reminder-history.json";
     {
         shell::DynamicIslandSession session(GetModuleHandleW(nullptr), options, &files);
-        Check(session.Restore() && !session.ShowUpdateNotice("9.3.0") && !files.Exists(path),
-            "the disabled island neither displays nor records an update");
+        Check(session.Restore() && !files.Exists(path), "restoring a disabled island creates no history");
         session.HandlePage(PageCommand::IslandEnable);
         session.HandlePage(PageCommand::IslandAutoHideOff);
-        context.locked = true;
-        Check(!session.ShowUpdateNotice("9.3.0") && !files.Exists(path),
-            "a locked session cannot consume an update reminder");
-        context.locked = false;
-        Check(session.UpdateRemindersEnabled() && session.ShowUpdateNotice("9.3.0"),
-            "an enabled island presents update reminders by default");
+        session.RecordTodoReminder(L"First reminder", L"11:50", "task-1");
         const auto history = Json::parse(files.values.at(path));
-        Check(history["entries"].size() == 1 && history["entries"][0]["kind"] == "update" &&
-            history["entries"][0]["body"].get<std::string>().find("9.3.0") != std::string::npos,
-            "one actual update popup creates one durable history row");
-        Check(!session.ShowUpdateNotice("9.3.1") && Json::parse(files.values.at(path)) == history,
-            "a busy island defers the next update without recording it");
-        Pump(200);
-        ClickMiddle(session.Handle());
-        Check(opened == 1, "clicking the update popup opens the update settings callback once");
-        Saved(session, "updateEnabled", false);
-        Check(!session.UpdateRemindersEnabled() && !session.ShowUpdateNotice("9.3.1"),
-            "turning off update reminders blocks future popups");
         Saved(session, "waterIntervalMinutes", 15);
         Saved(session, "waterEnabled", true);
         Advance(session, context, 15);
         const auto updated = Json::parse(files.values.at(path));
         Check(updated["entries"].size() == 2 && updated["entries"][0]["kind"] == "water" &&
             updated["entries"][1] == history["entries"][0], "history includes the newest care reminder first");
+        auto mixed = updated;
+        auto retired = updated.at("entries").front();
+        retired["kind"] = "update";
+        mixed["entries"].insert(mixed["entries"].begin()+1, retired);
+        files.values[path] = mixed.dump();
     }
     {
         shell::DynamicIslandSession session(GetModuleHandleW(nullptr), options, &files);
-        Check(session.Restore() && !session.UpdateRemindersEnabled(), "restart restores the reminder preferences");
+        Check(session.Restore(), "restart restores the reminder preferences");
         const auto history = Json::parse(files.values.at(path));
-        Saved(session, "updateEnabled", true);
-        Check(session.ShowUpdateNotice("9.3.1"), "enabling update reminders allows the next popup");
+        session.RecordTodoReminder(L"Local reminder", L"12:25", "task-2");
         const auto updated = Json::parse(files.values.at(path));
-        Check(updated["entries"].size() == 3 && updated["entries"][0]["kind"] == "update" &&
-            updated["entries"][1] == history["entries"][0] && updated["entries"][2] == history["entries"][1],
-            "reopening the island reloads history and keeps it when appending a new reminder");
+        Check(updated["entries"].size() == 3 && updated["entries"][0]["kind"] == "todo" &&
+              updated["entries"][1] == history["entries"][0] && updated["entries"][2] == history["entries"][2],
+              "retired history rows are ignored without losing the surrounding local reminders");
         session.HandlePage(PageCommand::IslandDisable);
         session.RecordPomodoroReminder(pomodoro::Phase::Focus);
         session.RecordPomodoroReminder(pomodoro::Phase::ShortBreak);
@@ -436,13 +259,11 @@ void Scenario() {
     layer::Context policy; policy.foreignForeground = true;
     layer::contextReader = [&] { return policy; }; layer::Start();
     Files files; shell::IslandReminderTick context; context.localDay = 20000; context.minuteOfDay = 12 * 60;
-    std::vector<bool> weatherConsumers; unsigned weatherSettings = 0, todoFinds = 0, todoMutations = 0, defaultVoiceCalls = 0;
+    std::vector<bool> weatherConsumers; unsigned weatherSettings = 0, todoFinds = 0, todoMutations = 0;
     shell::DynamicIslandSessionOptions options; options.preferencesPath = "notification-session.json";
     options.monotonicMillis = [&] { return context.nowMs; };
     options.notificationContext = [&] { return context; };
     options.notificationAllowed = [&] { return !context.locked; };
-    options.reminderVoice = [&](bool) { ++defaultVoiceCalls; };
-    options.reminderVoiceLevel = [] { return 0.f; };
     options.weather = [&] { return context.weather; };
     options.weatherActive = [&](bool enabled) { weatherConsumers.push_back(enabled); };
     options.openWeatherSettings = [&] { ++weatherSettings; };
@@ -566,7 +387,7 @@ void Scenario() {
         Check(!Overlay(window) && Notifications(session)["preferences"]["offWorkEnabled"] == true,
             "confirmed work reminder waits for its configured time on the enabled island");
         Advance(session, context, 1);
-        Check(Overlay(window) && defaultVoiceCalls == 0, "configured default end-of-work time reaches the native surface silently");
+        Check(Overlay(window), "configured default end-of-work time reaches the native surface silently");
         const auto beforeWorkRead = files.values;
         Pump(180); ClickMiddle(window);
         Check(Overlay(window) && State(session)["expanded"] == true && files.values == beforeWorkRead &&
@@ -581,8 +402,6 @@ void Scenario() {
         Check(!session.Running() && !session.HandleNotifications(LR"({"version":1,"scope":"island-notifications","action":"snapshot"})"),
             "shutdown cannot restart notification delivery");
     }
-    Check(defaultVoiceCalls == 0, "ordinary care, weather and default work reminders never request voice playback");
-    CheckSquidwardPresentation(policy);
     CheckNotificationDispatcher();
     CheckReminderHistory();
     layer::Stop(); layer::contextReader = {}; CoUninitialize();

@@ -22,10 +22,12 @@ test("management catalog shares groups, icons and the primary navigation", () =>
 
   const shell = primaryShell(initialState(), "<section>page</section>");
   assert.equal((shell.match(/class="lume-sidebar"/g) || []).length, 1);
-  for (const view of ["search", "home", "wallpaperOfficial", "wallpaperLocal", "desktopBeauty", "widgets", "applicationSettings"]) {
+  for (const view of ["search", "wallpaperLocal", "desktopBeauty", "widgets", "applicationSettings"]) {
     assert.match(shell, new RegExp(`data-view="${view}"`), view);
   }
-  assert.match(managementIcon("wallpaperOfficial"), /<svg[^>]+stroke="currentColor"/);
+  assert.doesNotMatch(shell, /data-view="home"/);
+  assert.doesNotMatch(shell, /data-view="wallpaperOfficial"/);
+  assert.match(managementIcon("wallpaperLocal"), /<svg[^>]+stroke="currentColor"/);
   assert.match(managementIcon("widgets"), /<svg/);
 });
 
@@ -71,7 +73,8 @@ test("management shell works across desktop, portrait and phone viewports", {
         const labelsVisible = await page.locator(".lume-nav-link__label").first().isVisible();
         assert.equal(labelsVisible, !compact, `${viewport.width}: labels follow compact sidebar`);
         assert.equal(await page.locator(".lume-nav-link__icon").first().isVisible(), true);
-        assert.ok(await page.locator('.lume-sidebar [data-view="home"]').getAttribute("aria-label"));
+        assert.ok(await page.locator('.lume-sidebar [data-view="desktopBeauty"]').getAttribute("aria-label"));
+        assert.equal(await page.locator('.lume-sidebar [data-view="home"], .lume-sidebar [data-view="wallpaperOfficial"]').count(), 0);
         assert.equal(await page.locator(".lume-sidebar").count(), 1);
 
         const viewportFits = async name => {
@@ -82,11 +85,12 @@ test("management shell works across desktop, portrait and phone viewports", {
           assert.ok(width.html <= width.inner && width.body <= width.inner,
             `${viewport.width}/${name}: horizontal overflow ${JSON.stringify(width)}`);
         };
-        await viewportFits("home");
+        await viewportFits("initial desktopBeauty");
+        assert.equal(await page.locator(".lume-nav-link.is-active").getAttribute("data-view"), "desktopBeauty");
 
-        await page.locator('.lume-sidebar [data-view="wallpaperOfficial"]').click();
+        await page.locator('.lume-sidebar [data-view="wallpaperLocal"]').click();
         await page.locator(".management-page-head h1").waitFor();
-        assert.equal(await page.locator(".management-page-head h1").textContent(), "官方壁纸");
+        assert.equal(await page.locator(".management-page-head h1").textContent(), "我的壁纸");
         await viewportFits("wallpapers");
 
         await page.locator('.lume-sidebar [data-view="desktopBeauty"]').click();

@@ -77,11 +77,10 @@ void DataDirectoryRegression(const fs::path& root, LocalSettingsFileStore& files
     const auto fresh = program / "Data";
     write(fresh / "ui-preferences.json", "first user");
     Expect(start() && GetUserDataRootPath() == fresh.u8string(), "the first user retains the default profile");
-    const auto account = GetAccountRootPath();
     const auto custom = root / "custom";
     write(custom / "Account" / "keep.txt", "unrelated");
-    Expect(choose(custom).empty() && start() && GetAccountRootPath() == account &&
-           contains(custom / "Account" / "keep.txt", "unrelated"), "a move preserves the original login store");
+    Expect(choose(custom).empty() && start() &&
+           contains(custom / "Account" / "keep.txt", "unrelated"), "a move preserves unrelated files in the chosen folder");
     Expect(choose(fresh).empty(), "request a return to the default folder");
     fs::rename(custom, root / "offline");
     Expect(!start() && error == "data-directory-unavailable" && PendingDataDirectory().empty() &&

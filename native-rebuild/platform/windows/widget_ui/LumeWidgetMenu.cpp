@@ -1217,17 +1217,6 @@ UINT LumeWidgetMenu::ShowSpectrum(HWND owner, POINT position, int style, int sca
 		items.insert(items.begin(), { createLabel, CreateCommand, MenuKind::Root, MenuIcon::Create });
 	return ShowPopup(owner, position, MenuKind::Root, x, y, scalePercent, locked, &items, {}, 0, style);
 }
-UINT LumeWidgetMenu::ShowRadial(HWND owner, POINT position, bool frosted, bool none, bool acrylicAvailable, bool acrylic)
-{
-    std::vector<MenuItem> items {
-        { L"\u6750\u8d28\u8bbe\u7f6e", 0, MenuKind::Material, MenuIcon::Material },
-        { L"\u81ea\u5b9a\u4e49\u5feb\u6377\u952e", 13, MenuKind::Root, MenuIcon::Settings },
-        { L"", 0, MenuKind::Root, MenuIcon::None, true },
-        { L"\u6253\u5f00\u8bbe\u7f6e", 11, MenuKind::Root, MenuIcon::Settings },
-        { L"\u5173\u95ed\u8f6e\u76d8", 1, MenuKind::Root, MenuIcon::Close }
-    };
-    return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, MaterialMenu::Widget(frosted,none).WithAcrylic(acrylicAvailable, acrylic));
-}
 UINT LumeWidgetMenu::ShowOrganizer(HWND owner,POINT position,bool collapsed,bool list,bool frosted,bool locked,bool none, bool acrylicAvailable, bool acrylic)
 {
     std::vector<MenuItem> items{
@@ -1259,19 +1248,6 @@ UINT LumeWidgetMenu::ShowItems(HWND owner, POINT position, const std::vector<Act
         items.push_back({action.label, action.command, MenuKind::Root, MenuIcon::None,
             action.label.empty() && !action.command, false, action.enabled});
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, {}, 0, 0, compact, scope);
-}
-
-UINT LumeWidgetMenu::ShowNotes(HWND owner, POINT position, bool frosted, bool locked, bool acrylic)
-{
-    std::vector<MenuItem> items {
-        { L"新建便签", 3, MenuKind::Root, MenuIcon::Create },
-        { L"材质设置", 0, MenuKind::Material, MenuIcon::Material },
-        { L"", 0, MenuKind::Root, MenuIcon::None, true },
-        { L"打开设置", 11, MenuKind::Root, MenuIcon::Settings },
-        { L"锁定位置", 12, MenuKind::Root, MenuIcon::Lock, false, locked },
-        { L"关闭便签", 1, MenuKind::Root, MenuIcon::Close }
-    };
-    return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, MaterialMenu::Glass(frosted).WithAcrylic(true, acrylic));
 }
 
 namespace {

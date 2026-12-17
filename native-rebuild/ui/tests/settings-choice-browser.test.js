@@ -13,11 +13,10 @@ function installChoiceFixture({defaults,language}) {
   let preferences=JSON.parse(sessionStorage.getItem('choice-preferences')||'null')||structuredClone(defaults);
   let settings={version:1,type:'app-settings-state',revision:1,
     language:sessionStorage.getItem('choice-language')||language,performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,interfaceScale:75,
-    busy:false,error:'',update:{status:'idle',version:'',progress:0}};
+    busy:false,error:''};
   let island={version:1,type:'dynamicIsland-state',enabled:false,running:false,locked:true,
     expanded:false,focusing:false,finished:false,remaining:0,hideFullscreen:true,topmost:false,
     hover:false,autoHide:true,size:'standard',material:'none',loadStatus:'loaded',error:'',result:'snapshot',saved:false};
-  const account={version:1,type:'account-state',revision:1,status:'signed-out',busy:false,error:'',profile:null};
   const receive=message=>listeners.forEach(listener=>listener({data:message}));
   const notificationSnapshot=(fields={})=>{
     const care=preferences.waterEnabled||preferences.standEnabled||preferences.sleepEnabled||preferences.offWorkEnabled;
@@ -58,7 +57,7 @@ function installChoiceFixture({defaults,language}) {
     postMessage(command) {
       commands.push(command);
       if(command==='v1|ready')queueMicrotask(()=>{
-        receive(settings);receive(account);receive(island);notificationSnapshot();
+        receive(settings);receive(island);notificationSnapshot();
         receive({version:1,type:'navigate',page:'dynamicIsland'});
       });
       else if(command?.scope==='island-notifications') {
@@ -67,8 +66,7 @@ function installChoiceFixture({defaults,language}) {
       } else if(command?.scope==='app-settings') {
         if(command.action==='snapshot')queueMicrotask(()=>receive(settings));
         else {if(pendingSettings)throw Error('Concurrent application settings writes');pendingSettings=command;}
-      } else if(command?.scope==='account'&&command.action==='snapshot')queueMicrotask(()=>receive(account));
-      else if(typeof command==='string'&&command.startsWith('v1|dynamicIsland|topmost|')) {
+      } else if(typeof command==='string'&&command.startsWith('v1|dynamicIsland|topmost|')) {
         island={...island,topmost:command.endsWith('|true'),result:'applied',saved:true};
         queueMicrotask(()=>receive(island));
       }
@@ -155,28 +153,9 @@ test('shared settings choices: real Edge popups, native acknowledgements and key
             await root.waitFor();await page.evaluate(()=>document.fonts.ready);
             await control('offWorkEnabled').click();await page.evaluate(()=>choiceFixture.notificationReply());
             await root.locator('[data-island-notification-editor="off-work"]').click();
-            const style=control('offWorkStyle'),time=control('offWorkTime'),styleTrigger=triggerOf(style),timeTrigger=triggerOf(time);
-            let popup=await openChoice(page,style);await inspectPopup(page,popup,report,'work-style-open');
+            const time=control('offWorkTime'),timeTrigger=triggerOf(time);
             let writes=(await notificationWrites(page)).length;
-            await popup.locator('[data-settings-choice-value="squidward"]').click();await waitClosed(page);
-            assert.deepEqual((await notificationWrites(page)).at(-1),{version:1,scope:'island-notifications',action:'set',key:'offWorkStyle',value:'squidward'});
-            assert.equal((await notificationWrites(page)).length,writes+1,'one visible option selection sends one native write');
-            assert.equal(await styleTrigger.getAttribute('aria-disabled'),'true','pending native save disables its proxy trigger');
-            await page.evaluate(()=>choiceFixture.notificationReply(true));
-            assert.equal(await style.inputValue(),'default');assert.match(await styleTrigger.textContent(),language==='en'?/Default/:/默认/);
-            assert.equal(await styleTrigger.getAttribute('aria-disabled'),'false');
-            await styleTrigger.focus();await styleTrigger.press('ArrowDown');
-            await page.locator(popupSelector).waitFor();await page.keyboard.press('End');await page.keyboard.press('Enter');await waitClosed(page);
-            assert.equal((await notificationWrites(page)).length,writes+2,'keyboard selection sends one additional write');
-            await page.evaluate(()=>choiceFixture.notificationReply());assert.equal(await style.inputValue(),'squidward');
-            popup=await openChoice(page,style);await inspectPopup(page,popup,report,'work-style-squidward');
-            await page.keyboard.press('Escape');await waitClosed(page);
-            assert.equal(await styleTrigger.evaluate(node=>node===document.activeElement),true,'Escape restores trigger focus');
-            assert.equal((await notificationWrites(page)).length,writes+2,'Escape does not save');
-            report.cases.push('visible style mouse/keyboard choice, one write, pending busy, failed-save rollback, Escape focus');
-
-            writes=(await notificationWrites(page)).length;
-            popup=await openChoice(page,time);await inspectPopup(page,popup,report,'work-time-open');
+            let popup=await openChoice(page,time);await inspectPopup(page,popup,report,'work-time-open');
             const minuteList=popup.locator('[data-settings-choice-column="minute"]'),minuteBox=await minuteList.boundingBox();
             const beforeMinuteScroll=await minuteList.evaluate(node=>node.scrollTop);
             await page.mouse.move(minuteBox.x+minuteBox.width/2,minuteBox.y+minuteBox.height/2);await page.mouse.wheel(0,180);
@@ -219,18 +198,16 @@ test('shared settings choices: real Edge popups, native acknowledgements and key
 
             if(width===1536)for(const target of ['html','body'])for(const zoom of [.75,1.25]) {
               await page.evaluate(({target,zoom})=>document.querySelector(target).style.zoom=String(zoom),{target,zoom});
-              await styleTrigger.scrollIntoViewIfNeeded();popup=await openChoice(page,style);
-              await inspectPopup(page,popup,report,'style-'+target+'-zoom-'+zoom);await page.keyboard.press('Escape');await waitClosed(page);
               await timeTrigger.scrollIntoViewIfNeeded();popup=await openChoice(page,time);
               await inspectPopup(page,popup,report,'time-'+target+'-zoom-'+zoom);await page.keyboard.press('Escape');await waitClosed(page);
               await page.evaluate(target=>document.querySelector(target).style.zoom='',target);
             }
-            if(width===1536)report.cases.push('0.75/1.25 CSS interface zoom: select/time popups remain next to triggers and within viewport');
+            if(width===1536)report.cases.push('0.75/1.25 CSS interface zoom: time popups remain next to triggers and within viewport');
 
-            await openChoice(page,style);await page.setViewportSize({width:width-20,height});await waitClosed(page);
+            await openChoice(page,time);await page.setViewportSize({width:width-20,height});await waitClosed(page);
             await page.setViewportSize({width,height});
             await page.setViewportSize({width,height:540});
-            await styleTrigger.scrollIntoViewIfNeeded();await openChoice(page,style);
+            await timeTrigger.scrollIntoViewIfNeeded();await openChoice(page,time);
             const body=page.locator('.settings-body');const bodyBox=await body.boundingBox();
             const beforeScroll=await body.evaluate(node=>node.scrollTop);
             // Scroll below the title bar's overlapping drag strip.
@@ -242,11 +219,10 @@ test('shared settings choices: real Edge popups, native acknowledgements and key
             assert.notEqual(await body.evaluate(node=>node.scrollTop),beforeScroll,'real parent scrolling closes the floating menu');
             await page.setViewportSize({width,height});
             await page.reload();await page.locator('[data-tab="notifications"]').click();
-            assert.equal(await control('offWorkStyle').inputValue(),'squidward');assert.equal(await control('offWorkTime').inputValue(),'18:45');
+            assert.equal(await control('offWorkTime').inputValue(),'18:45');
             await root.locator('[data-island-notification-editor="off-work"]').click();
-            assert.match(await triggerOf(control('offWorkStyle')).textContent(),/章鱼哥|Squidward/);
             assert.match(await triggerOf(control('offWorkTime')).textContent(),/18:45/);
-            report.cases.push('resize/real parent scroll close the popup; saved style/time reopen with confirmed proxy text');
+            report.cases.push('resize/real parent scroll close the popup; saved time reopen with confirmed proxy text');
 
             await page.locator('[data-titlebar-settings]').click();
             const languageSource=page.locator('[data-setting="language"]'),languageTrigger=triggerOf(languageSource);

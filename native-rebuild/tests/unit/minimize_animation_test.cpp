@@ -1,36 +1,14 @@
 #include "core/minimize_animation/minimize_animation.h"
-#include "core/minimize_animation/minimize_animation_store.h"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-#include <map>
 using namespace lume::minimize_animation;
 namespace {
 void Check(bool value, const char* reason) {
     if (!value) { std::cerr << "FAIL: " << reason << '\n'; std::exit(1); }
 }
 bool Near(float a, float b) { return std::abs(a - b) < .01f; }
-struct Files final : lume::settings::IFileStore {
-    std::map<std::string, std::string> data;
-    std::string fail;
-    bool Exists(const std::string& p) const override { return data.count(p) != 0; }
-    bool Read(const std::string& p, std::string& s) const override {
-        auto it = data.find(p); if (it == data.end()) return false; s = it->second; return true;
-    }
-    bool Write(const std::string& p, const std::string& s) override {
-        if (fail == p) return false;
-        data[p] = s;
-        return true;
-    }
-    bool Rename(const std::string& a, const std::string& b) override {
-        if (fail == b || !Exists(a)) return false;
-        data[b] = data[a];
-        data.erase(a);
-        return true;
-    }
-    bool Remove(const std::string& p) override { data.erase(p); return true; }
-};
 }
 int main() {
     Preferences p;
@@ -66,28 +44,5 @@ int main() {
           !SnapshotBytes(0,2) && !SnapshotBytes(100000,100000), "snapshot allocation cap");
     Check(ShowCommand(0xbeef0006u)==6 && ShowCommand(0xffff0009u)==9,
           "CBT ignores undocumented high word");
-    std::string text;
-    Check(Encode(p,text), "encode defaults");
-    Preferences decoded; decoded.enabled = true;
-    Check(Decode(text,decoded) && decoded == p, "roundtrip source settings");
-    const auto original = decoded;
-    Check(!Decode(text.substr(0,text.size()-1)+",\"enabled\":true}",decoded) && decoded == original,
-          "duplicate fields fail without partially replacing settings");
-    Check(!Decode(text.substr(0,text.size()-1)+",\"extra\":0}",decoded), "unknown field rejected");
-    auto fractional = text; const auto at = fractional.find("450");
-    fractional.replace(at,3,"450.5"); Check(!Decode(fractional,decoded), "fractional integer rejected");
-    Files files; PreferencesStore store(files);
-    Check(store.Load("p").state == LoadState::Fresh, "missing settings are fresh");
-    Check(store.Save("p",p), "first save");
-    p.enabled = true; p.engine = Engine::Classic;
-    Check(store.Save("p",p) && store.Load("p").value == p && files.Exists("p.bak"),
-          "save backs up original");
-    files.data["p"] = "broken";
-    Check(store.Load("p").state == LoadState::Recovered && !store.Load("p").value.enabled,
-          "corrupt primary recovers backup");
-    Check(store.Save("p",p) && files.data["p.corrupt"] == "broken", "corrupt settings quarantined");
-    auto next = p; next.durationMs = 1200; files.fail = "p";
-    Check(!store.Save("p",next) && store.Load("p").value == p && !files.Exists("p.tmp"),
-          "failed replacement leaves original and removes temporary");
     std::cout << "minimize animation core passed\n";
 }

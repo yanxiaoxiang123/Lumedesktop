@@ -6,7 +6,6 @@ import {modules} from '../catalog.js';
 import {catalog,search} from '../pages.js';
 import {islandPage,validIslandState} from '../dynamic-island.js';
 import {setLanguage} from '../localization.js';
-import {compactWidgets,compactWidgetPicker} from '../compact-widgets.js';
 const snapshot=(fields={})=>({version:1,type:'dynamicIsland-state',enabled:false,running:false,locked:false,
   expanded:false,focusing:false,finished:false,remaining:0,hideFullscreen:true,topmost:true,hover:false,autoHide:false,size:'standard',material:'none',
   loadStatus:'fresh',error:'',result:'snapshot',saved:false,...fields});
@@ -93,7 +92,7 @@ test('island shows expanded widgets and style choices without a live or compact 
     assert.doesNotMatch(settings,/dynamicIsland-focus|25-minute|专注/);
     assert.doesNotMatch(settings,/dynamicIsland-(?:customIcons|overview|leftStyle|rightStyle|card)|data-island-card|多组件工作台/);
     assert.doesNotMatch(islandPage(state,'details'),/workspace|customiz|自选左右|组件排序/i);
-    assert.match(islandPage(state,'details'),/音乐|music/i);
+    assert.match(islandPage(state,'details'),/Windows 媒体会话|Windows media sessions/i);
   }
   setLanguage('zh-CN');
   assert.equal(reduce(state,{type:'navigate',view:'dynamicIsland'}).view,'dynamicIsland');
@@ -109,23 +108,11 @@ test('island shows expanded widgets and style choices without a live or compact 
   assert.doesNotMatch(islandPage(active),/无活动时自动隐藏/);
   assert.doesNotMatch(islandPage(active),/id="dynamicIsland-(?:size|material)"|data-island-preference/);
   const home=islandPage(active,'home');
-  assert.equal(compactWidgets.length,31);
-  assert.equal(compactWidgets[18],null,'retired wire ID stays reserved');
   assert.doesNotMatch(home,/data-island-compact|data-island-preview|data-island-native-preview/);
   assert.doesNotMatch(home,/data-island-compact-widget="18"|文件暂存|File tray/);
-  const legacy=compactWidgetPicker({...state,dynamicIsland:{...state.dynamicIsland,leftWidget:18}});
-  assert.match(legacy,/data-island-selection-sample data-widget="0"/,'legacy removed selection displays None');
-  const captured={...state,islandCompactCapturedAt:new Date(2026,10,5,12).getTime()};
-  const before=compactWidgetPicker({...captured,islandCompactReadings:[{id:14,text:'3%',progress:.03,available:true}]});
-  const after=compactWidgetPicker({...captured,islandCompactReadings:[{id:14,text:'99%',progress:.99,available:true}]});
-  assert.equal(before,after,'system chooser icons are independent of the captured readings');
-  assert.match(before,/data-island-compact-sample="14"><svg[^]*?<rect/);
-  assert.doesNotMatch(before,/48%|99%/);
-  const missing=compactWidgetPicker(captured);
-  assert.equal(missing,before,'system choices remain visible without sampler readings');
   assert.match(home,/data-island-expanded-panel>/);
   assert.match(home,/data-island-expanded-picker/);
-  // The five released widgets share the picker; focus remains hidden.
+  // The six released widgets share the picker; focus remains hidden.
   assert.match(home,/data-island-expanded-toggle="6"/);
   assert.equal((home.match(/data-island-expanded-toggle="\d+"/g)||[]).length,6);
   assert.match(home,/data-island-expanded-toggle="0"/);

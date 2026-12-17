@@ -28,22 +28,13 @@ std::optional<WallpaperPageCommand> ParseWallpaperPageJson(std::wstring_view inp
         WallpaperPageCommand command;
         bool hasId=false,hasDisplay=false,hasValue=false;
         if(name=="snapshot")command.action=WallpaperAction::Snapshot;
-        else if(name=="loadCatalog")command.action=WallpaperAction::LoadCatalog;
-        else if(name=="refresh")command.action=WallpaperAction::Refresh;
-        else if(name=="refreshVideos")command.action=WallpaperAction::RefreshVideos;
         else if(name=="import")command.action=WallpaperAction::Import;
         else if(name=="stopAll")command.action=WallpaperAction::StopAll;
-        else if(name=="cancel")command.action=WallpaperAction::Cancel;
-        else if(name=="cancelDownload"){command.action=WallpaperAction::CancelDownload;hasId=true;}
         else if(name=="preview"){command.action=WallpaperAction::Preview;hasId=true;}
         else if(name=="endPreview")command.action=WallpaperAction::EndPreview;
-        else if(name=="download"){command.action=WallpaperAction::Download;hasId=true;}
         else if(name=="remove"){command.action=WallpaperAction::Remove;hasId=true;}
         else if(name=="apply"){command.action=WallpaperAction::Apply;hasId=hasDisplay=true;}
         else if(name=="applyAll"){command.action=WallpaperAction::ApplyAll;hasId=true;}
-        else if(name=="like"){command.action=WallpaperAction::Like;hasId=hasValue=true;}
-        else if(name=="stats"){command.action=WallpaperAction::Stats;hasId=true;}
-        else if(name=="endStats")command.action=WallpaperAction::EndStats;
         else if(name=="pause"){command.action=WallpaperAction::Pause;hasDisplay=true;}
         else if(name=="resume"){command.action=WallpaperAction::Resume;hasDisplay=true;}
         else if(name=="stop"){command.action=WallpaperAction::Stop;hasDisplay=true;}

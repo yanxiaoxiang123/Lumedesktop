@@ -1,5 +1,5 @@
 #include "platform/windows/mpv_process_controller.h"
-#include "platform/windows/wallpaper/download.h"
+#include "platform/windows/wallpaper/protected_media.h"
 #include "platform/windows/wallpaper/media_server.h"
 #include "vendor/nlohmann/json.hpp"
 
@@ -217,7 +217,7 @@ int main(int argc, char** argv) {
         {"encrypted_media", media.u8string()}, {"plaintext_staging", false}};
     std::string error;
     auto reader = Reader::Open(root.u8string(), media.u8string(), error);
-    Expect(bool(reader), "open existing official encrypted download without migration");
+    Expect(bool(reader), "open existing protected library file without migration");
     if (!reader) { std::cerr << error << '\n'; return 1; }
     evidence["verified_plaintext_bytes"] = reader->Size();
     std::weak_ptr<Reader> weakReader = reader;
@@ -233,7 +233,7 @@ int main(int argc, char** argv) {
     };
     lume::platform::windows::WallpaperMediaServer server;
     Expect(server.Origin().empty(), "media server is absent before first lease");
-    const auto url = server.Register("official-verification", std::move(source));
+    const auto url = server.Register("local-verification", std::move(source));
     reader.reset();
     const auto lastSlash = url.find_last_of('/');
     const auto prefix = lastSlash == std::string::npos ? std::string{} : url.substr(0, lastSlash + 1);
@@ -289,7 +289,7 @@ int main(int argc, char** argv) {
             evidence["pid"] = children.empty() ? 0 : children.front();
             // A decoded screenshot is an explicitly requested acceptance artifact,
             // not a cleartext media cache or a playback staging file.
-            const auto screenshot = output / "official-protected-frame.png";
+            const auto screenshot = output / "local-protected-frame.png";
             auto result = probe.Request(Json::array({"screenshot-to-file", screenshot.u8string(), "video"}));
             Expect(result.is_object() && result.value("error", std::string{}) == "success" &&
                 std::filesystem::is_regular_file(screenshot), "capture actual decoded official frame evidence");
@@ -305,7 +305,7 @@ int main(int argc, char** argv) {
     Expect(GetWindow(parent, GW_CHILD) == nullptr, "off-screen parent has no remaining player container");
     DestroyWindow(parent);
     const auto before = GetTickCount64();
-    server.Remove("official-verification");
+    server.Remove("local-verification");
     Expect(server.Origin().empty() && server.Clients() == 0 && weakReader.expired(),
         "last lease releases listener clients and encrypted reader");
     evidence["lease_cleanup_ms"] = GetTickCount64() - before;

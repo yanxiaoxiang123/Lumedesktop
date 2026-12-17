@@ -31,9 +31,6 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
         ApplicationSettingsPageCommand command;
         bool hasValue = false;
         if (action == "snapshot") command.action = ApplicationSettingsAction::Snapshot;
-        else if (action == "checkUpdate") command.action = ApplicationSettingsAction::CheckUpdate;
-        else if (action == "downloadUpdate") command.action = ApplicationSettingsAction::DownloadUpdate;
-        else if (action == "installUpdate") command.action = ApplicationSettingsAction::InstallUpdate;
         else if (action == "chooseWallpaperDirectory") command.action = ApplicationSettingsAction::ChooseWallpaperDirectory;
         else if (action == "chooseDataDirectory") command.action = ApplicationSettingsAction::ChooseDataDirectory;
         else if (action == "language") { command.action = ApplicationSettingsAction::Language; hasValue = true; }
@@ -42,7 +39,6 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
         else if (action == "chooseGame") command.action=ApplicationSettingsAction::ChooseGame;
         else if (action == "removeGame") { command.action=ApplicationSettingsAction::RemoveGame; hasValue=true; }
         else if (action == "autostart") { command.action = ApplicationSettingsAction::Autostart; hasValue = true; }
-        else if (action == "updateReminders") { command.action = ApplicationSettingsAction::UpdateReminders; hasValue = true; }
         else if (action == "interfaceScale") { command.action = ApplicationSettingsAction::InterfaceScale; hasValue = true; }
         else if (action == "previewInterfaceScale") { command.action = ApplicationSettingsAction::PreviewInterfaceScale; hasValue = true; }
         else return {};

@@ -54,15 +54,13 @@ export function validMusicDesktopCommand(action,fields) {
 }
 export function validMusicDesktopMessage(message) {
   return exact(message,['version','type','enabled','running','stopped','locked','material','width','height',
-    'loadStatus','error','smtc','result','saved'])&&message.version===1&&message.type==='music-desktop-state'&&
+    'loadStatus','error','result','saved'])&&message.version===1&&message.type==='music-desktop-state'&&
     ['enabled','running','stopped','locked','saved'].every(key=>typeof message[key]==='boolean')&&
     materials.includes(message.material)&&
     Number.isInteger(message.width)&&message.width>=320&&message.width<=720&&
     Number.isInteger(message.height)&&message.height>=152&&message.height<=720&&
     ['not-restored','fresh','loaded','recovered','failed'].includes(message.loadStatus)&&
-    ['','path','load','runtime','rollback','save','smtc','settings','not-restored'].includes(message.error)&&
-    exact(message.smtc,['registered','status'])&&typeof message.smtc.registered==='boolean'&&
-    ['stopped','not-restored','verification','failed','ready','inactive'].includes(message.smtc.status)&&
+    ['','path','load','runtime','rollback','save','settings','not-restored'].includes(message.error)&&
     ['snapshot','applied'].includes(message.result);
 }
 export function createMusicDesktop({send,onChange,onError}={}) {

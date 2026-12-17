@@ -2,7 +2,6 @@
 
 #include "core/widget/widget_preferences_store.h"
 #include "platform/windows/local_settings_file_store.h"
-#include "platform/windows/music_desktop_controls.h"
 #include "vendor/nlohmann/json.hpp"
 
 #include <set>
@@ -84,7 +83,7 @@ struct MusicDesktopSession::Impl {
           }, [this](WidgetAction action, const auto& value) {
               Native(action, value);
               NotifyChanged();
-          }, this->options.wake) {
+          }) {
         if (this->options.glassScope) controls.SetGlassScope(this->options.glassScope);
         notifiedState = State();
     }
@@ -138,17 +137,12 @@ struct MusicDesktopSession::Impl {
             load = widget::LoadState::Failed;
         }
         if (load == widget::LoadState::Failed) error = "load";
-        bool mediaOk = true;
-        if (!options.verification && options.mediaControls) {
-            mediaOk = SUCCEEDED(controls.EnableSystemMediaControls());
-            if (!mediaOk && error.empty()) error = "smtc";
-        }
         const bool runtimeOk = Runtime(prefs);
         if (!runtimeOk) {
             controls.Hide();
             error = "runtime";
         }
-        restoreOk = load != widget::LoadState::Failed && mediaOk && runtimeOk;
+        restoreOk = load != widget::LoadState::Failed && runtimeOk;
         return restoreOk;
     }
 
@@ -216,14 +210,14 @@ struct MusicDesktopSession::Impl {
         controls.SetMaterialSelectionHandler([this](WidgetAction material, HWND source) {
             if (stopped || applying || !restored) return;
             const auto request = materialSelection;
-            if (request) request({NativeMaterialTarget::MusicDesktop, material == WidgetAction::Frosted,
-                                  {}, source, material == WidgetAction::Acrylic});
+            if (request) request({material == WidgetAction::Frosted,
+                                  source, material == WidgetAction::Acrylic});
         });
     }
 
     std::optional<std::wstring> HandleMaterialSelection(const NativeMaterialRequest& request) {
-        if (stopped || applying || !restored || request.target != NativeMaterialTarget::MusicDesktop ||
-            !request.id.empty() || !request.source || !IsWindow(request.source) ||
+        if (stopped || applying || !restored ||
+            !request.source || !IsWindow(request.source) ||
             controls.Handle() != request.source || !controls.Visible()) return {};
         auto next = prefs;
         next.frosted = request.frosted && !request.acrylic;
@@ -233,20 +227,13 @@ struct MusicDesktopSession::Impl {
     }
 
     std::wstring State(bool applied = false, bool saved = false) const {
-        const bool registered = !stopped && controls.SystemMediaControlsEnabled();
-        const bool mediaFailed = !stopped && !options.verification && options.mediaControls && restored &&
-                                 FAILED(controls.SystemMediaResult());
-        const char* mediaStatus = stopped ? "stopped" : !restored ? "not-restored" :
-            options.verification ? "verification" : mediaFailed ? "failed" :
-            registered ? "ready" : "inactive";
         const auto text = Json{
             {"version", 1}, {"type", "music-desktop-state"},
             {"enabled", prefs.enabled}, {"running", Running()}, {"stopped", stopped},
             {"locked", prefs.locked}, {"material", prefs.acrylic ? "acrylic" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"width", prefs.width}, {"height", prefs.height},
             {"loadStatus", restored ? LoadStatus(load) : "not-restored"},
-            {"error", error.empty() && mediaFailed ? "smtc" : error},
-            {"smtc", {{"registered", registered}, {"status", mediaStatus}}},
+            {"error", error},
             {"result", applied ? "applied" : "snapshot"}, {"saved", saved}
         }.dump();
         // Only fixed ASCII fields/enums and numbers are exposed, never paths,
@@ -268,8 +255,8 @@ struct MusicDesktopSession::Impl {
         else {
             const auto request = materialSelection;
             if (request && controls.Visible()) {
-                request({NativeMaterialTarget::MusicDesktop, message->material == WidgetAction::Frosted,
-                         {}, controls.Handle(), message->material == WidgetAction::Acrylic});
+                request({message->material == WidgetAction::Frosted,
+                         controls.Handle(), message->material == WidgetAction::Acrylic});
                 return std::wstring{}; // The material dispatcher owns the reply.
             }
             next.frosted = message->material == WidgetAction::Frosted;
@@ -316,12 +303,8 @@ bool MusicDesktopSession::Restore() {
     impl_->NotifyChanged();
     return ok;
 }
-void MusicDesktopSession::Update(const music::MusicSnapshot& snapshot, bool external) {
-    if (!impl_->stopped) {
-        impl_->controls.SetExternal(external);
-        impl_->controls.Update(snapshot);
-        impl_->NotifyChanged();
-    }
+void MusicDesktopSession::Update(const dynamic_island::Media& media) {
+    if (!impl_->stopped) impl_->controls.Update(media);
 }
 std::optional<std::wstring> MusicDesktopSession::HandleMessage(const std::wstring& message) {
     auto result = impl_->HandleMessage(message);

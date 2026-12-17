@@ -26,6 +26,8 @@ void TestValidationAndDispatch() {
     Expect(result.accepted && result.requestId == 42 && bridge.calls == 1, "valid request dispatched");
     Expect(!router.Route({2, "settings", 43, "getSettings", "{}"}).accepted, "version rejected");
     Expect(!router.Route({1, "unknown", 44, "getSettings", "{}"}).accepted, "channel rejected");
+    for (const auto* removed : {"openMusic", "closeMusic"})
+        Expect(!router.Route({1, "settings", 46, removed, "{}"}).accepted, "retired player route rejected");
     Expect(!router.Route({1, "settings", 45, "unknown", "{}"}).accepted, "method rejected");
 }
 

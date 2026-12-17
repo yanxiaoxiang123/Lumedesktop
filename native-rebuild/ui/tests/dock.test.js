@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {validHostMessage,createBridge} from '../bridge.js';
 import {initialState,reduce} from '../state.js';
 import {modules,localizedItem} from '../catalog.js';
-import {catalog,card,home,search} from '../pages.js';
+import {catalog,card,search} from '../pages.js';
 import {setLanguage} from '../localization.js';
 import {dockPage,dockStatus,validDockState,validDockSummonShortcut,dockSummonShortcutFromEvent,dockSummonShortcutDefault} from '../dock.js';
 
@@ -43,7 +43,7 @@ test('Dock keeps its toggle and the removed menu bar has no entry',()=>{
   assert.match(catalog(state,false),/data-open="dock"/);
   for(const language of ['zh-CN','en']) {
     setLanguage(language);
-    for(const html of [home(state),catalog(state,false),search({...state,query:''}),search({...state,query:'菜单栏'})])
+    for(const html of [catalog(state,false),search({...state,query:''}),search({...state,query:'菜单栏'})])
       assert.doesNotMatch(html,/data-open="menuBar"|data-action="menuBar-toggle"/);
   }
   try {setLanguage('en');assert.equal(localizedItem(modules[index]).title,'Dock');}

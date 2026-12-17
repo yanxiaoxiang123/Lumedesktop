@@ -1,5 +1,4 @@
 export const defaults=()=>({clipboardEnabled:true,stashEnabled:true,clipboardLimit:20});
-export const defaultIslandToolsPreferences=defaults;
 const exact=(value,keys)=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const id=value=>typeof value==='string'&&/^[1-9]\d{0,19}$/.test(value)&&BigInt(value)<=18446744073709551615n;
 export const validIslandToolsValue=(key,value)=>['clipboardEnabled','stashEnabled'].includes(key)?typeof value==='boolean':key==='clipboardLimit'&&Number.isInteger(value)&&value>=1&&value<=1000;

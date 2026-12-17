@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createBridge } from "../bridge.js";
+import { createBridge, validHostMessage } from "../bridge.js";
 import {
   initialState,
   reduce,
@@ -23,6 +23,8 @@ test("bridge emits exact protocol strings and rejects outside the allowlist", ()
   for (const args of [
     ["window", "delete"],
     ["window", "dropzone-official"],
+    ["account", "login"],
+    ["account", "logout"],
     ["clock", "style", "evil"],
     ["clock", "enabled", "true"],
     ["ready", "extra"],
@@ -36,6 +38,16 @@ test("bridge emits exact protocol strings and rejects outside the allowlist", ()
     "v1|clock|style|insideDream",
     "v1|clock|enabled|false",
   ]);
+});
+
+test("retired manager pages and first-party account events cannot be reopened by a stale host", () => {
+  const state = initialState();
+  assert.equal(state.view, "desktopBeauty");
+  for (const page of ["home", "wallpaperOfficial", "account"]) {
+    assert.equal(validHostMessage({version:1, type:"navigate", page}), false, page);
+    assert.equal(reduce(state,{type:"navigate",view:page}).view, "desktopBeauty", page);
+  }
+  assert.equal(validHostMessage({version:1, type:"account-state", revision:1, status:"signed-in"}), false);
 });
 
 test("bridge emits a validated lifecycle cleanup acknowledgement", () => {
@@ -231,11 +243,7 @@ test("pending changes do not claim save until host acknowledgement", () => {
   });
   assert.equal(s.status, "saved");
 });
-test("carousel wraps and search matches case-insensitively", () => {
-  let s = reduce(initialState(), { type: "carousel", delta: -1, count: 10 });
-  assert.equal(s.slide, 9);
-  s = reduce(s, { type: "carousel", delta: 1, count: 10 });
-  assert.equal(s.slide, 0);
+test("search matches case-insensitively", () => {
   assert.deepEqual(
     searchCatalog(
       [{ title: "Mond", description: "时间" }, { title: "天气" }],

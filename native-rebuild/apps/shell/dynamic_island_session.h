@@ -31,18 +31,12 @@ struct IslandCountdownSettings {
 };
 struct DynamicIslandSessionOptions {
     std::string preferencesPath;
-    bool remoteMessagesEnabled = false;
     // UI-thread ports. The host validates media identity and queues playback work.
     std::function<void(const std::wstring&)> notify;
-    std::function<void(dynamic_island::Action, const dynamic_island::Media&)> control;
     std::function<std::optional<dynamic_island::Media>()> externalMedia;
     std::function<void(dynamic_island::Action)> externalControl;
     std::function<std::optional<dynamic_island::Media>(const dynamic_island::Media&, bool)> externalRequestPlaying;
-    // Legacy injection hook retained for isolated callers that do not provide
-    // the shared, track-bound request path.
-    std::function<void(bool playing)> externalSetPlaying;
     std::function<void()> openSettings;
-    std::function<void()> openUpdateSettings;
     std::function<void()> openReminderSettings;
     std::function<void()> openPomodoroSettings;
     std::function<void()> openCountdownSettings;
@@ -62,15 +56,8 @@ struct DynamicIslandSessionOptions {
     std::function<void()> openWeatherSettings;
     std::function<void()> openPerformanceSettings;
     std::function<void(bool)> weatherActive;
-    // Bundled Forest sample background; independent of the user's desktop.
-    std::function<std::wstring()> previewWallpaper;
     // Optional display inventory port; production reads the connected Windows monitors.
     std::function<std::vector<platform::windows::IslandMonitor>()> monitors;
-    // Optional isolated voice ports. Production uses a dedicated WAV device;
-    // verification can observe synchronized presentation without audible output.
-    std::function<void(bool)> reminderVoice;
-    std::function<float()> reminderVoiceLevel;
-    std::function<std::optional<unsigned>()> reminderVoicePosition;
 };
 
 class DynamicIslandSession final {
@@ -84,13 +71,10 @@ public:
     std::optional<std::wstring> HandleNotifications(std::wstring_view);
     std::wstring NotificationsState() const;
     void PollNotifications();
-    bool UpdateRemindersEnabled() const;
-    bool ShowUpdateNotice(const std::string& version);
     std::optional<std::wstring> HandleTools(std::wstring_view);
     // The management host gates history updates on its visible, ready lifetime.
     void SetToolsVisible(bool);
     std::wstring State() const;
-    void Update(dynamic_island::Media);
     void UpdateExternal(dynamic_island::Media);
     void SetEnglish(bool);
     void RefreshTodos();
@@ -98,15 +82,12 @@ public:
     void RefreshWeather();
     IslandCountdownSettings CountdownSettings() const;
     bool SaveCountdownSettings(IslandCountdownSettings);
-    void ReleasePreview();
     bool ShowNotice(const std::string& taskId,const std::wstring& title,const std::wstring& time);
     void RecordTodoReminder(const std::wstring& title, const std::wstring& time, const std::string& taskId = {});
     void RecordPomodoroReminder(pomodoro::Phase phase);
     const widget::Preferences& Snapshot() const;
     void Shutdown();
     bool Running() const;
-    // Atomic consumer state, safe for the music worker to query.
-    bool AnalysisActive() const;
     HWND Handle() const;
 private:
     struct Impl;

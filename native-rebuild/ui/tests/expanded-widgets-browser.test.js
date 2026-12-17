@@ -30,7 +30,7 @@ function fixture({language}){
       commands.push(command);
       if(command==='v1|ready')queueMicrotask(()=>{
         emit({version:1,type:'app-settings-state',revision:1,language,performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,
-          busy:false,error:'',update:{status:'idle',version:'',progress:0}});
+          busy:false,error:''});
         emit(current);window.expandedFixture.navigate();
       });
       else if(typeof command==='string'&&/^v1\|dynamicIsland\|(expandedLayout|clockStyle|calendarStyle|countdownStyle|material)\|[^|]+$/.test(command)){

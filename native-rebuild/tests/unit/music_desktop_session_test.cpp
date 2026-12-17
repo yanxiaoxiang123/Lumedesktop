@@ -13,7 +13,7 @@
 // Default target: link session.cpp + preferences/store + local_settings_file_store,
 // WITHOUT music_desktop_controls.cpp. This link-time double never creates windows.
 // Define LUME_MUSIC_DESKTOP_SESSION_REAL_CONTROLS and link real controls for a
-// second verification-only run. Neither mode shows widgets or registers OS SMTC.
+// second verification-only run. Neither mode shows widgets.
 #ifndef LUME_MUSIC_DESKTOP_SESSION_REAL_CONTROLS
 namespace {
 struct FakeControls {
@@ -22,23 +22,21 @@ struct FakeControls {
     lume::platform::windows::MusicDesktopControls::WidgetHandler widget;
     lume::platform::windows::MusicDesktopControls::MaterialHandler material;
     HWND window = nullptr;
-    bool visible = false, registered = false, failMedia = false;
-    int shows = 0, enables = 0, updates = 0, shutdowns = 0;
+    bool visible = false;
+    int shows = 0, updates = 0, shutdowns = 0;
     int failShow = 0, failConfigure = 0;
-    HRESULT result = S_FALSE;
 } fake;
 }
 namespace lume::platform::windows {
 struct MusicDesktopControls::Impl {};
-MusicDesktopControls::MusicDesktopControls(HINSTANCE, CommandHandler command, WidgetHandler widget, WakeHandler)
+MusicDesktopControls::MusicDesktopControls(HINSTANCE, CommandHandler command, WidgetHandler widget)
     : impl_(std::make_unique<Impl>()) {
     fake = {};
     fake.command = std::move(command);
     fake.widget = std::move(widget);
 }
 MusicDesktopControls::~MusicDesktopControls() { if (fake.window) DestroyWindow(fake.window); }
-void MusicDesktopControls::Update(const music::MusicSnapshot&) { ++fake.updates; }
-void MusicDesktopControls::SetExternal(bool) {}
+void MusicDesktopControls::Update(const dynamic_island::Media&) { ++fake.updates; }
 bool MusicDesktopControls::Configure(const widget::Preferences& prefs) {
     if (fake.failConfigure > 0) { --fake.failConfigure; return false; }
     fake.prefs = prefs;
@@ -58,16 +56,9 @@ bool MusicDesktopControls::Visible() const { return fake.visible; }
 HWND MusicDesktopControls::Handle() const { return fake.window; }
 widget::Preferences MusicDesktopControls::Bounds() const { return fake.prefs; }
 widget::Preferences MusicDesktopControls::PreferredBounds() const { return fake.prefs; }
-HRESULT MusicDesktopControls::EnableSystemMediaControls() {
-    ++fake.enables;
-    fake.registered = !fake.failMedia;
-    return fake.result = fake.failMedia ? E_FAIL : S_OK;
-}
-bool MusicDesktopControls::SystemMediaControlsEnabled() const { return fake.registered; }
-HRESULT MusicDesktopControls::SystemMediaResult() const { return fake.result; }
 void MusicDesktopControls::Shutdown() {
     ++fake.shutdowns;
-    fake.visible = fake.registered = false;
+    fake.visible = false;
     if (fake.window) DestroyWindow(fake.window);
     fake.window = nullptr;
 }
@@ -153,7 +144,6 @@ void Verification() {
         Expect(State(session)["error"] == "not-restored" && files.writes == 0, "no implicit startup");
         Expect(session.Restore() && session.Restore(), "restore idempotent");
         Expect(State(session)["error"] == "" && !State(session)["enabled"].get<bool>(), "default disabled");
-        Expect(State(session)["smtc"]["status"] == "verification", "verification status");
         Expect(notifications.size() == 2 && notifications.back() == session.State(),
                "not-restored error and restore each notify once");
         Expect(session.HandleMessage(Snapshot).has_value() && files.writes == 0, "snapshot is read only");
@@ -183,19 +173,18 @@ void Verification() {
         session.HandleMessage(Disable);
         Expect(!files.Saved().enabled && State(session)["error"] == "", "guard recovers after exception");
 
-        lume::music::MusicSnapshot snapshot;
-        snapshot.session = 7;
-        snapshot.current = lume::music::Track{"id", "private title", "artist", "album",
-                                             "C:/private/audio.mp3", "", 60, false, ""};
+        lume::dynamic_island::Media snapshot;
+        snapshot.session = 7; snapshot.id = "id"; snapshot.app = "private.exe";
+        snapshot.title = L"private title"; snapshot.artist = L"artist"; snapshot.available = true;
         session.Update(snapshot);
         const auto state = State(session);
-        Expect(state.size() == 14 && state["smtc"].size() == 2 &&
+        Expect(state.size() == 13 && !state.contains("smtc") &&
                state["type"] == "music-desktop-state", "bounded public state schema");
         Expect(session.State().find(L"private") == std::wstring::npos &&
                session.State().find(L"isolated") == std::wstring::npos, "no source/path/metadata disclosure");
         Expect(commands == 0, "update and visibility never issue playback commands");
 #ifndef LUME_MUSIC_DESKTOP_SESSION_REAL_CONTROLS
-        Expect(fake.shows == 0 && fake.enables == 0, "verification never calls native activation");
+        Expect(fake.shows == 0, "verification never calls native activation");
 #endif
         session.HandleMessage(Enable);
         const auto beforeStop = notifications.size();
@@ -205,7 +194,7 @@ void Verification() {
                "shutdown only notifies once");
         Expect(!session.Running() && !session.Restore() && files.Saved().enabled, "shutdown preserves enabled preference");
         Expect(!session.HandleMessage(Disable) && session.HandleMessage(Snapshot), "stop cannot resurrect");
-        Expect(State(session)["smtc"]["status"] == "stopped", "stopped media state");
+        Expect(State(session)["stopped"] == true, "stopped widget state");
     }
     {
         MusicDesktopSession restored(GetModuleHandleW(nullptr), {Path, true, &files}, {}, {});
@@ -243,7 +232,7 @@ void Verification() {
         Expect(State(session)["error"] == "path" && files.writes == writes && !session.Running(),
                "invalid path never falls back to real user settings or starts runtime");
 #ifndef LUME_MUSIC_DESKTOP_SESSION_REAL_CONTROLS
-        Expect(fake.enables == 0 && fake.shows == 0, "invalid path cannot create native resources");
+        Expect(fake.shows == 0, "invalid path cannot create native resources");
 #endif
     }
 }
@@ -296,19 +285,15 @@ void Emit(WidgetAction action, const lume::widget::Preferences& value) {
     callback(action, value);
 }
 
-// A widget added with 新建音乐: it shows the same player, asks for another one
-// through its own menu, and leaves the system media controls to the first.
+// A second widget keeps its own settings and can request another instance.
 void AddedWidget() {
     Files files;
-    const int enablesBefore = fake.enables;
     int created = 0;
     MusicDesktopSessionOptions options{Path, false, &files};
-    options.mediaControls = false;
     options.create = [&] { ++created; };
     MusicDesktopSession session(GetModuleHandleW(nullptr), std::move(options), {}, {});
-    Expect(session.Restore() && fake.enables == enablesBefore, "an added music widget does not register the media controls again");
-    Expect(!session.Enabled() && State(session)["smtc"]["status"] == "inactive" && State(session)["error"] == "",
-           "and reports no media control failure of its own");
+    Expect(session.Restore() && !session.Enabled() && State(session)["error"] == "",
+           "new widget starts disabled");
     session.HandleMessage(Enable);
     Expect(session.Enabled() && session.Running() && files.Saved().enabled, "it is shown and saved like the first");
     Emit(WidgetAction::Create, fake.prefs);
@@ -326,13 +311,11 @@ void NativeLifecycle() {
             notifications.push_back(state);
         }};
         MusicDesktopSession session(GetModuleHandleW(nullptr), std::move(options),
-            [&](const lume::ui::MusicPageCommand& command) {
+            [&](const lume::platform::windows::MusicDesktopCommand& command) {
                 Expect(command.session == 42 && command.id == "track", "identity forwarded");
                 ++commands;
             }, [&] { ++settings; });
-        Expect(session.Restore() && fake.enables == 1 && fake.shows == 0, "production enables media only");
-        Expect(session.Restore() && fake.enables == 1, "single SMTC registration");
-        Expect(State(session)["smtc"]["registered"] == true, "registered status");
+        Expect(session.Restore() && session.Restore() && fake.shows == 0, "disabled restore is inert");
         session.HandleMessage(Enable);
         Expect(session.Running() && files.Saved().enabled, "explicit show");
         auto prefs = fake.prefs;
@@ -354,7 +337,7 @@ void NativeLifecycle() {
         Expect(fake.prefs.locked && files.values.at(Path) == committed, "native appearance rolled back");
         prefs.enabled = false;
         Emit(WidgetAction::Close, prefs);
-        Expect(session.Running() && State(session)["enabled"] == true && fake.registered,
+        Expect(session.Running() && State(session)["enabled"] == true,
                "failed native close persistence reopens prior runtime");
         Expect(notifications.back() == session.State() && Json::parse(notifications.back())["error"] == "save",
                "failed close notifies rollback result");
@@ -368,14 +351,14 @@ void NativeLifecycle() {
         Emit(WidgetAction::Settings, prefs);
         Emit(WidgetAction::Refresh, prefs);
         Expect(settings == 1 && files.writes == writes, "settings callback only");
-        lume::ui::MusicPageCommand command;
-        command.action = lume::ui::MusicAction::Next; command.id = "track"; command.session = 42;
+        lume::platform::windows::MusicDesktopCommand command;
+        command.action = lume::dynamic_island::Action::Next; command.id = "track"; command.session = 42;
         fake.command(command);
         Expect(commands == 1, "playback callback forwarded");
         prefs.enabled = false;
         Emit(WidgetAction::Close, prefs);
-        Expect(!session.Running() && !files.Saved().enabled && fake.registered,
-               "close hides widget without disabling SMTC");
+        Expect(!session.Running() && !files.Saved().enabled,
+               "close hides widget and saves the preference");
         Expect(notifications.back() == session.State() &&
                Json::parse(notifications.back())["enabled"] == false, "native close updates page toggle");
         fake.failShow = 1;
@@ -396,21 +379,14 @@ void NativeLifecycle() {
         session.Shutdown();
         lateCommand(command);
         session.Update({});
-        Expect(commands == 1 && fake.shutdowns == 1 && fake.updates == 0 && !fake.registered,
+        Expect(commands == 1 && fake.shutdowns == 1 && fake.updates == 0,
                "shutdown idempotent and late work suppressed");
     }
     {
         MusicDesktopSession session(GetModuleHandleW(nullptr), {Path, false, &files}, {}, {});
         Expect(session.Restore() && session.Running(), "production restores explicitly saved enable");
     }
-    {
-        files.Seed(false);
-        MusicDesktopSession session(GetModuleHandleW(nullptr), {Path, false, &files}, {}, {});
-        fake.failMedia = true;
-        Expect(!session.Restore() && State(session)["smtc"]["status"] == "failed", "SMTC failure reported");
-        session.HandleMessage(Enable);
-        Expect(session.Running() && State(session)["error"] == "smtc", "widget survives media registration failure");
-    }
+    files.Seed(true);
     {
         MusicDesktopSession* current = nullptr;
         int changed = 0;
@@ -445,8 +421,8 @@ void MaterialSelection() {
     const auto before = files.values.at(Path);
     const bool previousMaterial = files.Saved().frosted;
     fake.material(previousMaterial ? WidgetAction::Liquid : WidgetAction::Frosted, fake.window);
-    Expect(requests == 1 && selected.target == lume::shell::NativeMaterialTarget::MusicDesktop &&
-        selected.source == fake.window && selected.id.empty() && files.values.at(Path) == before &&
+    Expect(requests == 1 && selected.frosted == !previousMaterial &&
+           selected.source == fake.window && files.values.at(Path) == before &&
         fake.prefs.frosted == previousMaterial, "native material intent does not apply or persist before host replay");
     auto moved = fake.prefs;
     moved.x = -520; moved.y = 75; moved.width = 410; moved.height = 200; moved.placed = true; moved.locked = true;
@@ -464,10 +440,11 @@ void MaterialSelection() {
         fake.prefs.frosted == !previousMaterial && fake.prefs.x == -520,
         "failed material persistence rolls back only the uncommitted appearance");
     files.failWrite = false;
-    auto wrong = selected; wrong.target = lume::shell::NativeMaterialTarget::Note;
-    Expect(!session.HandleMaterialSelection(wrong), "other typed target rejected");
-    wrong = selected; wrong.id = "n-other";
-    Expect(!session.HandleMaterialSelection(wrong), "singleton rejects foreign note identity");
+    auto wrong = selected;
+    wrong.source = nullptr;
+    Expect(!session.HandleMaterialSelection(wrong), "missing source rejected");
+    wrong.source = GetDesktopWindow();
+    Expect(!session.HandleMaterialSelection(wrong), "unrelated window cannot replay a material change");
     const auto setAcrylic = LR"({"version":1,"scope":"music-desktop","action":"setMaterial","value":"acrylic"})";
     const auto deferred = session.HandleMessage(setAcrylic);
     Expect(deferred && deferred->empty() && selected.acrylic && requests == 2 && !files.Saved().acrylic,
@@ -486,7 +463,7 @@ void MaterialSelection() {
 BOOL CALLBACK NoNativeWindow(HWND window, LPARAM count) {
     wchar_t name[128]{};
     GetClassNameW(window, name, 128);
-    if (std::wstring(name) == L"LumeMusicMediaDispatch" || std::wstring(name) == L"LumeNativeDesktopWidget")
+    if (std::wstring(name) == L"LumeNativeDesktopWidget")
         ++*reinterpret_cast<int*>(count);
     return TRUE;
 }
@@ -504,7 +481,7 @@ int main() {
 #else
     int windows = 0;
     EnumThreadWindows(GetCurrentThreadId(), NoNativeWindow, reinterpret_cast<LPARAM>(&windows));
-    Expect(windows == 0, "verification leaked native widget/media host");
-    std::cout << "music desktop session: real controls verification-only passed (no Show/SMTC)\n";
+    Expect(windows == 0, "verification leaked native widget");
+    std::cout << "music desktop session: real controls verification-only passed (no Show)\n";
 #endif
 }

@@ -207,8 +207,8 @@ export function mountExpandedWidgetPicker(root,{getState,onChange}){
     const value=drag;if(!value?.active)return;
     const scroller=value.picker.closest('.island-home__main');
     if(scroller){
-      const box=scroller.getBoundingClientRect(),preview=scroller.querySelector('[data-island-preview-stage]')?.getBoundingClientRect();
-      const top=Math.max(box.top,preview?.bottom??box.top)+18,bottom=box.bottom-18;
+      const box=scroller.getBoundingClientRect();
+      const top=box.top+18,bottom=box.bottom-18;
       if(value.y<top)scroller.scrollTop-=Math.min(12,(top-value.y)/3);
       else if(value.y>bottom)scroller.scrollTop+=Math.min(12,(value.y-bottom)/3);
     }

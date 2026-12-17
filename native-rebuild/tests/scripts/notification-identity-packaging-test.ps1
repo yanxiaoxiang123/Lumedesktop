@@ -242,10 +242,11 @@ foreach ($name in @('StoreLogo.png', 'Square44x44Logo.png', 'Square150x150Logo.p
 Check ($packageSource -match 'Assert-LumeSignedIdentityPackage \$NotificationIdentityPackage \$compiledIdentityConfig') 'Packaging must validate signed material against the compiled identity.'
 Check ($packageSource -match 'notification-identity=\$notificationIdentityMode' -and $packageSource -match 'notification-identity-package-sha256=\$notificationIdentityPackageHash') 'Delivery evidence must identify signed registration versus metadata-only output and pin the signed input.'
 Check ($installer -match 'AfterInstall: PrepareInstalledLume' -and
-    $installer -match '(?s)procedure PrepareInstalledLume;\s*begin\s*InstallPreparedForLaunch := False;\s*VerifyAllInstalledUi;\s*RemoveRetiredMusicRuntime;\s*RegisterSignedNotificationIdentity;\s*InstallPreparedForLaunch := True;') 'The launch gate must open only after integrity checks, retired runtime cleanup, and the synchronous identity attempt.'
+    $installer -match '(?s)procedure PrepareInstalledLume;\s*begin\s*InstallPreparedForLaunch := False;\s*VerifyAllInstalledUi;\s*RegisterSignedNotificationIdentity;\s*InstallPreparedForLaunch := True;') 'The launch gate must open only after integrity checks and the synchronous identity attempt.'
 Check ($installer -match '(?s)procedure RegisterSignedNotificationIdentity;.*?ExecAsOriginalUser.*?ewWaitUntilTerminated' -and
     $installer -match 'Result := UiWasVerified and InstallPreparedForLaunch') 'Shell launch must wait for the identity attempt to finish.'
-Check ($installer -match 'Check: IsVerifiedLumeStart' -and $installer -match 'Result := IsLumeUpdate and IsVerifiedLumeStart') 'Normal and silent Shell starts must both honor the launch gate.'
+Check ($installer -match 'Flags: postinstall nowait skipifsilent; Check: IsVerifiedLumeStart' -and
+    $installer -notmatch 'IsLumeUpdate|IsVerifiedLumeUpdate|param:LUMEUPDATE') 'Only the verified, interactive installer can offer to launch the Shell.'
 $registrationBody = [regex]::Match($installer, '(?s)procedure RegisterSignedNotificationIdentity;(.+?)procedure PrepareInstalledLume;').Groups[1].Value
 Check ($registrationBody -match '(?s)GetSHA256OfFile\(PackageFile\).*?RaiseException' -and
     $registrationBody -match '(?s)ewWaitUntilTerminated, ResultCode\) then\s*begin\s*Log\([^;]+;\s*Exit;' -and

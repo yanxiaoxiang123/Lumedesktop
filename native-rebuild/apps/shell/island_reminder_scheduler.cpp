@@ -61,10 +61,9 @@ std::vector<IslandReminderNotice> IslandReminderScheduler::Tick(
     const auto elapsed = initialized_ && !gap ? tick.nowMs - lastTick_ : 0;
     initialized_ = true; lastTick_ = tick.nowMs;
     const bool present = !tick.locked && tick.idleMs < IdleBreakMillis;
-    const auto emit = [&](IslandReminderKind kind, const char* name, std::wstring title, std::wstring body,
-                          std::string style = "default") {
+    const auto emit = [&](IslandReminderKind kind, const char* name, std::wstring title, std::wstring body) {
         if (notices.size() < MaxNoticesPerTick)
-            notices.push_back({std::string(name) + "-" + std::to_string(tick.nowMs), std::move(title), std::move(body), kind, std::move(style)});
+            notices.push_back({std::string(name) + "-" + std::to_string(tick.nowMs), std::move(title), std::move(body), kind});
     };
     if (!waterDay_ || *waterDay_ != tick.localDay) { waterDay_ = tick.localDay; waterCount_ = 0; }
     const auto intervalDue = [&](Interval& interval, bool enabled, int minutes) {
@@ -114,36 +113,29 @@ std::vector<IslandReminderNotice> IslandReminderScheduler::Tick(
     }
 
     const int offWork = TimeOfDay(p.offWorkTime);
-    const bool squidward = p.offWorkStyle == "squidward";
-    if (!p.offWorkEnabled || offWork < 0 || !validTime || (!squidward && p.offWorkStyle != "default")) {
+    if (!p.offWorkEnabled || offWork < 0 || !validTime) {
         offWorkSecond_.reset(); offWorkSettings_.clear(); offWorkPresent_ = false;
     } else {
         constexpr std::int64_t DaySeconds = 86400;
         const auto second = tick.localDay * DaySeconds + tick.minuteOfDay * 60 + tick.secondOfMinute;
-        const auto key = p.offWorkTime + "/" + p.offWorkStyle;
+        const auto& key = p.offWorkTime;
         const bool armed = offWorkSecond_.has_value() && offWorkSettings_ == key;
-        // Adjacent target days handle both a 00:00 reminder at 23:59:55 and
-        // a normal heartbeat that crosses that trigger into the next day.
-        for (const auto targetDay : {tick.localDay - 1, tick.localDay, tick.localDay + 1}) {
-            const auto triggerAt = targetDay * DaySeconds + offWork * 60 - (squidward ? 5 : 0);
+        // Also catch a heartbeat that crosses midnight.
+        for (const auto targetDay : {tick.localDay - 1, tick.localDay}) {
+            const auto triggerAt = targetDay * DaySeconds + offWork * 60;
             const bool crossed = armed && *offWorkSecond_ < triggerAt && second >= triggerAt;
-            const bool initial = !armed && second >= triggerAt &&
-                second - triggerAt < (squidward ? 1 : 60);
+            const bool initial = !armed && second >= triggerAt && second - triggerAt < 60;
             const auto consumed = offWorkDays_.find(offWork);
             if ((!crossed && !initial) || (consumed != offWorkDays_.end() && targetDay <= consumed->second)) continue;
             // Consume this time slot even when protected. A different future
-            // time can still be scheduled today, while switches, styles and
+            // time can still be scheduled today, while switches and
             // clock rollback cannot replay a consumed slot.
             offWorkDays_[offWork] = targetDay;
             const bool recent = !armed || second - *offWorkSecond_ <= static_cast<std::int64_t>(MaxTickGapMillis / 1000);
-            const bool onTime = !squidward || second - triggerAt <= 1;
-            if (present && (!armed || offWorkPresent_) && !gap && recent && onTime)
+            if (present && (!armed || offWorkPresent_) && !gap && recent)
                 emit(IslandReminderKind::OffWork, "off-work",
-                    squidward ? (tick.english ? L"Squidward" : L"章鱼哥") :
-                        (tick.english ? L"Time to finish work" : L"该下班啦"),
-                    squidward ? (tick.english ? L"I'm off work, Mr. Krabs." : L"我下班了，蟹老板") :
-                        (tick.english ? L"Wrap up for today and enjoy your evening." : L"收尾一下今天的工作，准备下班吧。"),
-                    p.offWorkStyle);
+                     tick.english ? L"Time to finish work" : L"该下班啦",
+                     tick.english ? L"Wrap up for today and enjoy your evening." : L"收尾一下今天的工作，准备下班吧。");
         }
         offWorkSecond_ = second; offWorkSettings_ = key; offWorkPresent_ = present;
     }

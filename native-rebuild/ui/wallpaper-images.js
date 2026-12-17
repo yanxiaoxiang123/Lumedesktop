@@ -1,36 +1,21 @@
-import {wallpaperAssetPreferredUrl,rememberWallpaperAssetSuccess} from './wallpapers.js';
-
-// Retry only the visible image, never the whole catalog or the COS origin.
 // Timers start on intersection, so lazy offscreen cards cannot time out.
 export function mountWallpaperImages(root,{timeoutMs=6000}={}) {
   const view=root.ownerDocument.defaultView, records=new Map();
   let visible=true;
   const selector='img[data-wallpaper-preview]';
-  const placeholder=image=>image.closest('.wallpaper-card,.wallpaper-detail-media,.wallpaper-info-thumbnail,.preview')
+  const placeholder=image=>image.closest('.wallpaper-card,.wallpaper-detail-media,.wallpaper-info-thumbnail')
     ?.querySelector('[data-wallpaper-poster-fallback],[data-wallpaper-info-fallback]');
   function clear(record){if(record.timer){view.clearTimeout(record.timer);record.timer=0;}}
   function arm(image,record){
     clear(record);
     if(!visible||record.done||!record.visible||!image.getAttribute('src'))return;
-    // The detail underlay already supplies a quick cover. Keep the larger
-    // image in flight so a slow response can still improve detail sharpness.
+    // The preview controller owns the full-size decoder and its timeout.
     if(image.classList.contains('wallpaper-detail-poster'))return;
     record.timer=view.setTimeout(()=>fail(image),timeoutMs);
   }
   function fail(image){
     const record=records.get(image);if(!record||record.done)return;
     clear(record);
-    const current=image.getAttribute('src');
-    const fallback=wallpaperAssetPreferredUrl(image.dataset.wallpaperFallbackSrc);
-    // A separate cover is preferable to retrying an unavailable large image.
-    if(fallback&&fallback!==current&&!record.tried.has(fallback)) {
-      record.tried.add(fallback);image.src=fallback;record.src=image.getAttribute('src');arm(image,record);return;
-    }
-    if(!record.retried&&current?.startsWith('https://static.lumedesktop.com/')){
-      record.retried=true;
-      const url=new URL(current);url.searchParams.set('lume_retry','1');
-      image.src=url.href;record.src=image.getAttribute('src');arm(image,record);return;
-    }
     record.done=true;image.hidden=true;
     // Abort hung transfers rather than occupying connections indefinitely.
     image.removeAttribute('src');record.src=null;
@@ -40,7 +25,6 @@ export function mountWallpaperImages(root,{timeoutMs=6000}={}) {
     const image=event.target,record=records.get(image);
     if(!record||!image.naturalWidth)return;
     clear(record);record.done=true;image.hidden=false;
-    rememberWallpaperAssetSuccess(image.dataset.wallpaperAssetSource,image.currentSrc||image.src);
     const hint=placeholder(image);if(hint)hint.hidden=true;
   }
   function errored(event){if(event.target.matches?.(selector))fail(event.target);}
@@ -56,7 +40,7 @@ export function mountWallpaperImages(root,{timeoutMs=6000}={}) {
       const src=image.getAttribute('src');let record=records.get(image);
       if(record?.src===src)continue;
       if(record)clear(record);
-      record={src,tried:new Set(src?[src]:[]),retried:false,done:!src,visible:!intersection,timer:0};
+      record={src,done:!src,visible:!intersection,timer:0};
       records.set(image,record);intersection?.observe(image);
       if(image.complete&&image.naturalWidth)loaded({target:image});else arm(image,record);
     }

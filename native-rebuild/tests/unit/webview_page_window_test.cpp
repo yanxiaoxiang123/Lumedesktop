@@ -11,14 +11,14 @@
 
 namespace {
 lume::platform::windows::WebViewPageWindow* verificationWindow = nullptr;
-bool smooth=false;
+bool smooth=false, desktopStylesConfirmed=false;
 bool handshakeOnly=false;
-bool lightHome=false,lightThemeConfirmed=false;
+bool lightManager=false,lightThemeConfirmed=false;
 unsigned verificationRasterDpi=0;
 int readyMessages=0,earlyShows=0;
 HHOOK showHook=nullptr;
 ULONGLONG firstShowTick=0,readyTick=0,fixtureReadyTick=0;
-bool firstVisibleHomepage=false;
+bool firstVisibleManager=false;
 bool startupWasTopmost=false,startupFixtureReady=false,fixturePreparedDuringCreate=false;
 bool firstShowPositionComplete=false,firstShowOrderValid=false;
 constexpr UINT_PTR kFixtureOrderSubclass=0x53544152;
@@ -98,7 +98,7 @@ LRESULT CALLBACK PreserveFixtureCreationOrder(HWND target,UINT message,WPARAM wp
     }
     return result;
 }
-std::vector<COLORREF> SampleHomepage(HWND target) {
+std::vector<COLORREF> SampleManager(HWND target) {
     RECT bounds{};GetWindowRect(target,&bounds);
     std::vector<COLORREF> pixels;
     auto screen=GetDC(nullptr);
@@ -136,7 +136,7 @@ void CALLBACK CaptureFirstVisible(HWND,UINT,UINT_PTR id,DWORD) {
     RECT bounds{};GetWindowRect(target,&bounds);
     DwmFlush();
     const auto sampleTick=GetTickCount64();
-    const auto sample=SampleHomepage(target);
+    const auto sample=SampleManager(target);
     // WM_SHOWWINDOW precedes DWM's presentation. An unchanged desktop frame
     // is not a displayed loading frame; keep observing until this HWND first
     // changes the scene, then retain that first frame even if it is blank.
@@ -145,19 +145,22 @@ void CALLBACK CaptureFirstVisible(HWND,UINT,UINT_PTR id,DWORD) {
     }
     KillTimer(nullptr,id);firstSampleTimer=0;
     firstVisiblePixels=sample;
-    unsigned colored=0;
+    // Desktop styles uses dark neutral panels and light labels. Require both
+    // content and background in the first frame, rejecting flat loading fills.
+    unsigned panels=0, labels=0;
     for(const auto pixel:firstVisiblePixels) {
         const int low=std::min({GetRValue(pixel),GetGValue(pixel),GetBValue(pixel)});
         const int high=std::max({GetRValue(pixel),GetGValue(pixel),GetBValue(pixel)});
-        if(pixel!=CLR_INVALID&&high>24&&high-low>12)++colored;
+        if(low>=12&&high<=55&&high-low<18)++panels;
+        if(low>90&&high-low<45)++labels;
     }
-    const double coloredFraction=firstVisiblePixels.empty()?0:colored/static_cast<double>(firstVisiblePixels.size());
-    firstVisibleHomepage=IsWindowVisible(target)&&corner_test::Unoccluded(target,bounds)&&coloredFraction>.60;
+    const double panelFraction=firstVisiblePixels.empty()?0:panels/static_cast<double>(firstVisiblePixels.size());
+    firstVisibleManager=IsWindowVisible(target)&&corner_test::Unoccluded(target,bounds)&&panelFraction>.60&&labels>=3;
     corner_test::Diagnose(target,nullptr,bounds,-1,"first-visible.bmp");
     std::cout<<"first visible compositor sample delayMs="<<(sampleTick-firstShowTick)
         <<" precedingDesktopFrames="<<precedingDesktopFrames
-        <<" coloredFraction="<<coloredFraction<<" ready="<<readyMessages
-        <<" homepage="<<firstVisibleHomepage<<'\n';
+        <<" panelFraction="<<panelFraction<<" labelSamples="<<labels<<" ready="<<readyMessages
+        <<" manager="<<firstVisibleManager<<'\n';
 }
 LRESULT CALLBACK ObserveFirstShow(int code,WPARAM wp,LPARAM lp) {
     if(code>=0) {
@@ -216,7 +219,7 @@ void PrepareStartupFixture(HWND target) {
     bool backdropPresented=false;
     for(int attempt=0;attempt<8&&!backdropPresented;++attempt) {
         DwmFlush();
-        beforeShowPixels=SampleHomepage(target);
+        beforeShowPixels=SampleManager(target);
         backdropPresented=!beforeShowPixels.empty()&&std::all_of(
             beforeShowPixels.begin(),beforeShowPixels.end(),
             [](COLORREF color){return (color&0xffffff)==0xd61ea0;});
@@ -238,13 +241,13 @@ void CALLBACK CloseVerificationWindow(HWND, UINT, UINT_PTR id, DWORD) {
         }
         const auto target=verificationWindow->Handle();
         DwmFlush();
-        const auto settled=SampleHomepage(target);
+        const auto settled=SampleManager(target);
         const double changedFraction=ChangedFraction(settled,firstVisiblePixels);
-        // The light-home case deliberately applies a settings snapshot after
+        // The light-manager case deliberately applies a settings snapshot after
         // Ready; its titlebar can change colour before the corner sample.
-        // Default mode still verifies an unchanged first homepage frame.
-        if(changedFraction>.02&&!lightHome)firstVisibleHomepage=false;
-        std::cout<<"first visible versus settled homepage changedFraction="<<changedFraction<<'\n';
+        // Default mode still verifies an unchanged first manager frame.
+        if(changedFraction>.02&&!lightManager)firstVisibleManager=false;
+        std::cout<<"first visible versus settled manager changedFraction="<<changedFraction<<'\n';
         // A normal HWND_TOP cannot establish a screen-sampling fixture over
         // a topmost notification/tool window. Keep that regression reproducible.
         auto occluder=CreateOccluder(target);
@@ -277,12 +280,12 @@ void CALLBACK CloseVerificationWindow(HWND, UINT, UINT_PTR id, DWORD) {
 int main(int argc,char** argv) {
     using namespace lume::platform::windows;
     if(argc==2&&std::string(argv[1])=="--handshake-only")handshakeOnly=true;
-    else if(argc==2&&std::string(argv[1])=="--light-home")lightHome=true;
+    else if(argc==2&&std::string(argv[1])=="--light-manager")lightManager=true;
     else if(argc==3&&std::string(argv[1])=="--dpi"&&
         (std::string(argv[2])=="96"||std::string(argv[2])=="120"||std::string(argv[2])=="144"||std::string(argv[2])=="192"))
         verificationRasterDpi=static_cast<unsigned>(std::atoi(argv[2]));
     else if(argc!=1) {
-        std::cerr<<"Usage: lume-webview-page-window-test [--handshake-only | --light-home | --dpi 96|120|144|192]\n";
+        std::cerr<<"Usage: lume-webview-page-window-test [--handshake-only | --light-manager | --dpi 96|120|144|192]\n";
         return 2;
     }
     if(handshakeOnly)
@@ -294,12 +297,13 @@ int main(int argc,char** argv) {
     CursorIsolation cursorIsolation(!handshakeOnly);
     WebViewPageWindow window;
     verificationWindow = &window;
-    if(lightHome)window.ConfigureApplicationCommands([](std::wstring_view message) {
+    window.ConfigureApplicationCommands([](std::wstring_view message) {
         const auto payload=nlohmann::json::parse(message.begin(),message.end(),nullptr,false);
         if(!payload.is_object()||payload.value("scope","")!="surface-probe")return;
+        desktopStylesConfirmed=payload.value("desktopStyles",false)&&payload.value("rootTransparent",false);
         lightThemeConfirmed=payload.value("theme","")=="light-blue"&&payload.value("rootTransparent",false);
         const bool reducedMotion=payload.value("reducedMotion",false);
-        std::cout<<"light homepage theme and transparent root confirmed="<<lightThemeConfirmed
+        std::cout<<"desktop styles and transparent root confirmed="<<desktopStylesConfirmed<<" light="<<lightThemeConfirmed
             <<" prefersReducedMotion="<<reducedMotion<<'\n';
     });
     showHook=SetWindowsHookExW(WH_CALLWNDPROC,ObserveFirstShow,nullptr,GetCurrentThreadId());
@@ -312,19 +316,20 @@ int main(int argc,char** argv) {
             // Observation only: no compositor waits, diagnostics I/O,
             // fixture changes or timers before production ShowWindow.
             readyTick=GetTickCount64();
-            if(lightHome)return std::wstring(LR"({"version":1,"type":"app-settings-state","revision":1,"language":"zh-CN","uiTheme":"light-blue","interfaceScale":75,"balancedMode":true,"autostart":false,"busy":false,"error":"","update":{"status":"idle","version":"","progress":0}})");
+            if(lightManager)return std::wstring(LR"({"version":1,"type":"app-settings-state","revision":1,"language":"zh-CN","uiTheme":"light-blue","interfaceScale":75,"balancedMode":true,"autostart":false,"busy":false,"error":"","update":{"status":"idle","version":"","progress":0}})");
         }
         return std::wstring(L"{\"version\":1,\"type\":\"settings\",\"clock\":{\"enabled\":false,\"style\":\"mond\"},\"saved\":true}");
-    },true,lightHome?LR"JS(
+    },true,LR"JS(
       (async()=>{
-        for(let frame=0;frame<60&&document.documentElement.dataset.uiTheme!=='light-blue';++frame)
-          await new Promise(requestAnimationFrame);
+        const ready=()=>document.querySelector('.lume-sidebar [data-view="desktopBeauty"][aria-current="page"]') &&
+          document.querySelector('[data-management-item="taskbar"]') && document.querySelector('[data-management-item="dock"]');
+        for(let frame=0;frame<60&&!ready();++frame)await new Promise(requestAnimationFrame);
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        chrome.webview.postMessage({scope:'surface-probe',theme:document.documentElement.dataset.uiTheme,
+        chrome.webview.postMessage({scope:'surface-probe',desktopStyles:!!ready(),theme:document.documentElement.dataset.uiTheme,
           rootTransparent:getComputedStyle(document.documentElement).backgroundColor==='rgba(0, 0, 0, 0)',
           reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
       })();
-    )JS":L"",verificationRasterDpi);
+    )JS",verificationRasterDpi);
     UnhookWindowsHookEx(showHook);showHook=nullptr;
     if(firstSampleTimer){KillTimer(nullptr,firstSampleTimer);firstSampleTimer=0;}
     if(closeTimer){KillTimer(nullptr,closeTimer);closeTimer=0;}
@@ -334,12 +339,12 @@ int main(int argc,char** argv) {
         <<" fixtureTick="<<fixtureReadyTick<<" readyTick="<<readyTick
         <<" firstShowTick="<<firstShowTick<<" readyToShowMs="<<(firstShowTick>=readyTick?firstShowTick-readyTick:0)
         <<" showPositionComplete="<<firstShowPositionComplete<<" showOrderValid="<<firstShowOrderValid<<'\n';
-    if (result != 0 || readyCount != 1 || earlyShows || (lightHome&&!lightThemeConfirmed) ||
-        (!handshakeOnly&&(!smooth||!firstVisibleHomepage||!startupFixtureReady||
+    if (result != 0 || readyCount != 1 || earlyShows || !desktopStylesConfirmed || (lightManager&&!lightThemeConfirmed) ||
+        (!handshakeOnly&&(!smooth||!firstVisibleManager||!startupFixtureReady||
             !fixturePreparedDuringCreate||fixtureReadyTick>readyTick||
             !firstShowPositionComplete||!firstShowOrderValid))) {
-        std::cerr << "WebView page must first show its ready homepage: result=" << result << " ready=" << readyCount
-                  << " earlyShows="<<earlyShows<<" firstVisibleHomepage="<<firstVisibleHomepage
+        std::cerr << "WebView page must first show its ready manager: result=" << result << " ready=" << readyCount
+                  << " earlyShows="<<earlyShows<<" firstVisibleManager="<<firstVisibleManager
                   << " smooth="<<smooth<<" startupFixtureReady="<<startupFixtureReady<<'\n';
         return 1;
     }

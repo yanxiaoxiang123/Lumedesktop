@@ -15,15 +15,12 @@ public:
 	static UINT ShowActions(HWND owner, POINT position, bool canRefresh, bool canCreate, bool compact = false, bool list = false, bool frosted = false, bool canMaterial = false, bool locked = false, bool canCalendarTheme = false, int calendarTheme = 0, bool solid = false, const wchar_t* createLabel = nullptr, bool none = false, bool supportsNone = true, bool acrylicAvailable = false, bool acrylic = false);
 	static UINT Show(HWND owner, POINT position, int x, int y,
 		int scalePercent, bool locked, int timeStyle = 0, int material = -1, bool acrylicAvailable = false);
-    // Radial popup has no draggable position; command 13 opens shortcut settings.
-	static UINT ShowRadial(HWND owner, POINT position, bool frosted, bool none = false, bool acrylicAvailable = false, bool acrylic = false);
     static constexpr UINT OrganizerRemoveIcon=13, OrganizerDeleteIcon=14, OrganizerOpenSystemItem=40, OrganizerMaterialNone=93;
     static UINT ShowOrganizer(HWND, POINT, bool collapsed, bool list, bool frosted, bool locked,
                               bool none = false, bool acrylicAvailable = false, bool acrylic = false);
     static UINT ShowOrganizerSystemItem(HWND, POINT);
     // 50 edit, 51 delete, 52 new task, 53 new checklist; other widget commands unchanged.
     static UINT ShowTodayTodo(HWND, POINT, bool item, bool writable, bool canCreate, bool frosted, bool locked, bool solid = false, bool none = false, bool acrylicAvailable = false, bool acrylic = false);
-    static UINT ShowNotes(HWND owner, POINT position, bool frosted, bool locked, bool acrylic = false);
     static constexpr UINT AddStartMenu = 60;
     // Material submenu adds "无材质" (command 7) for a Dock without glass.
     static UINT ShowDock(HWND owner, POINT position, bool frosted, bool none = false, bool startPinned = true, bool acrylicAvailable = false, bool acrylic = false);

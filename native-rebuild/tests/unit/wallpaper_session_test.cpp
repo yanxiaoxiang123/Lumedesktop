@@ -1,9 +1,8 @@
 #include "apps/shell/wallpaper_session.h"
-#include "core/wallpaper/catalog.h"
 #include "core/wallpaper/library.h"
 #include "core/wallpaper/playback_preferences.h"
 #include "platform/windows/mpv_process_controller.h"
-#include "platform/windows/wallpaper/download.h"
+#include "platform/windows/wallpaper/protected_media.h"
 #include "vendor/nlohmann/json.hpp"
 #include <windows.h>
 #include <winioctl.h>
@@ -242,10 +241,6 @@ struct ImportFixture {
         Expect(library.Load().ok,"fresh Library loads the real imported manifest");
         return library.Items();
     }
-    void Cancel() {
-        lume::ui::WallpaperPageCommand command;command.action=Action::Cancel;
-        session.HandlePage(command);
-    }
 };
 void MultiFileImport(const fs::path& base) {
     ImportFixture fixture(base);
@@ -333,9 +328,9 @@ void ImportLimit(const fs::path& base,unsigned deadlineMs=10000) {
 }
 void ImportClearsError(const fs::path& base) {
     ImportFixture fixture(base);
-    lume::ui::WallpaperPageCommand command;command.action=Action::Like;command.id="unknown";
+    lume::ui::WallpaperPageCommand command;command.action=Action::Remove;command.id="unknown";
     fixture.session.HandlePage(command);fixture.Idle();
-    Expect(State(fixture.session)["error"]=="WALLPAPER_CATALOG_NOT_FOUND","seed a previous session error");
+    Expect(State(fixture.session)["error"]=="WALLPAPER_NOT_FOUND","seed a previous session error");
     const auto source=fixture.Source("blocked.jpg");
     const auto other=fixture.Source("busy.jpg");
     ReadGate gate(source);
@@ -352,39 +347,6 @@ void ImportClearsError(const fs::path& base) {
     Expect(fixture.Persisted().size()==1&&State(fixture.session)["error"]=="",
         "successful completion clears the busy rejection without importing the rejected batch");
 }
-void CancelQueuedImport(const fs::path& base) {
-    ImportFixture fixture(base,false);
-    Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
-    const auto source=fixture.Source("queued.jpg");
-    ReadGate startup(fixture.root/"library.json");
-    Expect(fixture.session.Restore(),"start actor with a gated isolated library load");
-    Expect(Wait([&]{return startup.Blocked();}),"actor is blocked before dequeuing imports");
-    fixture.session.HandleDroppedFiles({source.wstring()});
-    fixture.Cancel();
-    startup.Release();fixture.Idle();
-    Expect(State(fixture.session)["error"]=="WALLPAPER_CANCELLED"&&fixture.Persisted().empty(),
-        "cancel before actor dispatch prevents queued imports and reports cancellation");
-    fixture.Drop({source.wstring()});
-    Expect(fixture.Persisted().size()==1&&State(fixture.session)["error"]=="",
-        "a new batch after cancellation starts with a fresh cancellation state");
-}
-void CancelAtQueueLimit(const fs::path& base) {
-    ImportFixture fixture(base,false);
-    Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
-    const auto source=fixture.Source("queued.jpg");
-    ReadGate startup(fixture.root/"library.json");
-    Expect(fixture.session.Restore(),"start actor before filling its command queue");
-    Expect(Wait([&]{return startup.Blocked();}),"actor load is gated before queue saturation");
-    fixture.session.HandleDroppedFiles({source.wstring()});
-    lume::ui::WallpaperPageCommand snapshot;snapshot.action=Action::Snapshot;
-    for(unsigned i=0;i<63;++i)fixture.session.HandlePage(snapshot);
-    fixture.Cancel();
-    startup.Release();fixture.Idle();
-    Expect(fixture.Persisted().empty(),
-        "out-of-band cancellation survives a full queue and cannot be reset by queued import startup");
-    fixture.Drop({source.wstring()});
-    Expect(fixture.Persisted().size()==1,"new imports recover after a full-queue cancellation");
-}
 void CompletionKeepsFirstError(const fs::path& base) {
     ImportFixture fixture(base);
     const auto bad=fixture.Source("bad.txt");
@@ -400,33 +362,6 @@ void CompletionKeepsFirstError(const fs::path& base) {
     Expect(Read(fixture.root/"library.json")==unsupported&&State(fixture.session)["library"].empty(),
         "an externally changed manifest is preserved and failed copies are not published");
     Expect(fs::is_empty(fixture.root/"media"),"failed import registration cleans its copied media");
-}
-void CancelPartialImport(const fs::path& base,bool firstError) {
-    ImportFixture fixture(base);
-    const auto first=fixture.Source("committed.jpg");
-    const auto blocked=fixture.Source("blocked.mp4");
-    const auto last=fixture.Source("never-started.jpg");
-    std::vector<std::wstring> paths{first.wstring(),blocked.wstring(),last.wstring()};
-    if(firstError)paths.insert(paths.begin(),fixture.Source("bad.txt").wstring());
-    ReadGate gate(blocked);
-    fixture.session.HandleDroppedFiles(std::move(paths));
-    Expect(Wait([&]{return gate.Blocked();}),"second valid import is held at real file I/O");
-    const auto committed=fixture.Persisted();
-    Expect(committed.size()==1&&committed[0].item.title=="committed",
-        "first file is durably committed before cancellation of the next file");
-    fixture.Cancel();gate.Release();fixture.Idle();
-    Expect(fixture.Persisted().size()==1&&State(fixture.session)["library"].size()==1,
-        "cancellation preserves committed files and skips all remaining files");
-    Expect(State(fixture.session)["error"]==(firstError?"WALLPAPER_IMPORT_FORMAT":"WALLPAPER_CANCELLED"),
-        "cancellation is reported only when no earlier file error exists");
-    Expect(std::distance(fs::directory_iterator(fixture.root/"media"),fs::directory_iterator{})==1,
-        "cancelled in-flight file leaves no partial media copy");
-    Expect(Read(first)=="import fixture"&&Read(blocked)=="import fixture"&&Read(last)=="import fixture",
-        "cancel does not alter original input files");
-    fixture.Cancel();fixture.Idle();
-    fixture.Drop({last.wstring()});
-    Expect(fixture.Persisted().size()==2&&State(fixture.session)["error"]=="",
-        "repeated cancellation at idle does not poison the next import");
 }
 void ShutdownImport(const fs::path& base) {
     ImportFixture fixture(base);
@@ -837,13 +772,14 @@ void NativeStaticWithoutPlayer(const fs::path& base,bool official) {
         const auto clear=Read(source);
         Expect(writer&&writer->Append(reinterpret_cast<const std::uint8_t*>(clear.data()),clear.size(),failure)&&
             writer->Finish(failure),"encrypt owned static fixture with production writer");
-        lume::wallpaper::CatalogItem item;
-        item.id="native-static-fixture";item.title="Native static fixture";
-        item.kind=lume::wallpaper::MediaKind::Image;
-        item.thumbnailUrl="https://static.lumedesktop.com/lume/native.bmp";
-        item.mediaUrl=item.thumbnailUrl;item.width=2;item.height=2;item.sizeBytes=clear.size();
-        item.sha256=std::string(64,'a');
-        registered=library.RegisterDownload(item,encrypted.u8string());
+        const auto id = "native-static-fixture";
+        const Json manifest={{"version",1},{"items",Json::array({{{"file","native.apk"},{"imported",false},
+            {"protectedMedia",true},{"item",{{"id",id},{"title","Native static fixture"},{"kind","image"},
+                {"thumbnailUrl","https://old.example/native.bmp"},{"downloadUrl","https://old.example/native.bmp"},
+                {"width",2},{"height",2},{"sizeBytes",clear.size()},{"sha256",std::string(64,'a')}}}}})}};
+        Write(root/"library.json",manifest.dump());
+        registered=library.Load();
+        if(registered.ok){registered.id=id;registered.path=encrypted.u8string();}
     } else registered=library.ImportLocal(source.u8string());
     Expect(registered.ok,"register the isolated native static fixture");
     const auto displays=lume::platform::windows::EnumerateMpvDisplays();
@@ -942,19 +878,6 @@ void BalancedDuringImport(const fs::path& base) {
 }
 void SessionLifecycle(const fs::path& root) {
     std::filesystem::create_directories(root);
-    lume::wallpaper::CatalogCache cache(root.u8string());
-    lume::wallpaper::CatalogResult cached;
-    cached.videoCatalogLoaded=true;
-    cached.items.push_back({"cached-video","Cached video",lume::wallpaper::MediaKind::Video,
-        "https://static.lumedesktop.com/lume/test.jpg","https://static.lumedesktop.com/lume/test.mp4",
-        1920,1080,100,std::string(64,'a')});
-    cached.items.front().heroThumbnailUrl="https://static.lumedesktop.com/lume/test-hero.jpg";
-    cached.items.front().homeOrder=0;
-    Expect(cache.Save(cached).ok,"seed validated offline catalog in an isolated library");
-    {
-        std::ofstream legacy(root/"favorites.json");
-        legacy << R"({"version":1,"ids":["cached-video"]})";
-    }
     lume::shell::WallpaperSessionOptions options;
     options.root=root.u8string();options.executable=(root/"missing-mpv.exe").wstring();options.verification=true;
     unsigned notifications=0;
@@ -970,254 +893,32 @@ void SessionLifecycle(const fs::path& root) {
     Expect(state["type"]=="wallpaper-state"&&state["library"].empty()&&!state["playerAvailable"]&&
         !state["pauseFullscreen"],"fresh snapshot preserves original muted and unthrottled defaults");
     Expect(!session.HasWork(),"empty wallpaper does not keep shell alive");
-    Expect(state["likedIds"].empty(),"shared device favorites are not loaded into an account");
-    Expect(session.IsOfficialId("cached-video")&&!session.IsOfficialId("missing")&&!session.IsOfficialId("../x"),
-        "account routing accepts only known official catalog or downloaded IDs");
-    Expect(state["catalog"].size()==1&&state["catalogStatus"]=="ready"&&
-        state["catalogError"]=="WALLPAPER_CATALOG_CACHED",
-        "startup exposes cached official metadata without a network request or player");
-    Expect(state["catalog"][0].value("heroThumbnail","")=="https://static.lumedesktop.com/lume/test-hero.jpg"&&
-        state["catalog"][0].value("homeOrder",-1)==0&&
-        state["catalog"][0]["thumbnail"]=="https://static.lumedesktop.com/lume/test.jpg",
-        "page snapshot carries the ordered hero cover separately from the card thumbnail");
-    lume::ui::WallpaperPageCommand command;command.action=lume::ui::WallpaperAction::Like;
-    command.id="cached-video";command.flag=true;
-    const auto beforeLikeNotifications=notifications;
-    session.HandlePage(command);
-    for(unsigned i=0;i<100&&notifications==beforeLikeNotifications;++i)Pump(10);
-    Expect(notifications>beforeLikeNotifications&&
-        lastUpdate.find(L"WALLPAPER_AUTH_REQUIRED")!=std::wstring::npos&&
-        lastUpdate.find(L"\"catalog\"")==std::wstring::npos&&
-        lastUpdate.find(L"\"library\"")==std::wstring::npos,
-        "direct actor likes require native account authorization");
-    Expect(session.State().find(L"\"likedIds\":[]")!=std::wstring::npos&&
-        std::filesystem::is_regular_file(root/"favorites.json"),
-        "legacy favorites file is preserved without uploading or applying it");
-    command.flag=false;session.HandlePage(command);Pump(80);
-    Expect(session.State().find(L"\"likedIds\":[]")!=std::wstring::npos,
-        "unauthorized unlikes cannot change device data");
-    command.action=lume::ui::WallpaperAction::Apply;
+    Expect(!state.contains("catalog")&&!state.contains("likedIds")&&!state.contains("download"),
+        "snapshot no longer exposes the removed official catalog, likes or downloads");
+    lume::ui::WallpaperPageCommand command;command.action=lume::ui::WallpaperAction::Apply;
     Expect(!state["displays"].empty(),"isolated state enumerates an actual monitor without changing it");
     command.id="missing";command.display=std::stoull(state["displays"][0]["id"].get<std::string>());
     const auto before=GetTickCount64();session.HandlePage(command);
     Expect(GetTickCount64()-before<100,"dispatch cannot block UI waiting for a player");
     Pump(100);
-    Expect(session.State().find(L"missing")!=std::wstring::npos||
-        session.State().find(L"NOT_FOUND")!=std::wstring::npos,"missing media is not marked playing");
-    Expect(lastUpdate.find(L"\"catalog\"")==std::wstring::npos&&
-        lastUpdate.find(L"\"library\"")==std::wstring::npos,
-        "playback-only update does not resend the entire wallpaper catalog and library");
-    Expect(session.State().find(L"\"catalog\"")!=std::wstring::npos,
-        "reopened management page still receives a complete snapshot");
+    Expect(session.State().find(L"WALLPAPER_LIBRARY_NOT_FOUND")!=std::wstring::npos,"missing library media is rejected without downloading");
+    Expect(lastUpdate.find(L"\"library\"")==std::wstring::npos,
+        "playback-only update does not resend the entire wallpaper library");
     command.action=lume::ui::WallpaperAction::Snapshot;
     session.HandlePage(command);Pump(50);
-    Expect(lastUpdate.find(L"\"catalog\"")!=std::wstring::npos,
-        "explicit page snapshot contains the complete catalog");
+    Expect(lastUpdate.find(L"\"library\"")!=std::wstring::npos,
+        "explicit page snapshot contains the complete library");
     session.Shutdown();session.Shutdown();
     Expect(!session.HasWork(),"shutdown cancels all module ownership");
     Expect(!session.Restore(),"disposed wallpaper session cannot restart stale cancellation state");
     lume::shell::WallpaperSession reopened(GetModuleHandleW(nullptr),options,[](const auto&){});
     Expect(reopened.Restore(),"reopen independent wallpaper session");
     for(unsigned i=0;i<100&&reopened.State().empty();++i)Pump(10);
-    Expect(reopened.State().find(L"\"likedIds\":[]")!=std::wstring::npos,
-        "a fresh session never reintroduces device-wide likes");
+    Expect(reopened.State().find(L"\"library\":[]")!=std::wstring::npos,
+        "a fresh session starts with an empty local library");
     reopened.Shutdown();
     lume::shell::WallpaperSession invalid(GetModuleHandleW(nullptr),{},[](const auto&){});
     Expect(!invalid.Restore(),"missing explicit config root cannot access installed data");
-}
-void DownloadAdmission(const fs::path& root) {
-    fs::create_directories(root);
-    lume::wallpaper::CatalogCache cache(root.u8string());lume::wallpaper::CatalogResult catalog;
-    catalog.videoCatalogLoaded=true;catalog.items.push_back({"quota-video","Quota video",lume::wallpaper::MediaKind::Video,
-        "https://static.lumedesktop.com/lume/test.jpg",
-        "https://static.lumedesktop.com/lume/wallpapers/official/videos/quota.mp4",1920,1080,100,std::string(64,'a')});
-    Expect(cache.Save(catalog).ok,"admission test seeds catalog without network");
-    auto options=ImportOptions(root);std::function<void(std::string)> complete;unsigned requests=0;
-    const auto owner=GetCurrentThreadId();
-    options.authorizeDownload=[&](std::string id,std::string source,std::function<void(std::string)> callback) {
-        Expect(GetCurrentThreadId()==owner&&id=="quota-video"&&source==catalog.items[0].mediaUrl,"admission reaches UI account port with catalog identity");
-        ++requests;complete=std::move(callback);
-    };
-    Session session(GetModuleHandleW(nullptr),options,[](const auto&){});
-    Expect(session.Restore()&&Wait([&]{return !session.State().empty()&&!session.HasWork();}),"admission fixture initialized");
-    session.HandlePage({Action::Download,"quota-video"});
-    Expect(Wait([&]{return requests==1;}),"download asks for authorization before media");
-    Expect(State(session)["download"]["received"]==0&&State(session)["library"].empty()&&fs::is_empty(root/"media"),
-        "waiting for quota never writes media bytes or creates library entry");
-    complete("WALLPAPER_DOWNLOAD_QUOTA");
-    Expect(Wait([&]{return State(session)["download"]["status"]=="failed"&&!session.HasWork();}),"quota denial finishes without network download");
-    Expect(State(session)["download"]["error"]=="WALLPAPER_DOWNLOAD_QUOTA"&&State(session)["library"].empty()&&fs::is_empty(root/"media"),
-        "third guest and sixth member denial cannot leave any downloadable file");
-    session.HandlePage({Action::Download,"quota-video"});
-    Expect(Wait([&]{return requests==2;}),"new attempt obtains a new admission");
-    session.HandlePage({Action::Cancel});complete({});
-    Expect(Wait([&]{return State(session)["download"]["status"]=="cancelled"&&!session.HasWork();}),"cancelled admission cannot start media on late success");
-    session.HandlePage({Action::Download,"quota-video"});
-    Expect(Wait([&]{return requests==3;}),"shutdown test has pending admission");
-    session.Shutdown();complete({});
-    Expect(!session.HasWork()&&fs::is_empty(root/"media"),"late authorization after shutdown never touches destroyed actor");
-}
-void DownloadQueue(const fs::path& base) {
-    const auto root=base/"library";
-    fs::create_directories(root);
-    const auto source=base/"native.bmp";
-    WriteNativeBitmap(source);
-    lume::wallpaper::Library library(root.u8string());
-    Expect(library.Load().ok,"load isolated application library");
-    const auto cached=library.ImportLocal(source.u8string());
-    Expect(cached.ok,"register a playable local wallpaper");
-
-    lume::wallpaper::CatalogResult catalog;
-    catalog.imageCatalogLoaded=true;
-    for(const auto* id:{"queue-first","queue-second","queue-third"}) {
-        catalog.items.push_back({id,id,lume::wallpaper::MediaKind::Image,
-            "https://static.lumedesktop.com/lume/test.jpg","https://static.lumedesktop.com/lume/test.jpg",
-            2,2,128,std::string(64,'a')});
-    }
-    lume::wallpaper::CatalogCache cache(root.u8string());
-    Expect(cache.Save(catalog).ok,"seed offline catalog for queue verification");
-    const auto displays=lume::platform::windows::EnumerateMpvDisplays();
-    Expect(!displays.empty(),"queue fixture enumerates a display");
-    const auto display=displays.front().id;
-    const auto parent=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,L"STATIC",L"Wallpaper queue fixture",
-        WS_POPUP,-30000,-30000,320,180,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
-    Expect(parent!=nullptr,"create offscreen wallpaper queue parent");
-    auto options=ImportOptions(root);
-    options.verificationParent=parent;
-    std::vector<std::string> admitted;
-    std::function<void(std::string)> complete;
-    options.authorizeDownload=[&](std::string id,std::string,std::function<void(std::string)> callback) {
-        admitted.push_back(std::move(id));
-        complete=std::move(callback);
-    };
-    try {
-        Session session(GetModuleHandleW(nullptr),options,[](const auto&){});
-        Expect(session.Restore()&&Wait([&]{return !session.State().empty()&&!session.HasWork();}),
-            "isolated actor restores before starting the queue");
-        session.HandlePage({Action::Apply,"queue-first",display});
-        Expect(Wait([&]{return admitted==std::vector<std::string>{"queue-first"};}),
-            "first download-and-apply starts authorization");
-        session.HandlePage({Action::Download,"queue-second"});
-        session.HandlePage({Action::Apply,"queue-third",display});
-        session.HandlePage({Action::Download,"queue-second"});
-        session.HandlePage({Action::Download,"queue-first"});
-        session.HandlePage({Action::Apply,cached.id,display});
-        Expect(Wait([&]{
-            const auto state=State(session);
-            return state["downloadQueue"]==Json::array({"queue-second","queue-third"})&&
-                state["download"]["id"]=="queue-first"&&state["download"]["status"]=="running"&&
-                Screen(state,display).value("wallpaperId","")==cached.id;
-        }),"cached wallpaper applies on the real actor while two unique requests wait behind an undisturbed download");
-        Expect(admitted.size()==1,"waiting items consume no authorization");
-
-        complete("WALLPAPER_DOWNLOAD_AUTHORIZATION");
-        Expect(Wait([&]{const auto state=State(session);return admitted.size()==2&&
-            admitted.back()=="queue-second"&&state["download"]["id"]=="queue-second"&&
-            state["downloadQueue"]==Json::array({"queue-third"});}),
-            "ordinary failure starts the next request in order");
-        Expect(State(session)["error"]=="WALLPAPER_DOWNLOAD_AUTHORIZATION",
-            "failure remains visible when the active download advances");
-        complete("WALLPAPER_DOWNLOAD_QUOTA");
-        Expect(Wait([&]{const auto state=State(session);return state["download"]["status"]=="failed"&&
-            state["download"]["error"]=="WALLPAPER_DOWNLOAD_QUOTA"&&state["downloadQueue"].empty();}),
-            "daily quota denial stops remaining requests and keeps its reason visible");
-        Expect(admitted.size()==2,"quota exhausted queue never authorizes the last request");
-
-        session.HandlePage({Action::Download,"queue-third"});
-        Expect(Wait([&]{return admitted.size()==3&&admitted.back()=="queue-third";}),
-            "a later manual retry starts normally");
-        auto cancelledAdmission=complete;
-        session.HandlePage({Action::Download,"queue-first"});
-        session.HandlePage({Action::Download,"queue-second"});
-        Expect(Wait([&]{return State(session)["downloadQueue"]==Json::array({"queue-first","queue-second"});}),
-            "a new queue forms independently");
-        session.HandlePage({Action::CancelDownload,"queue-second"});
-        Expect(Wait([&]{const auto state=State(session);return state["download"]["id"]=="queue-third"&&
-            state["download"]["status"]=="running"&&state["downloadQueue"]==Json::array({"queue-first"});}),
-            "cancel a waiting wallpaper without affecting the active or other queued request");
-        Expect(admitted.size()==3,"cancelling a waiting wallpaper does not request authorization for it");
-        session.HandlePage({Action::CancelDownload,"queue-third"});
-        Expect(Wait([&]{const auto state=State(session);return admitted.size()==4&&admitted.back()=="queue-first"&&
-            state["download"]["id"]=="queue-first"&&state["download"]["status"]=="running";}),
-            "cancelling the active wallpaper starts the next without waiting for late authorization");
-        session.HandlePage({Action::Download,"queue-second"});
-        Expect(Wait([&]{return State(session)["downloadQueue"]==Json::array({"queue-second"});}),
-            "accept another request during the new active download");
-        const auto revision=State(session)["revision"].get<std::uint64_t>();
-        cancelledAdmission("WALLPAPER_DOWNLOAD_QUOTA");
-        session.HandlePage({Action::Snapshot});
-        Expect(Wait([&]{const auto state=State(session);return state["revision"]>revision&&
-            state["download"]["id"]=="queue-first"&&state["download"]["status"]=="running"&&
-            state["downloadQueue"]==Json::array({"queue-second"});}),
-            "late authorization for the cancelled wallpaper cannot interfere with the new active request or pending queue");
-        session.HandlePage({Action::Cancel});
-        complete({});
-        Expect(Wait([&]{const auto state=State(session);return state["download"]["status"]=="cancelled"&&
-            state["downloadQueue"].empty();}),"cancelling clears waiting requests and rejects a late authorization");
-        Expect(admitted.size()==4&&Screen(State(session),display).value("wallpaperId","")==cached.id,
-            "cancellation leaves the newly applied local wallpaper active");
-        session.Shutdown();
-    } catch(...) {DestroyWindow(parent);throw;}
-    DestroyWindow(parent);
-}
-void CatalogRefreshDuringWallpaperActions(const fs::path& root) {
-    fs::create_directories(root);
-    const lume::wallpaper::CatalogItem cachedImage{"cached-image","Cached image",lume::wallpaper::MediaKind::Image,
-        "https://static.lumedesktop.com/lume/image-thumb.jpg","https://static.lumedesktop.com/lume/image.jpg",
-        1920,1080,100,std::string(64,'a')};
-    const lume::wallpaper::CatalogItem freshVideo{"fresh-video","Fresh video",lume::wallpaper::MediaKind::Video,
-        "https://static.lumedesktop.com/lume/video-thumb.jpg","https://static.lumedesktop.com/lume/video.mp4",
-        1920,1080,100,std::string(64,'a')};
-    lume::wallpaper::CatalogCache cache(root.u8string());
-    Expect(cache.Save({{cachedImage},{},true,false}).ok,"initial catalog contains an offline image");
-
-    std::atomic<bool> finishCatalog{false},catalogCancelled{false};
-    auto options=ImportOptions(root);
-    options.verificationCatalogFetch=[&](const auto& cancelled,const auto& videosReady) {
-        videosReady({{freshVideo},{},false,true});
-        while(!finishCatalog&&!cancelled)Sleep(5);
-        catalogCancelled=cancelled.load();
-        return lume::wallpaper::CatalogResult{{freshVideo},{},true,true};
-    };
-    std::string requestedId;
-    std::function<void(std::string)> complete;
-    options.authorizeDownload=[&](std::string id,std::string,std::function<void(std::string)> callback) {
-        requestedId=std::move(id);complete=std::move(callback);
-    };
-
-    Session session(GetModuleHandleW(nullptr),options,[](const auto&){});
-    Expect(session.Restore()&&Wait([&]{return State(session).contains("catalog")&&!session.HasWork();}),
-        "fixture opens with its cached catalog");
-    session.HandlePage({Action::Refresh});
-    Expect(Wait([&]{const auto state=State(session);return state["catalogStatus"]=="loading"&&
-        state["status"]=="idle"&&state["catalog"].size()==2;})&&session.HasWork(),
-        "cached and newly delivered items are usable while the catalog keeps the session alive");
-
-    session.HandlePage({Action::ApplyAll,"fresh-video"});
-    Expect(Wait([&]{return State(session)["error"]=="WALLPAPER_PLAYER_MISSING";})&&requestedId.empty(),
-        "applying a video with no player explains the blocker before downloading");
-    session.HandlePage({Action::Download,"fresh-video"});
-    Expect(Wait([&]{return requestedId=="fresh-video";}),"a partial catalog video can be downloaded without a player");
-    session.HandlePage({Action::Cancel});complete({});
-    Expect(Wait([&]{const auto state=State(session);return state["download"]["status"]=="cancelled"&&
-        state["status"]=="idle"&&state["catalogStatus"]=="loading";})&&!catalogCancelled,
-        "cancelling a download leaves the catalog refresh active");
-
-    session.HandlePage({Action::ApplyAll,"cached-image"});
-    Expect(Wait([&]{return requestedId=="cached-image";}),"a cached image can be downloaded and applied during refresh");
-    finishCatalog=true;
-    Expect(Wait([&]{const auto state=State(session);return state["catalogStatus"]=="ready"&&
-        state["catalog"].size()==1&&state["status"]=="busy";}),
-        "the catalog can complete while download authorization is in progress");
-    complete("WALLPAPER_DOWNLOAD_QUOTA");
-    Expect(Wait([&]{return State(session)["download"]["error"]=="WALLPAPER_DOWNLOAD_QUOTA"&&!session.HasWork();}),
-        "download completion releases its worker ownership after a catalog replacement");
-
-    finishCatalog=false;
-    session.HandlePage({Action::Refresh});
-    Expect(Wait([&]{return State(session)["catalogStatus"]=="loading";}),"second refresh starts");
-    session.Shutdown();
-    Expect(catalogCancelled&&!session.HasWork(),"shutdown cancels and joins the catalog worker");
 }
 }
 int main(int argc,char** argv) {
@@ -1229,15 +930,6 @@ int main(int argc,char** argv) {
         try {test(base/name);std::cout<<"PASS: "<<name<<'\n';}
         catch(const std::exception& error){++failures;std::cerr<<"FAIL: "<<name<<": "<<error.what()<<'\n';}
     };
-    if(argc==2&&std::string_view(argv[1])=="--download-admission-only") {
-        run("download-admission",DownloadAdmission);fs::remove_all(base);return failures?1:0;
-    }
-    if(argc==2&&std::string_view(argv[1])=="--download-queue-only") {
-        run("download-queue",DownloadQueue);fs::remove_all(base);return failures?1:0;
-    }
-    if(argc==2&&std::string_view(argv[1])=="--catalog-refresh-only") {
-        run("catalog-refresh",CatalogRefreshDuringWallpaperActions);fs::remove_all(base);return failures?1:0;
-    }
     if(argc==2&&std::string_view(argv[1])=="--sign-in-frame-cleanup-only") {
         run("sign-in-frame-cleanup",SignInFrameCleanup);
         Expect(fs::weakly_canonical(base).parent_path()==fs::weakly_canonical(fixtureRoot),
@@ -1259,16 +951,9 @@ int main(int argc,char** argv) {
     run("invalid-files",InvalidFiles);
     run("import-limit",[](const auto& root){ImportLimit(root);});
     run("import-clears-error",ImportClearsError);
-    run("cancel-queued-import",CancelQueuedImport);
-    run("cancel-at-queue-limit",CancelAtQueueLimit);
-    run("cancel-partial-import",[](const auto& root){CancelPartialImport(root,false);});
-    run("cancel-keeps-first-error",[](const auto& root){CancelPartialImport(root,true);});
     run("completion-keeps-first-error",CompletionKeepsFirstError);
     run("shutdown-import",ShutdownImport);
     run("balanced-preferences",BalancedPreferences);
-    run("download-admission",DownloadAdmission);
-    run("download-queue",DownloadQueue);
-    run("catalog-refresh",CatalogRefreshDuringWallpaperActions);
     run("balanced-during-restore",BalancedDuringRestore);
     run("balanced-confirmed-restore",BalancedConfirmedRestore);
     run("balanced-confirmed-full-queue",BalancedConfirmedFullQueue);

@@ -68,7 +68,7 @@ DecodedPreferences DecodePreferences(std::string_view bytes) noexcept {
         }
         if (hasUpdateReminders) {
             if (!json.at("updateReminders").is_boolean()) return {{}, "preferences-invalid"};
-            preferences.updateReminders = json.at("updateReminders").get<bool>();
+            preferences.legacyUpdateReminders = json.at("updateReminders").get<bool>();
         }
         if (hasDirectory) {
             const auto& directory = json["wallpaperDirectory"];
@@ -111,7 +111,7 @@ std::string EncodePreferences(const Preferences& preferences) {
     auto json=nlohmann::json{{"version", 6}, {"language", preferences.language},
         {"autostart", preferences.autostart},
         {"wallpaperDirectory", preferences.wallpaperDirectory}, {"interfaceScale", preferences.interfaceScale},
-        {"uiTheme", preferences.uiTheme}, {"updateReminders", preferences.updateReminders},
+        {"uiTheme", preferences.uiTheme}, {"updateReminders", preferences.legacyUpdateReminders},
         {"performanceSettings", {{"fullscreenBehavior", performance.fullscreenBehavior},
             {"focusBehavior", performance.focusBehavior}, {"batteryBehavior", performance.batteryBehavior},
             {"powerSaverBehavior", performance.powerSaverBehavior},
@@ -132,13 +132,10 @@ std::wstring SerializeSnapshot(const Snapshot& state) {
             {"restartAfterLockScreen", performance.restartAfterLockScreen},
             {"displayPausePolicy", performance.displayPausePolicy}, {"algorithm", performance.algorithm}}},
         {"autostart", state.preferences.autostart},
-        {"updateReminders", state.preferences.updateReminders},
         {"interfaceScale", state.preferences.interfaceScale}, {"gamePrograms", state.preferences.gamePrograms},
         {"uiTheme", state.preferences.uiTheme},
         {"dataDirectory", state.dataDirectory}, {"wallpaperDirectory", state.wallpaperDirectory},
-        {"busy", state.busy}, {"error", state.error}, {"update", {
-            {"status", state.update.status}, {"version", state.update.version},
-            {"progress", std::clamp(state.update.progress, 0, 100)}}}};
+        {"busy", state.busy}, {"error", state.error}};
     if (!state.pendingDataDirectory.empty()) json["pendingDataDirectory"] = state.pendingDataDirectory;
     if (!state.dataDirectoryError.empty()) json["dataDirectoryError"] = state.dataDirectoryError;
     const auto encoded = json.dump(-1, ' ', true);

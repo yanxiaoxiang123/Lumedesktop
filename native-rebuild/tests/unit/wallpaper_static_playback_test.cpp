@@ -1,7 +1,7 @@
 #include "apps/shell/wallpaper_session.h"
 #include "core/wallpaper/library.h"
 #include "platform/windows/mpv_process_controller.h"
-#include "platform/windows/wallpaper/download.h"
+#include "platform/windows/wallpaper/protected_media.h"
 #include "platform/windows/wallpaper/media_server.h"
 #include "platform/windows/wallpaper/static_image.h"
 #include "platform/windows/wallpaper/wallpaper_pipe.h"
@@ -289,7 +289,7 @@ bool RunProtected(const std::filesystem::path& executable,
     const bool video = extension == "mp4";
     std::string error;
     auto reader = Reader::Open(root.u8string(), encrypted.u8string(), error);
-    Expect(bool(reader), "official encrypted static image opens through the protected reader");
+    Expect(bool(reader), "local encrypted static image opens through the protected reader");
     if (!reader) {
         std::cout << "  reader error: " << error << '\n';
         return false;
@@ -309,7 +309,7 @@ bool RunProtected(const std::filesystem::path& executable,
     };
     const lume::platform::windows::wallpaper::StaticImageSource staticSource{source.bytes,source.read};
     const auto url = server.Register("static-protected-test", std::move(source));
-    Expect(!url.empty(), "official encrypted static image receives a loopback capability");
+    Expect(!url.empty(), "local encrypted static image receives a loopback capability");
     if (url.empty()) return false;
 
     const auto slash = url.find_last_of('/');
@@ -330,8 +330,8 @@ bool RunProtected(const std::filesystem::path& executable,
         "protected static image registers its exact in-memory reader");
     const auto started = controller.Start(display, url);
     Expect(started, balanced
-        ? "balanced official encrypted static image starts through media server"
-        : "official encrypted static image starts through media server", &controller);
+        ? "balanced local encrypted static image starts through media server"
+        : "local encrypted static image starts through media server", &controller);
     if (started&&!video) {
         ApplyPlaybackDefaults(controller,display,"native protected static image");
         Expect(PlayerProcesses(parent).empty(),"protected static image starts no external player");
@@ -354,8 +354,8 @@ bool RunProtected(const std::filesystem::path& executable,
             Expect(path.is_string() && path.get<std::string>() == expectedPath,
                 "protected media reaches mpv through its exact registered transport");
             const auto filters = probe.Property("vf");
-            Expect(filters.is_array() && HasBalancedFilter(filters) == (balanced && video),
-                "protected media receives a frame-rate filter only for balanced video");
+            Expect(filters.is_array() && !HasBalancedFilter(filters),
+                "protected playback preserves the source frame rate regardless of fullscreen pause policy");
             std::cout << "  " << (balanced ? "balanced " : "") << "protected video-frame-info: "
                       << frame.dump() << '\n';
             Expect(frame.is_object() && !frame.empty(),
@@ -431,8 +431,8 @@ void RunSwitches(const std::filesystem::path& executable, const std::filesystem:
                 Expect(opened,"switching to video starts one owned real player");
                 if(!opened)return;
                 const auto filters=probe.Property("vf");
-                Expect(filters.is_array()&&HasBalancedFilter(filters)==enabled,
-                    "real switched video preserves filter policy");
+                Expect(filters.is_array()&&!HasBalancedFilter(filters),
+                    "real switched video preserves source frame rate");
                 const auto frame=probe.Property("video-frame-info");
                 Expect(frame.is_object()&&!frame.empty(),"real switched video has a decoded frame");
                 Expect(probe.Property("path")==media.u8string(),"real switched video matches selected file");

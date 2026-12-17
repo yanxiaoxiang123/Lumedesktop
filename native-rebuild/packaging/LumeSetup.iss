@@ -41,8 +41,6 @@ AppName=Lume
 AppVersion=1.1.7
 AppPublisher=Lume
 AppPublisherURL=https://lumedesktop.com/
-AppSupportURL=https://lumedesktop.com/
-AppUpdatesURL=https://lumedesktop.com/
 DefaultDirName=D:\lume
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
@@ -67,7 +65,6 @@ LZMAUseSeparateProcess=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 PrivilegesRequired=admin
-ChangesAssociations=yes
 DisableDirPage=no
 DirExistsWarning=no
 CloseApplications=no
@@ -84,8 +81,8 @@ VersionInfoProductVersion=1.1.7
 Name: "chinesesimp"; MessagesFile: "{#SourcePath}\installer-languages\ChineseSimplified.isl"
 
 [Dirs]
-; Downloaded wallpapers live beside the program. Lume runs as the signed-in user,
-; so that user must be able to write here; uninstalling keeps the library.
+; Local wallpaper imports need a writable library beside the program.
+; Keep its contents across upgrades and uninstall.
 Name: "{app}\Wallpapers"; Permissions: users-modify; Flags: uninsneveruninstall
 ; Default settings and to-dos for a new profile. Keep data across upgrades
 ; and uninstall. Windows sign-in storage stays in its original location.
@@ -94,7 +91,6 @@ Name: "{app}\Data"; Permissions: users-modify; Flags: uninsneveruninstall
 [Files]
 Source: "{#ShutdownHelperFile}"; DestDir: "{tmp}"; DestName: "LumeSetupShutdown.exe"; Flags: dontcopy
 Source: "{#WebView2RuntimeInstallerFile}"; DestDir: "{tmp}"; DestName: "MicrosoftEdgeWebView2Setup.exe"; Flags: dontcopy
-Source: "{#SourceDir}\LumeLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LumeShell.exe"; DestDir: "{app}"; Flags: ignoreversion
 #if DirExists(SourceDir + "\notification-identity")
 ; A signed identity is registered for the original user before launch.
@@ -139,18 +135,11 @@ Source: "{#SourceDir}\WebView2-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversi
 Source: "{#SourceDir}\ui\*"; DestDir: "{app}\ui"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\ui-recovery\*"; DestDir: "{app}\ui-recovery"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Finish both UI verification and identity registration before ANY [Run] entry.
-; ssPostInstall is too late for the silent-update Run entry.
 Source: "{#SourceDir}\ui-integrity.stamp"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: PrepareInstalledLume
 #endif
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式："
-
-[Registry]
-Root: HKLM; Subkey: "Software\Classes\lume"; ValueType: string; ValueName: ""; ValueData: "URL:Lume"
-Root: HKLM; Subkey: "Software\Classes\lume"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKLM; Subkey: "Software\Classes\lume\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\LumeShell.exe,0"
-Root: HKLM; Subkey: "Software\Classes\lume\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\LumeShell.exe"" --login-callback ""%1"""
 
 [UninstallDelete]
 ; Hook DLLs moved aside during an update while another process still had them loaded.
@@ -162,31 +151,18 @@ Name: "{autodesktop}\Lume"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"
 
 [Run]
 Filename: "{app}\LumeShell.exe"; Description: "运行 Lume"; Flags: postinstall nowait skipifsilent; Check: IsVerifiedLumeStart
-Filename: "{app}\LumeShell.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: IsVerifiedLumeUpdate
 
 [Code]
-function IsLumeUpdate: Boolean;
-begin
-  Result := ExpandConstant('{param:LUMEUPDATE|0}') = '1';
-end;
-
-function IsVerifiedLumeUpdate: Boolean; forward;
 function IsVerifiedLumeStart: Boolean; forward;
 
 #include "installer_shutdown.iss"
 #include "installer_ui_integrity.iss"
-#include "installer_retired_music.iss"
 
 var InstallPreparedForLaunch: Boolean;
 
 function IsVerifiedLumeStart: Boolean;
 begin
   Result := UiWasVerified and InstallPreparedForLaunch;
-end;
-
-function IsVerifiedLumeUpdate: Boolean;
-begin
-  Result := IsLumeUpdate and IsVerifiedLumeStart;
 end;
 
 procedure RegisterSignedNotificationIdentity;
@@ -224,22 +200,8 @@ procedure PrepareInstalledLume;
 begin
   InstallPreparedForLaunch := False;
   VerifyAllInstalledUi;
-  RemoveRetiredMusicRuntime;
   RegisterSignedNotificationIdentity;
   InstallPreparedForLaunch := True;
-end;
-
-procedure RemoveOwnedLoginProtocol(RootKey: Integer);
-var
-  ProtocolCommand: String;
-  ExpectedProtocolCommand: String;
-begin
-  ExpectedProtocolCommand := '"' + ExpandConstant('{app}\LumeShell.exe') + '" --login-callback "%1"';
-  if RegQueryStringValue(RootKey, 'Software\Classes\lume\shell\open\command', '', ProtocolCommand) then
-  begin
-    if CompareText(ProtocolCommand, ExpectedProtocolCommand) = 0 then
-      RegDeleteKeyIncludingSubkeys(RootKey, 'Software\Classes\lume');
-  end;
 end;
 
 function WebView2RuntimeVersion(RootKey: Integer; const Key: String): String;
@@ -310,8 +272,6 @@ begin
       else if ResultCode <> 0 then
         Log('Optional notification identity cleanup did not complete; preserved unmatched registrations.');
     end;
-    RemoveOwnedLoginProtocol(HKLM);
-    RemoveOwnedLoginProtocol(HKCU);
     if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Lume', RunCommand) then
     begin
       if CompareText(RunCommand, '"' + ExpandConstant('{app}\LumeShell.exe') + '" --tray-only') = 0 then

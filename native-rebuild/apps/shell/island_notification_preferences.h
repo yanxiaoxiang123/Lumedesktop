@@ -17,7 +17,6 @@ struct IslandNotificationSettings {
     int sleepLeadMinutes = 30;
     bool offWorkEnabled = false;
     std::string offWorkTime = "18:00";
-    std::string offWorkStyle = "default";
     bool weatherSevere = false;
     bool weatherRain = false;
     bool weatherTemperatureDrop = false;
@@ -25,7 +24,6 @@ struct IslandNotificationSettings {
     bool messagesQQ = false;
     bool messagesWeChat = false;
     bool messagePreview = false;
-    bool updateEnabled = true;
 };
 
 // Page preferences only. Reading or saving these settings never grants access,

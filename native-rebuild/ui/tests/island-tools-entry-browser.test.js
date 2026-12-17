@@ -9,7 +9,7 @@ import {defaults} from '../island-tools-protocol.js';
 function installHost({theme,preferences}) {
   const listeners=new Set(),commands=[];let watching=false;
   const settings={version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:theme,interfaceScale:68,
-    performanceSettings:{fullscreenBehavior:'ignore',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
+    performanceSettings:{fullscreenBehavior:'ignore',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:''};
   const island={version:1,type:'dynamicIsland-state',enabled:false,running:false,locked:true,expanded:false,
     focusing:false,finished:false,remaining:0,hideFullscreen:true,topmost:false,hover:false,autoHide:false,
     size:'standard',material:'none',shape:'capsule',leftWidget:0,rightWidget:0,screen:1,screens:[1],
@@ -28,8 +28,7 @@ function installHost({theme,preferences}) {
   window.chrome={webview:{addEventListener:(_,listener)=>listeners.add(listener),removeEventListener:(_,listener)=>listeners.delete(listener),postMessage(command) {
     commands.push(command);
     if(command==='v1|ready')queueMicrotask(()=>[settings,island,
-      {version:1,type:'account-state',revision:1,status:'signed-out',busy:false,error:'',profile:null},
-      {version:1,type:'wallpaper-state',revision:1,status:'idle',error:'',loadStatus:'fresh',playerAvailable:true,catalogStatus:'ready',catalogError:'',likedIds:[],catalog:[],library:[],displays:[],download:{id:'',status:'idle',received:0,total:0,error:''},pauseFullscreen:false},
+      {version:1,type:'wallpaper-state',revision:1,status:'idle',error:'',loadStatus:'fresh',playerAvailable:true,library:[],displays:[],pauseFullscreen:false},
     ].forEach(emit));
     if(command?.scope==='app-settings'&&command.action==='snapshot')queueMicrotask(()=>emit(settings));
     if(command?.scope!=='island-tools')return;

@@ -1,8 +1,7 @@
 #pragma once
 
-#include "core/wallpaper/catalog.h"
-
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -10,11 +9,28 @@
 
 namespace lume::wallpaper {
 
+inline constexpr std::uint64_t kMaxWallpaperBytes = 1024ull * 1024ull * 1024ull;
+inline constexpr std::size_t kMaxLibraryItems = 20000u;
+
+enum class MediaKind { Image, Video };
+
+struct LibraryItem {
+    std::string id;
+    std::string title;
+    MediaKind kind = MediaKind::Image;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint64_t sizeBytes = 0;
+    std::string extension;
+};
+
 struct LibraryEntry {
-    CatalogItem item;
+    LibraryItem item;
     std::string localPath; // Absolute UTF-8; always underneath this library root.
     bool imported = false;
     bool protectedMedia = true;
+    // Preserve version-one protected records on save. Never send these fields to the page.
+    std::string legacyMetadata = {};
 };
 
 struct LibraryResult {
@@ -27,7 +43,7 @@ struct LibraryResult {
 // All calls are serialized by the owning wallpaper actor.
 class Library final {
 public:
-    // Official media remain encrypted at rest. The resolver returns the owning
+    // Previously saved protected files remain encrypted at rest. The resolver returns the owning
     // native protected-media service's capability URL, never a cleartext file.
     using ProtectedResolver = std::function<LibraryResult(const LibraryEntry&)>;
     explicit Library(std::string root);
@@ -38,7 +54,6 @@ public:
     std::optional<LibraryEntry> Find(const std::string& id) const noexcept;
     LibraryResult ResolvePlayablePath(const std::string& id) const noexcept;
     const std::vector<LibraryEntry>& Items() const noexcept { return items_; }
-    LibraryResult RegisterDownload(const CatalogItem& item, const std::string& path) noexcept;
     void SetProtectedResolver(ProtectedResolver resolver) noexcept;
     const std::string& Root() const noexcept { return root_; }
     // True after loading a backup, until a primary load or save succeeds.

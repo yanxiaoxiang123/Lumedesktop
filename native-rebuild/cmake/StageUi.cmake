@@ -6,14 +6,17 @@ if(destination_inside_source)
   message(FATAL_ERROR "UI staging destination must be outside the source tree")
 endif()
 file(GLOB_RECURSE ui_files RELATIVE "${UI_SOURCE}" "${UI_SOURCE}/*")
-set(staged_visualizers)
 set(staged_ui_files)
 # Browser evidence can be written under ui/ when tests run from that directory.
 # Keep it out of both the live UI and its recovery copy, including old stages.
 set(ui_development_directories "(^|/)(build-artifacts|test-results|playwright-report|coverage|\\.cache|verification|evidence|tests|tools|node_modules)(/|$)")
 file(GLOB_RECURSE previous_ui_files RELATIVE "${UI_DESTINATION}" "${UI_DESTINATION}/*")
+# Stale player files must never return to the UI or its recovery copy.
+# Keep icon masters for the artwork tools, outside the installed and recovery UI.
+set(excluded_ui "^(assets/music/|music[-.]|assets/icons/lume-rounded-v1/[^/]+-256[.]png$|assets/island-preview/|assets/notifications/(off-work-squidward[.]|lume[.]png$)|vendor/notes-|notes[-.]|radial[.]|minimize[.]js$|compact-widget(s|-thumbnails)[.]js$|island-preview-controller[.]js$|dynamic-island-preview[.]html$|(daily-update-reminder|lume-modal)[.]js$)")
 foreach(relative IN LISTS previous_ui_files)
-  if(relative MATCHES "${ui_development_directories}")
+  if(relative MATCHES "${ui_development_directories}" OR
+     (relative MATCHES "${excluded_ui}" AND NOT relative STREQUAL "music-desktop.js"))
     file(REMOVE "${UI_DESTINATION}/${relative}")
   endif()
 endforeach()
@@ -22,28 +25,29 @@ file(REMOVE "${UI_DESTINATION}/extract-reference.mjs")
 # Local browser mockup uses a development-only wallpaper route.
 file(REMOVE "${UI_DESTINATION}/dynamic-island-preview.html")
 file(REMOVE "${UI_DESTINATION}/theme.css")
-# A deleted feature must not survive in incremental installers. A future
-# implementation may reuse this filename once it exists in source again.
-if(NOT EXISTS "${UI_SOURCE}/island-customization.js")
-  file(REMOVE "${UI_DESTINATION}/island-customization.js")
-endif()
+# Incremental builds may still contain files from retired management pages.
+# Remove only the known staged files that no longer exist in this source tree.
+foreach(obsolete IN ITEMS island-customization.js account.js settings-account-protocol.js
+    assets/black-texture.webp assets/sources/settings-account-icons.md)
+  if(NOT EXISTS "${UI_SOURCE}/${obsolete}")
+    file(REMOVE "${UI_DESTINATION}/${obsolete}")
+  endif()
+endforeach()
 foreach(relative IN LISTS ui_files)
-  if(relative STREQUAL "dynamic-island-preview.html")
+  if(relative STREQUAL "dynamic-island-preview.html" OR
+     (relative MATCHES "${excluded_ui}" AND NOT relative STREQUAL "music-desktop.js"))
     continue()
   endif()
-  if(relative MATCHES "${ui_development_directories}" OR relative MATCHES "\\.test\\.|^music-(visualizers|background|effects|material)/(.*/)?(source|src)/|^music-visualizers/reference/contracts\\.js$")
+  if(relative MATCHES "${ui_development_directories}" OR relative MATCHES "\\.test\\.")
     continue()
   endif()
-  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative STREQUAL "assets/notifications/off-work-squidward.wav" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/fonts/lume/.*\\.txt$" AND NOT relative MATCHES "^assets/music/(SOURCES\\.md|lucide-LICENSE\\.txt)$" AND NOT relative MATCHES "^vendor/notes-(math|editor)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material|provider-qr)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material)/.*/licenses/.*(LICENSE|LICENCE|COPYING|NOTICE)$")
+  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/fonts/lume/.*\\.txt$")
     continue()
   endif()
   get_filename_component(parent "${relative}" DIRECTORY)
   file(MAKE_DIRECTORY "${UI_DESTINATION}/${parent}")
   file(COPY_FILE "${UI_SOURCE}/${relative}" "${UI_DESTINATION}/${relative}" ONLY_IF_DIFFERENT)
   list(APPEND staged_ui_files "${relative}")
-  if(relative MATCHES "^music-(visualizers|background|effects|material)/")
-    list(APPEND staged_visualizers "${relative}")
-  endif()
 endforeach()
 string(JOIN "\n" ui_payload ${staged_ui_files})
 file(WRITE "${UI_DESTINATION}/payload-manifest.txt" "${ui_payload}\n")
@@ -60,11 +64,3 @@ if(DEFINED UI_INTEGRITY_HEADER)
   file(WRITE "${UI_INTEGRITY_HEADER}.tmp" "// Generated from the exact staged UI; never read hashes from the installation.\ninline constexpr char UiIntegrityId[] = \"${integrity_id}\";\ninline const std::vector<UiIntegrityEntry> UiIntegrityEntries{\n${integrity_rows}};\n")
   file(COPY_FILE "${UI_INTEGRITY_HEADER}.tmp" "${UI_INTEGRITY_HEADER}" ONLY_IF_DIFFERENT)
 endif()
-# Mode bundles have content-hashed chunks. Remove only obsolete staged music
-# files so incremental builds cannot accumulate old runtimes or QA screenshots.
-file(GLOB_RECURSE previous_visualizers RELATIVE "${UI_DESTINATION}" "${UI_DESTINATION}/music-visualizers/*" "${UI_DESTINATION}/music-background/*" "${UI_DESTINATION}/music-effects/*" "${UI_DESTINATION}/music-material/*")
-foreach(relative IN LISTS previous_visualizers)
-  if(NOT relative IN_LIST staged_visualizers)
-    file(REMOVE "${UI_DESTINATION}/${relative}")
-  endif()
-endforeach()

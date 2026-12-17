@@ -353,7 +353,7 @@ int main() {
     input.modules = {{"taskbar-state", {{"type", "taskbar-state"}, {"error", "core-start"}}},
                      {"dock-state", {{"type", "dock-state"}, {"error", ""}, {"materialStatus", "ready"}}},
                      {"performance-state",{{"materialStatus","transparent-fallback"},{"error",""}}},
-                     {"wallpaper-state",{{"catalogError","WALLPAPER_CATALOG_CACHED"},{"error",""}}}};
+                     {"wallpaper-state",{{"loadStatus","loaded"},{"error",""}}}};
     auto deniedModules = input.modules;
     deniedModules["taskbar-state"] = {{"error", "core-access-denied"}, {"enabled", true}, {"running", false},
                                      {"applying", false}, {"pendingRecovery", true}};
@@ -387,7 +387,7 @@ int main() {
     Check(Has(zip, "TASKBAR-NOTE") && Has(zip, "taskbar-state: error=core-start"), "summary has note and failing module");
     Check(!Has(zip, "dock-state: "), "healthy module not listed as a problem");
     Check(Has(zip,"performance-state: materialStatus=transparent-fallback")&&!Has(zip,"wallpaper-state: "),
-          "summary exposes real material fallback without treating normal catalog cache as a fault");
+          "summary exposes real material fallback without treating a healthy local library as a fault");
     Check(!Has(zip, std::string(4096, 'x')) && Has(zip, "settings/huge-preferences.json (600 KB)"), "oversized settings file left out and named");
     Check(!Has(zip, std::string(4096, 'd')) && Has(zip, "crashes/LumeShell-0.dmp (17408 KB)") && zip.size() < (32u << 20), "oversized dump left out, report under the cap");
     Check(!Has(zip, "SECRET-TOKEN") && !Has(zip, "PRIVATE-CITY"), "account and location excluded");
@@ -411,7 +411,9 @@ int main() {
 
     Check(shell::ParseDiagnosticReportCommand(LR"({"version":1,"scope":"diagnostic-report","action":"create","note":"任务栏"})")->note == "\xE4\xBB\xBB\xE5\x8A\xA1\xE6\xA0\x8F", "create command");
     Check(shell::ParseDiagnosticReportCommand(LR"({"version":1,"scope":"diagnostic-report","action":"open-logs"})").has_value(), "open logs command");
-    for (const auto* action : {L"copy", L"self-check", L"open-help"})
+    Check(!shell::ParseDiagnosticReportCommand(LR"({"version":1,"scope":"diagnostic-report","action":"open-help"})"),
+          "external feedback command is rejected");
+    for (const auto* action : {L"copy", L"self-check"})
         Check(shell::ParseDiagnosticReportCommand(std::wstring(LR"({"version":1,"scope":"diagnostic-report","action":")") + action + L"\"}").has_value(), "diagnostic support commands");
     const auto text = shell::DiagnosticText(input);
     Check(text.find("Lume 诊断信息") != std::string::npos && text.find("启动自检") != std::string::npos &&

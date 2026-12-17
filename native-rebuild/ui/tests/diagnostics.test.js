@@ -21,11 +21,11 @@ test("诊断记录只保留脱敏错误摘要并可跨会话恢复", () => {
   const store=storage(), recorder=createDiagnosticsRecorder({storage:store,now:()=>1700000000000});
   recorder.record({type:"dock-state",running:true,enabled:true,pinned:3,added:4,visibleItems:0,layersVisible:false,
     materialStatus:"native-ready",loadStatus:"loaded",error:""});
-  recorder.record({type:"wallpaper-state",error:"WALLPAPER_CATALOG_OFFLINE",catalogStatus:"ready",catalog:["private"]});
+  recorder.record({type:"wallpaper-state",error:"WALLPAPER_LIBRARY_NOT_FOUND",loadStatus:"loaded",library:["private"],catalogStatus:"ready",download:{status:"legacy"}});
   recorder.record({type:"account-state",profile:{token:"secret"}});
   const events=recorder.list();
   assert.equal(events.length,2);
-  assert.deepEqual(events.find(event=>event.type==="wallpaper-state").details,{error:"WALLPAPER_CATALOG_OFFLINE",catalogStatus:"ready"});
+  assert.deepEqual(events.find(event=>event.type==="wallpaper-state").details,{error:"WALLPAPER_LIBRARY_NOT_FOUND",loadStatus:"loaded"});
   assert.deepEqual(recorder.health()["dock-state"],{
     at:1700000000000, running:true, enabled:true, pinned:3, added:4, visibleItems:0, layersVisible:false,
     materialStatus:"native-ready", loadStatus:"loaded", error:"",
@@ -36,15 +36,15 @@ test("诊断记录只保留脱敏错误摘要并可跨会话恢复", () => {
 
 test("诊断报告包含环境、问题描述和运行事件但不带敏感字段", () => {
   const report=buildDiagnosticReport({
-    version:"1.0.3.3",language:"zh-CN",view:"wallpaperOfficial",
+    version:"1.0.3.3",language:"zh-CN",view:"wallpaperLocal",
     note:{summary:"动态壁纸不显示",steps:"打开详情页",expected:"看到预览",actual:"只有空白"},
-    events:[{at:1700000000000,type:"wallpaper-state",details:{error:"WALLPAPER_CATALOG_OFFLINE"}}],
+    events:[{at:1700000000000,type:"wallpaper-state",details:{error:"WALLPAPER_LIBRARY_NOT_FOUND"}}],
     health:{"taskbar-state":{at:1700000000000,enabled:true,running:false,transparentTaskbar:true,autoHideTaskbar:true,error:"core-exited"}},
     userAgent:"Windows test",platform:"Win32",generatedAt:"2023-11-14T22:13:20.000Z",
   });
   assert.equal(report.format,"lume-diagnostic-v1");
   assert.equal(report.issue.summary,"动态壁纸不显示");
-  assert.equal(report.recentEvents[0].details.error,"WALLPAPER_CATALOG_OFFLINE");
+  assert.equal(report.recentEvents[0].details.error,"WALLPAPER_LIBRARY_NOT_FOUND");
   assert.equal(report.health["taskbar-state"].error,"core-exited");
   assert.doesNotMatch(diagnosticReportText(report),/secret|access_token|session_cookie/i);
 });

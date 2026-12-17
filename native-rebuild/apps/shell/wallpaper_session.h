@@ -1,7 +1,6 @@
 #pragma once
 #include "core/application_settings/application_settings.h"
 #include "core/ui/wallpaper_page_protocol.h"
-#include "core/wallpaper/catalog.h"
 #include <windows.h>
 #include <atomic>
 #include <functional>
@@ -46,10 +45,6 @@ struct WallpaperSessionOptions {
     application_settings::Preferences::PerformanceSettings performanceSettings;
     // Legacy verification compatibility. Runtime policy uses performanceSettings.
     bool balancedMode=false;
-    // UI-thread notification after an official download is successfully registered.
-    std::function<void(std::string id,std::string sourceUrl)> downloadCompleted;
-    // UI-thread admission; completion is delivered on that same UI thread.
-    std::function<void(std::string id,std::string sourceUrl,std::function<void(std::string)> completed)> authorizeDownload;
     // Actor-thread memory probe for isolated watchdog tests only. Ignored unless
     // verification and an owned verificationParent are both supplied.
     std::function<std::uint64_t(std::uint64_t display)> verificationPrivateBytes;
@@ -65,9 +60,6 @@ struct WallpaperSessionOptions {
     // Explicit isolated diagnostics fixture, ignored without an owned parent.
     std::string verificationResourceHistoryDirectory;
     unsigned verificationResourceHistoryIntervalMilliseconds=60000;
-    // Isolated catalog fixtures can pause between the video and image lists.
-    std::function<lume::wallpaper::CatalogResult(const std::atomic<bool>&,
-        const std::function<void(const lume::wallpaper::CatalogResult&)>&)> verificationCatalogFetch;
     // Isolated cleanup fixtures supply Windows' wallpaper references without changing them.
     std::function<std::optional<std::vector<std::wstring>>()> verificationSystemWallpaperPaths;
 };
@@ -92,8 +84,6 @@ public:
     // Verification permits explicit file imports, but does not enable system playback.
     void HandleDroppedFiles(std::vector<std::wstring> paths);
     std::wstring State()const;
-    void ResetPageCatalog();
-    bool IsOfficialId(std::string_view id)const;
     std::wstring MediaDirectory()const;
     bool HasWork()const;
     void Shutdown();

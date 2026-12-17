@@ -1,7 +1,7 @@
 import {titlebarBackIcon} from './dom.js';
 import {syncSettingsControlBusy,syncSettingsPending} from './settings-frame.js';
-import {mountAccount,LUME_LOGO,REFRESH_ICON} from './account.js';
-import {validApplicationSettingsState} from './settings-account-protocol.js';
+import {LUME_LOGO} from './lume-brand.js';
+import {validApplicationSettingsState} from './application-settings-protocol.js';
 import {DIAGNOSTICS_ENABLED} from './diagnostics.js';
 import {settingsRange} from './settings-range.js';
 import {mountInterfaceScaleControl} from './interface-scale-control.js';
@@ -9,20 +9,19 @@ import {localizeChinese} from './localization.js';
 
 export {validApplicationSettingsState as isApplicationSettingsSnapshot};
 
-const sections=['general','performance','user',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about'];
+const sections=['general','performance',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about'];
 const defaultPerformanceSettings={fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',
   powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,
   displayPausePolicy:'per-display',algorithm:'grid'};
 const text={
   'zh-CN':{
-    settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',user:'用户设置',autostart:'开机启动',updateReminders:'更新提醒',diagnostics:'诊断与维护',support:'问题反馈',about:'关于',agreement:'用户协议',
-    supportDescription:'遇到组件不显示、材质失效、任务栏异常、壁纸卡顿或程序崩溃时，生成一份诊断报告发给我们，我们可以据此直接定位原因。',
-    supportPrivacy:'报告包含系统与显卡信息、各组件状态、运行日志和崩溃记录，不包含账号密码、登录凭据和位置信息。报告只保存在你的桌面，由你决定发给谁。',
+    settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',autostart:'开机启动',diagnostics:'诊断与维护',support:'本地诊断报告',about:'关于',agreement:'用户协议',
+    supportDescription:'查看启动自检结果和运行日志，或将诊断报告保存到桌面。',
+    supportPrivacy:'报告包含系统、显卡、组件状态、运行日志和崩溃记录。报告仅保存在本机，分享前请检查内容。',
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
-    supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制，可直接粘贴到评论区或聊天里。',
+    supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
-    supportHelp:'解决方式请查看',supportDocument:'官方bug解决文档',
-    supportDone:'已保存到桌面：{file}，请把这个文件发给我们。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
+    supportDone:'报告已保存到桌面，文件名为 {file}。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
     language:'语言',languageDescription:'选择 Lume 的显示语言。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
     interfaceScaleDescription:'等比例调整管理界面的窗口、文字和控件大小，默认 75%。',
@@ -42,19 +41,16 @@ const text={
     'data-directory-conflict':'目标目录已有同名数据，请选择空文件夹。',
     'data-directory-save':'无法保存目录更改，请重试。',
     'data-move':'数据迁移失败，仍在使用原目录。请重新选择文件夹。',
-    wallpaperFolder:'壁纸下载目录',wallpaperFolderDescription:'下次启动 Lume 后，新下载的壁纸会保存到这里，已有壁纸不会移动。',
+    wallpaperFolder:'壁纸保存目录',wallpaperFolderDescription:'下次启动 Lume 后，新导入的壁纸会保存到这里，已有壁纸不会移动。',
     changeFolder:'更改…',
-    autostartDescription:'登录 Windows 后自动启动 Lume。',version:'版本',checkUpdate:'检查更新',
-    downloadUpdate:'下载并安装',installUpdate:'立即安装',loading:'正在读取设置...',saving:'正在保存...',
-    checking:'正在检查更新...',current:'已是最新版本',available:'发现兼容的新版本',incompatible:'此更新与当前版本不兼容，不能直接安装。',
-    downloading:'正在下载更新',ready:'更新已下载，可以安装',installing:'正在启动安装程序...',error:'检查或更新失败，请重试。',
+    autostartDescription:'登录 Windows 后自动启动 Lume。',version:'版本',
+    loading:'正在读取设置...',saving:'正在保存...',
     save:'保存失败，已恢复此前设置，请重试。',network:'网络连接失败，请稍后重试。',startupError:'开机启动设置保存失败，请重试。',
     unavailable:'宿主未连接，设置未保存。',unsupported:'此操作暂不可用。',failure:'操作失败，请重试。',
     readError:'设置读取失败，请重试。',balancedError:'壁纸播放策略应用失败，请重试。',balancedRollback:'壁纸播放策略恢复失败，请重试。',
     performanceError:'性能设置应用失败，请重试。',performanceRollback:'性能设置恢复失败，请重试。',
-    startupRollback:'开机启动设置恢复失败，请重试。',updateDisabled:'此版本暂不支持下载或安装更新。',
+    startupRollback:'开机启动设置恢复失败，请重试。',
     startupConflict:'检测到其他安装目录或未知启动项，未作更改。',
-    updateInvalid:'更新信息验证失败，不能安装。',updateTimeout:'检查更新超时，请重试。',updateCancelled:'已取消检查更新。',
     diagnosticDescription:'Lume 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
     diagnosticPrivacy:'运行摘要自动保存在本机，复制或导出后由你决定是否分享，不会自动上传。窗口和运行状态不能证明每个像素都已正确显示。',
     diagnosticSummary:'问题描述（可选）',diagnosticSummaryPlaceholder:'如果愿意，可以补充你看到的现象',
@@ -69,14 +65,13 @@ const text={
     diagnosticClearConfirm:'确定清除问题记录和运行事件吗？',
   },
   en:{
-    settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',user:'User settings',autostart:'Startup',updateReminders:'Update reminders',diagnostics:'Diagnostics & maintenance',support:'Report a problem',about:'About',agreement:'User agreement',
-    supportDescription:'If a component does not show, materials stop working, the taskbar misbehaves, the wallpaper stutters or Lume crashes, create a diagnostic report and send it to us so the cause can be found directly.',
-    supportPrivacy:'The report contains system and graphics information, component states, runtime logs and crash records. It never includes passwords, sign-in credentials or your location. It is saved on your desktop and you decide who receives it.',
+    settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',autostart:'Startup',diagnostics:'Diagnostics & maintenance',support:'Local reports',about:'About',agreement:'User agreement',
+    supportDescription:'Review startup checks and runtime logs or save a diagnostic report to your desktop.',
+    supportPrivacy:'Reports include system and graphics information, component states, runtime logs and crash records. Review the local file before sharing it.',
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
-    supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied. Paste it into a comment or chat.',
+    supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
-    supportHelp:'For solutions, see',supportDocument:'Official bug troubleshooting guide',
-    supportDone:'Saved to your desktop: {file}. Please send this file to us.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
+    supportDone:'Saved {file} to your desktop.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
     language:'Language',languageDescription:'Choose the display language for Lume.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
     interfaceScaleDescription:'Scale the manager window, text and controls together. Default: 75%.',
@@ -96,13 +91,10 @@ const text={
     'data-directory-conflict':'The destination already contains data with the same name. Choose an empty folder.',
     'data-directory-save':'Could not save the folder change. Please try again.',
     'data-move':'The move failed. Lume is still using the original folder. Please choose a folder again.',
-    wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'After you restart Lume, new wallpapers will download here. Existing wallpapers will stay where they are.',
+    wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'After you restart Lume, new imports will be saved here. Existing wallpapers will stay where they are.',
     changeFolder:'Change…',
-    autostartDescription:'Start Lume automatically when you sign in to Windows.',version:'Version',checkUpdate:'Check for updates',
-    downloadUpdate:'Download and install',installUpdate:'Install now',loading:'Loading settings...',saving:'Saving...',
-    checking:'Checking for updates...',current:'You are up to date',available:'A compatible update is available',
-    incompatible:'This update is incompatible and cannot be installed directly.',downloading:'Downloading update',
-    ready:'Update downloaded and ready to install',installing:'Starting the installer...',error:'The update failed. Please try again.',
+    autostartDescription:'Start Lume automatically when you sign in to Windows.',version:'Version',
+    loading:'Loading settings...',saving:'Saving...',
     save:'Could not save. Your previous settings have been restored.',network:'Network connection failed. Please try again.',
     startupError:'Could not save the startup setting. Please try again.',unavailable:'The host is disconnected. Settings were not saved.',
     unsupported:'This operation is currently unavailable.',failure:'The operation failed. Please try again.',
@@ -110,9 +102,6 @@ const text={
     balancedRollback:'Could not restore the wallpaper playback policy.',performanceError:'Could not apply the performance settings.',
     performanceRollback:'Could not restore the performance settings.',startupRollback:'Could not restore the startup setting.',
     startupConflict:'A startup entry belongs to another installation or is unrecognized. It has not been changed.',
-    updateDisabled:'Downloading and installing updates is not supported in this version.',
-    updateInvalid:'Update verification failed. The update cannot be installed.',updateTimeout:'The update check timed out. Please try again.',
-    updateCancelled:'Update check cancelled.',
     diagnosticDescription:'Lume records module health and error states automatically. Add a note only if you want, then copy or export the redacted summary.',
     diagnosticPrivacy:'Runtime summaries are stored locally. You choose whether to share an export; nothing is uploaded automatically. Window and runtime state cannot prove every pixel is rendered correctly.',
     diagnosticSummary:'Additional description (optional)',diagnosticSummaryPlaceholder:'Add what you saw if you want to provide more context',
@@ -140,19 +129,13 @@ const errorKeys={
   'performance-runtime':'performanceError','performance-rollback':'performanceRollback',
   'autostart-conflict':'startupConflict',
   'startup-read':'startupError','startup-write':'startupError','startup-rollback':'startupRollback',
-  network:'network','update-network':'network','update-offline':'network','update-http':'network',
-  unavailable:'unavailable',unsupported:'unsupported','update-disabled':'updateDisabled','update-unavailable':'updateDisabled','update-incompatible':'incompatible',
-  'update-manifest':'updateInvalid','update-version':'updateInvalid','update-verification':'updateInvalid','update-tls':'updateInvalid',
-  'update-response':'updateInvalid','update-too-large':'updateInvalid','update-redirect':'updateInvalid',
-  'update-timeout':'updateTimeout','update-cancelled':'updateCancelled',
-  'update-checksum':'updateInvalid','update-cache':'failure','update-installer':'failure','update-install-cancelled':'updateCancelled',
+  network:'network',unavailable:'unavailable',unsupported:'unsupported',
 };
 // 与原 SettingsWindow 相同的 Font Awesome 图标路径。
 const icon=(name,path,width=512)=>`<svg data-icon="${name}" viewBox="0 0 ${width} 512" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;
 const sectionIcon={
   general:icon('sliders','M32 64C14.3 64 0 78.3 0 96s14.3 32 32 32l86.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48L480 128c17.7 0 32-14.3 32-32s-14.3-32-32-32L265.3 64C253 35.7 224.8 16 192 16s-61 19.7-73.3 48L32 64zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l246.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48l54.7 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-54.7 0c-12.3-28.3-40.5-48-73.3-48s-61 19.7-73.3 48L32 224zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l54.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48L480 448c17.7 0 32-14.3 32-32s-14.3-32-32-32l-246.7 0c-12.3-28.3-40.5-48-73.3-48s-61 19.7-73.3 48L32 384z'),
   performance:icon('gauge','M256 8C119 8 8 119 8 256c0 61.4 22.3 117.6 59.2 161.1 5.3 6.3 13.1 9.9 21.3 9.9h31.1c11.5 0 20.9-9.3 20.9-20.9 0-5.5-2.2-10.7-6-14.6C105.3 359.3 88 309.3 88 256c0-92.6 75.4-168 168-168s168 75.4 168 168c0 53.3-17.3 103.3-46.5 135.5-3.8 3.9-6 9.1-6 14.6 0 11.5 9.3 20.9 20.9 20.9h31.1c8.2 0 16-3.6 21.3-9.9C489.7 373.6 512 317.4 512 256 512 119 401 8 256 8zM224 288a64 64 0 1 0 64-64 64 64 0 0 0-64 64zm167.8-104.2a16 16 0 0 0-22.6 0l-46.3 46.3a80 80 0 0 1 22.6 22.6l46.3-46.3a16 16 0 0 0 0-22.6z'),
-  user:icon('user-gear','M256.5 8a120 120 0 1 1 0 240 120 120 0 1 1 0-240zM226.7 304l59.4 0 1.5 0c-12.9 26.8-7.8 58.2 11.5 79.5-20.2 22.3-24.8 55.8-9.4 83.4l22.5 40.4c.9 1.6 1.9 3.2 2.9 4.7l-237 0c-16.4 0-29.7-13.3-29.7-29.7 0-98.5 79.8-178.3 178.3-178.3zm205.9-56.4c0-13.3 10.7-24 24-24l48 0c13.3 0 24 10.7 24 24l0 6.1c0 18.9 24.1 32.8 40.5 23.4l5-2.9c11.6-6.7 26.5-2.6 33 9.1l22.4 40.2c6.2 11.2 2.6 25.2-8.2 32l-4.7 2.9c-16.2 10.1-16.2 39.9 0 50.1l4.6 2.9c10.8 6.8 14.5 20.8 8.3 32L607 483.8c-6.5 11.7-21.4 15.9-33 9.1l-4.9-2.9c-16.4-9.5-40.5 4.5-40.5 23.4l0 6.1c0 13.3-10.7 24-24 24l-48 0c-13.3 0-24-10.7-24-24l0-5.9c0-19-24.2-33-40.7-23.5l-4.8 2.8c-11.6 6.7-26.4 2.6-33-9.1l-22.6-40.4c-6.2-11.2-2.6-25.3 8.3-32.1l4.4-2.7c16.3-10.1 16.3-40.1 0-50.2l-4.5-2.8c-10.9-6.8-14.5-20.9-8.3-32.1l22.5-40.3c6.5-11.7 21.4-15.8 32.9-9.1l4.8 2.8c16.5 9.5 40.7-4.5 40.7-23.5l0-5.9zm99.9 136.2a52 52 0 1 0 -104 0 52 52 0 1 0 104 0z',640),
   autostart:icon('rocket','M128 320L24.5 320c-24.9 0-40.2-27.1-27.4-48.5L50 183.3C58.7 168.8 74.3 160 91.2 160l95 0c76.1-128.9 189.6-135.4 265.5-124.3 12.8 1.9 22.8 11.9 24.6 24.6 11.1 75.9 4.6 189.4-124.3 265.5l0 95c0 16.9-8.8 32.5-23.3 41.2l-88.2 52.9c-21.3 12.8-48.5-2.6-48.5-27.4L192 384c0-35.3-28.7-64-64-64l-.1 0zM400 160a48 48 0 1 0 -96 0 48 48 0 1 0 96 0z'),
   diagnostics:icon('wrench','M497.9 115.7c-13.1-13.1-34.4-13.1-47.5 0l-59.1 59.1-44.1-44.1 59.1-59.1c13.1-13.1 13.1-34.4 0-47.5-57.6-57.6-151-57.6-208.6 0-37.8 37.8-50.2 91.7-37.3 140.3L29.8 334.9c-39.7 39.7-39.7 104 0 143.7s104 39.7 143.7 0l170.5-170.5c48.6 12.9 102.5.5 140.3-37.3 57.6-57.6 57.6-151 0-208.6zM125.6 435.8c-16 0-29-13-29-29s13-29 29-29 29 13 29 29-13 29-29 29z'),
   support:icon('message-exclamation','M64 0C28.7 0 0 28.7 0 64L0 352c0 35.3 28.7 64 64 64l96 0 0 80c0 6.1 3.4 11.6 8.8 14.3s11.9 2.1 16.8-1.5L309.3 416 448 416c35.3 0 64-28.7 64-64l0-288c0-35.3-28.7-64-64-64L64 0zM256 96c13.3 0 24 10.7 24 24l0 112c0 13.3-10.7 24-24 24s-24-10.7-24-24l0-112c0-13.3 10.7-24 24-24zM224 320a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z'),
@@ -161,17 +144,14 @@ const sectionIcon={
 
 /**
  * 主线程接口：mountApplicationSettings(host,{bridge,onBack,onLanguage})。
- * render(section?) 复用/重新挂接现有 DOM；show(section='general') 显示并首次请求两个 snapshot；
- * hide() 保留分栏滚动及草稿；handleMessage(message) 对有效设置/账号快照返回 true（陈旧消息仅消费）；
+ * render(section?) 复用/重新挂接现有 DOM；show(section='general') 显示并首次请求 snapshot；
+ * hide() 保留分栏滚动及草稿；handleMessage(message) 对有效设置快照返回 true（陈旧消息仅消费）；
  * requestSnapshot() 手动重试；dispose() 释放子控制器与事件，之后调用不再操作 DOM。
- * logout() 委托同一个账号子控制器，供标题栏复用请求与忙碌保护，不改变页面。
- * onAccountBusyChange(boolean) 透传账号子控制器的忙碌变化，由组合层同步其他账号入口。
  * onBack() 只负责回到原页面；onLanguage(language) 随有效显示语言变化调用，包括失败回退；
- * onUpdateChange(update,busy) 同步更新状态及请求锁，由组合层管理内部弹窗。
  * 主线程应加载 application-settings.css，并将 onLanguage 连接 titlebar.setLanguage。
- * DOM：button[data-settings-section]、[data-settings-panel] 使用 general/performance/user/diagnostics/support/about。
+ * DOM：button[data-settings-section]、[data-settings-panel] 使用 general/performance/diagnostics/support/about。
  */
-export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=()=>{},onAccountBusyChange=()=>{},onUpdateChange=()=>{},
+export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=()=>{},
   diagnostics=null,getDiagnosticsContext=()=>({})}={}) {
   const doc=host.ownerDocument,root=doc.createElement('div');
   root.className='application-settings';root.dataset.applicationSettings='';
@@ -185,8 +165,6 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <select data-setting="language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
     <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="autostartLabel"></span>
     <input type="checkbox" role="switch" data-setting="autostart"></label></div>
-    <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="updateReminders"></span>
-    <input type="checkbox" role="switch" data-setting="updateReminders"></label></div>
     </div>
     <h2 data-settings-text="interfaceScale"></h2>
     <div class="application-settings__field" data-interface-scale-control>
@@ -217,7 +195,6 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <label class="application-settings__field"><span class="application-settings__label" data-settings-text="displayPausePolicy"></span><select data-performance-setting="displayPausePolicy"><option value="per-display" data-settings-text="perDisplay"></option><option value="all" data-settings-text="allDisplays"></option></select></label>
     <label class="application-settings__field"><span class="application-settings__label" data-settings-text="pauseAlgorithm"></span><select data-performance-setting="algorithm"><option value="foreground" data-settings-text="algorithmForeground"></option><option value="all" data-settings-text="algorithmAll"></option><option value="grid" data-settings-text="algorithmGrid"></option></select></label>
     </div></div>
-    <div class="application-settings__panel" data-settings-panel="user" hidden><div data-account-host></div></div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="support" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="support"></div>
     <p class="application-settings__description" data-settings-text="supportDescription"></p>
@@ -229,8 +206,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <p class="application-settings__diagnostics-events" data-support-status role="status"></p>
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="supportChecks"></div>
     <div class="application-settings__diagnostics-evidence" data-support-checks></div></div>
-    <p class="application-settings__support-help"><span data-settings-text="supportHelp"></span>
-    <a href="https://www.lumedesktop.com/bugs.html" target="_blank" rel="noopener" data-support-action="open-help" data-settings-text="supportDocument"></a></p></div>
+    </div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="diagnostics" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="diagnostics"></div>
     <p class="application-settings__description" data-settings-text="diagnosticDescription"></p>
@@ -251,15 +227,13 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
     <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">LumeDesktop</div>
     <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.7</div>
-    <div class="application-settings__update-actions">${['checkUpdate','downloadUpdate','installUpdate'].map(action=>`<button type="button" data-settings-action="${action}">${action==='checkUpdate'?REFRESH_ICON:`<span class="application-settings__glyph" aria-hidden="true">${action==='downloadUpdate'?'&#xE896;':'&#xE74E;'}</span>`}<span data-settings-text="${action}"></span></button>`).join('')}</div>
-    <div data-update-status role="status" aria-live="polite"></div><progress data-update-progress max="100" hidden></progress></div>
+    </div>
     <div class="application-settings__copyright">Copyright 2026 LumeDesktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
     <p class="application-settings__message" data-settings-message role="status" aria-live="polite"></p></section>`;
   host.replaceChildren(root);
   const $=selector=>root.querySelector(selector),panels=[...root.querySelectorAll('[data-settings-panel]')];
-  const account=mountAccount($('[data-account-host]'),{bridge,onBusyChange:onAccountBusyChange});
-  let state={revision:-1,language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,updateReminders:true,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
-  let confirmed={language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,updateReminders:true,interfaceScale:75};
+  let state={revision:-1,language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,busy:false,error:''};
+  let confirmed={language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,interfaceScale:75};
   let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,
     displayLanguage='zh-CN',pendingDiagnosticClear=null;
   const scroll=new Map();
@@ -305,7 +279,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     folderError.textContent=state.dataDirectoryError ? (t[state.dataDirectoryError] || t.failure) : '';
     syncSettingsControlBusy($('[data-settings-action="chooseDataDirectory"]'),busy);
     syncSettingsControlBusy($('[data-settings-action="chooseWallpaperDirectory"]'),busy);
-    for(const key of ['language','autostart','updateReminders']) {
+    for(const key of ['language','autostart']) {
       const control=root.querySelector('[data-setting="'+key+'"]');
       if(key==='language')control.value=effective(key);
       else {control.checked=effective(key);control.setAttribute('aria-checked',String(effective(key)));}
@@ -319,27 +293,13 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
       } else control.value=value;
       syncSettingsControlBusy(control,busy);
     });
-    const u=state.update,updateBusy=busy || ['checking','downloading','installing'].includes(u.status);
-    for(const action of ['checkUpdate','downloadUpdate','installUpdate']) {
-      const button=$(`[data-settings-action="${action}"]`);
-      button.hidden=action==='downloadUpdate'?u.status!=='available':action==='installUpdate'?u.status!=='ready':false;
-      syncSettingsControlBusy(button,updateBusy);
-    }
-    const status=$('[data-update-status]');
-    status.textContent=u.status==='idle'?'':`${t[u.status] || ''}${['available','ready'].includes(u.status)&&u.version?` ${u.version}`:''}${u.status==='downloading'?` ${u.progress}%`:''}`;
-    status.setAttribute('role',u.status==='error'?'alert':'status');
-    $('[data-update-progress]').hidden=u.status!=='downloading';
-    $('[data-update-progress]').value=u.progress;
-    $('[data-update-progress]').setAttribute('aria-label',t.downloading);
     const error=localError || state.error,message=$('[data-settings-message]');
     const code=error.toLowerCase().replaceAll('_','-');
     const errorKey=errorKeys[code] || 'failure';
-    message.textContent=localNotice || (error?t[errorKey]:state.revision<0?t.loading:pending?.action==='checkUpdate'?t.checking:'');
+    message.textContent=localNotice || (error?t[errorKey]:state.revision<0?t.loading:'');
     message.hidden=!message.textContent;message.classList.toggle('error',!!error && !localNotice);
     message.setAttribute('role',error?'alert':'status');
-    account.setLanguage(language);
     if(displayLanguage!==language) {displayLanguage=language;onLanguage(language);}
-    onUpdateChange({...u},updateBusy,effective('updateReminders'));
     if (diagnostics) {
       const note=diagnostics.note();
       for (const key of ['summary']) {
@@ -430,8 +390,6 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     // 选择目录由用户直接取消或确认，不进入“保存中”，否则取消后界面会卡在保存态。
     const picking=action==='chooseWallpaperDirectory' || action==='chooseDataDirectory';
     if(!snapshot && (state.revision<0 || state.busy || pending)) return false;
-    if(action==='downloadUpdate' && state.update.status!=='available')return false;
-    if(action==='installUpdate' && state.update.status!=='ready')return false;
     if(!snapshot && !picking) {pending={action,fields,revision:state.revision};localError='';sync();}
     let sent=false;
     try {sent=bridge?.applicationSettings?.(action,fields)===true;} catch { /* 不显示宿主异常内容。 */ }
@@ -440,7 +398,6 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   }
   function handleMessage(message) {
     if(disposed) return false;
-    if(message?.type==='account-state')return account.handleMessage(message);
     if(message?.type==='diagnostic-report-state') {
       const t=text[effective('language')];
       const action=message.action||'create';
@@ -475,17 +432,17 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     const showFolderChange=state.revision>=0 && section==='general' && !root.hidden &&
       ((message.pendingDataDirectory && message.pendingDataDirectory!==state.pendingDataDirectory) ||
        (message.dataDirectoryError && message.dataDirectoryError!==state.dataDirectoryError));
-    state={...message,update:{...message.update}};
+    state={...message};
     // settled 快照始终携带 native 已确认值；回滚失败也必须显示实际值，不能捏造恢复成功。
     if(!message.busy)confirmed={language:message.language,performanceSettings:{...message.performanceSettings},
-      autostart:message.autostart,updateReminders:message.updateReminders??true,interfaceScale:message.interfaceScale??75};
+      autostart:message.autostart,interfaceScale:message.interfaceScale??75};
     if(pending && !message.busy && message.revision>pending.revision)pending=null;
     localError='';sync();
     if(showFolderChange)$('[data-directory-notice]').closest('.application-settings__field').scrollIntoView?.({block:'nearest'});
     return true;
   }
   const onClick=event=>{
-    const button=event.target.closest?.('button, a[data-support-action]');
+    const button=event.target.closest?.('button');
     if(!button || !root.contains(button) || button.closest('[hidden]'))return;
     if(button.hasAttribute('data-settings-back')) {hide();onBack();return;}
     if(button.hasAttribute('data-settings-legal')) {
@@ -582,7 +539,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
       request('performanceSettings',{value:next});return;
     }
     const key=event.target.dataset.setting;
-    if(!['language','autostart','updateReminders'].includes(key))return;
+    if(!['language','autostart'].includes(key))return;
     if(event.target.getAttribute('aria-disabled')==='true') {sync();return;}
     const value=key==='language'?event.target.value:event.target.checked;
     if(key==='language' && !['zh-CN','zh-TW','en'].includes(value)) {sync();return;}
@@ -594,18 +551,15 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   const onScroll=event=>{if(event.target.hasAttribute?.('data-settings-panel'))scroll.set(event.target.dataset.settingsPanel,event.target.scrollTop);};
   function hide() {if(disposed)return;interfaceScale.cancel();captureScroll();root.hidden=true;}
   function requestSnapshot() {
-    const settingsSent=request('snapshot'),accountSent=account.requestSnapshot();
+    const settingsSent=request('snapshot');
     let diagnosticsSent=true;
     if(DIAGNOSTICS_ENABLED)try { diagnosticsSent=bridge?.diagnostics?.('snapshot') !== false; } catch { diagnosticsSent=false; }
-    return settingsSent && accountSent && diagnosticsSent;
+    return settingsSent && diagnosticsSent;
   }
   root.addEventListener('click',onClick);root.addEventListener('change',onChange);root.addEventListener('input',onInput);root.addEventListener('scroll',onScroll,true);
   render();
   return {
     render,handleMessage,hide,requestSnapshot,
-    downloadUpdate:()=>request('downloadUpdate'),
-    installUpdate:()=>request('installUpdate'),
-    logout:()=>account.logout(),
     show(nextSection='general') {
       if(disposed)return null;
       render(nextSection);root.hidden=false;
@@ -617,7 +571,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
       if(disposed)return;
       interfaceScale.dispose();
       disposed=true;root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);
-      root.removeEventListener('scroll',onScroll,true);root.removeEventListener('input',onInput);account.dispose();pending=null;scroll.clear();root.remove();
+      root.removeEventListener('scroll',onScroll,true);root.removeEventListener('input',onInput);pending=null;scroll.clear();root.remove();
     },
   };
 }

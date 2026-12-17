@@ -212,4 +212,3 @@ export function mountGlassSettings(root,{send,isLiquid=()=>true,isFrosted=()=>fa
   };
 }
 // The values shown for a component; tests and pages read, never write.
-export const glassSettingsValues=component=>({...store.values[component]});

@@ -7,7 +7,7 @@
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/mpv_process_controller.h"
 #include "platform/windows/diagnostics/runtime_log.h"
-#include "platform/windows/wallpaper/download.h"
+#include "platform/windows/wallpaper/protected_media.h"
 #include "platform/windows/wallpaper/media_server.h"
 #include "platform/windows/wallpaper/static_image.h"
 #include "platform/windows/wallpaper/system_wallpaper.h"
@@ -100,7 +100,6 @@ using Action=ui::WallpaperAction;
 using PerformanceSettings=application_settings::Preferences::PerformanceSettings;
 constexpr UINT NotifyMessage=WM_APP+111;
 constexpr std::size_t MaxImportFiles=32;
-constexpr std::size_t MaxQueuedDownloads=32;
 struct ImportPathLess {
     bool operator()(const std::wstring& left,const std::wstring& right)const {
         return CompareStringOrdinal(left.data(),static_cast<int>(left.size()),
@@ -267,10 +266,9 @@ struct WallpaperSession::Impl {
     HINSTANCE instance;WallpaperSessionOptions options;Notify notify;
     HWND window=nullptr;HANDLE wake=nullptr,actorFinished=nullptr;
     HPOWERNOTIFY power=nullptr,energySaverPower=nullptr;
-    std::thread actor,network,catalogWorker;
+    std::thread actor,network;
     std::atomic<bool> stopping{false},cancel{false},work{false},locked{false},suspended{false},displayOff{false},
         energySaver{false},unlockedPending{false},rejected{false};
-    std::atomic<bool> cancelCatalog{false};
     std::atomic<std::uint64_t> resumeGeneration{0};
     std::atomic<std::uint64_t> gpuRefreshGeneration{0};
     std::atomic<bool> initializing{false};
@@ -298,22 +296,15 @@ struct WallpaperSession::Impl {
     PerformanceSettings performanceSettings;
     bool acceptingPerformance=false,performanceConfirmed=false;
     std::uint64_t nextJob=0;
-    std::atomic<std::uint64_t> downloadGeneration{0};
     Json snapshot=Json::object(),pendingSnapshot=Json::object();
-    std::string catalogSnapshot="[]",librarySnapshot="[]",likedIdsSnapshot="[]";
-    std::unordered_set<std::string> officialIds;
-    bool hasLikedIdsSnapshot=false;
-    Json latestProgress;
-    bool notifyPending=false,fullNotification=false;
+    std::string librarySnapshot="[]";
+    bool notifyPending=false;
     std::unique_ptr<MpvProcessController> controller;
     WallpaperMediaServer media;
     LocalSettingsFileStore files;
     lume::wallpaper::PlaybackPreferencesStore preferencesStore{files};
     lume::wallpaper::PlaybackPreferences preferences;
     lume::wallpaper::Library library;
-    lume::wallpaper::CatalogCache catalogCache;
-    std::vector<lume::wallpaper::CatalogItem> catalog;
-    bool catalogLoadedToPage=false;
     std::vector<MpvDisplay> displays;
     std::map<std::uint64_t,std::string> errors;
     std::map<std::uint64_t,unsigned> retries;
@@ -432,31 +423,13 @@ struct WallpaperSession::Impl {
     }
     std::set<std::uint64_t> automaticPause;
     std::map<std::string,std::string> mediaUrls;
-    std::vector<std::uint64_t> pendingApplyTargets;
-    struct DownloadRequest {
-        std::string id;
-        std::vector<std::uint64_t> applyTargets;
-        std::uint64_t cancellation;
-    };
-    std::deque<DownloadRequest> downloadQueue;
-    std::string previewId,loadStatus="fresh",error,catalogStatus="idle",catalogError;
-    Json download={{"id",""},{"status","idle"},{"received",0},{"total",0},{"error",""}};
-    bool writable=true,networkBusy=false,playerAvailable=false,catalogDirty=true,libraryDirty=true;
-    bool imageCatalogKnown=false,videoCatalogKnown=false;
-    std::vector<std::pair<std::string,std::string>> pendingDownloadRecords;
-    struct Admission {
-        lume::wallpaper::CatalogItem item;
-        std::string source;
-        std::uint64_t generation;
-        std::uint64_t cancellation;
-    };
-    std::vector<Admission> pendingAdmissions;
-    std::shared_ptr<bool> admissionAlive = std::make_shared<bool>(true); // UI-thread gate.
+    std::string previewId,loadStatus="fresh",error;
+    bool writable=true,networkBusy=false,playerAvailable=false,libraryDirty=true;
     std::uint64_t revision=0;
     Impl(HINSTANCE instance,WallpaperSessionOptions options,Notify notify)
         :instance(instance),options(std::move(options)),notify(std::move(notify)),
         performanceSettings(this->options.performanceSettings),
-        library(this->options.root),catalogCache(this->options.root){}
+        library(this->options.root){}
     std::string SettingsPath()const{return (fs::u8path(options.root)/"preferences.json").u8string();}
     void MigrateLegacyDisplayPreferences() {
         auto next = preferences;
@@ -503,44 +476,11 @@ struct WallpaperSession::Impl {
         if(!self)return DefWindowProcW(window,message,w,l);
         if(message==NotifyMessage) {
             std::wstring update;
-            std::vector<std::pair<std::string,std::string>> records;
-            std::vector<Admission> admissions;
             {
                 std::lock_guard<std::mutex> lock(self->snapshotMutex);
-                update=self->fullNotification?Wide(self->pendingSnapshot.dump()):Wide(Json{{"version",1},{"type","wallpaper-progress"},
-                    {"download",self->latestProgress}}.dump());
+                update=Wide(self->pendingSnapshot.dump());
                 self->pendingSnapshot=Json::object();
-                self->notifyPending=false;self->fullNotification=false;
-                records.swap(self->pendingDownloadRecords);
-                admissions.swap(self->pendingAdmissions);
-            }
-            if(!self->stopping&&self->options.downloadCompleted)for(auto& record:records) {
-                try {self->options.downloadCompleted(std::move(record.first),std::move(record.second));}
-                catch (...) {}
-            }
-            if (!self->stopping) for (auto& request : admissions) {
-                if(request.generation!=self->downloadGeneration)continue;
-                const auto alive = self->admissionAlive;
-                auto id = request.item.id;
-                auto completed = [self, alive, item=std::move(request.item), generation=request.generation,
-                                  cancellation=request.cancellation](std::string failure) {
-                    if (!*alive) return;
-                    self->Complete([self, item, generation, cancellation, failure=std::move(failure)] {
-                        if (generation!=self->downloadGeneration) return;
-                        const bool cancelled=self->cancel||cancellation!=self->operationCancellation;
-                        if (cancelled||!failure.empty()) {
-                            self->networkBusy=false;
-                            self->pendingApplyTargets.clear();
-                            self->download["status"]=cancelled||failure=="WALLPAPER_CANCELLED" ? "cancelled" : "failed";
-                            self->download["error"]=cancelled ? "WALLPAPER_CANCELLED" : failure;
-                            self->PublishDownloadFinished();
-                            return;
-                        }
-                        self->StartDownload(item,generation);
-                    });
-                };
-                if(request.cancellation!=self->operationCancellation)completed("WALLPAPER_CANCELLED");
-                else self->options.authorizeDownload(std::move(id),std::move(request.source),std::move(completed));
+                self->notifyPending=false;
             }
             if(!self->stopping&&self->notify)self->notify(update);
             return 0;
@@ -674,7 +614,7 @@ struct WallpaperSession::Impl {
         std::lock_guard<std::mutex> lock(queueMutex);
         if(stopping||!wake)return;
         // Worker completions have a separate queue so page commands cannot
-        // prevent the catalog and media workers from retiring.
+        // delay import completion.
         completions.push_back({++nextJob,std::move(job)});++pendingCommands;SetEvent(wake);
     }
     std::wstring Snapshot()const {
@@ -683,24 +623,12 @@ struct WallpaperSession::Impl {
         auto text=snapshot.dump();
         if(text.empty()||text.back()!='}')return {};
         text.pop_back();
-        text+=",\"catalog\":"+catalogSnapshot+",\"library\":"+librarySnapshot+
-            ",\"likedIds\":"+likedIdsSnapshot+"}";
+        text+=",\"library\":"+librarySnapshot+"}";
         return Wide(text);
     }
     bool NotificationPending()const {
         std::lock_guard<std::mutex> lock(snapshotMutex);
         return notifyPending;
-    }
-    void PublishProgress() {
-        bool post=false;
-        {
-            std::lock_guard<std::mutex> lock(snapshotMutex);
-            latestProgress=download;
-            snapshot["download"]=download;
-            if(fullNotification)pendingSnapshot["download"]=download;
-            if(!notifyPending){notifyPending=true;post=true;}
-        }
-        if(post&&window&&!stopping)PostMessageW(window,NotifyMessage,0,0);
     }
     std::string Url(const lume::wallpaper::LibraryEntry& entry)const {
         const auto found=mediaUrls.find(entry.item.id);
@@ -714,7 +642,7 @@ struct WallpaperSession::Impl {
         auto reader=net::EncryptedMediaReader::Open(options.root,entry.localPath,failure);
         if(!reader)return {false,entry.item.id,{},failure};
         WallpaperMediaSource source;source.bytes=reader->Size();
-        source.extension=lume::wallpaper::MediaExtension(entry.item);
+        source.extension=entry.item.extension;
         if(!source.extension.empty()&&source.extension.front()=='.')source.extension.erase(0,1);
         if(source.extension=="jpg"||source.extension=="jpeg")source.contentType="image/jpeg";
         else if(source.extension=="png")source.contentType="image/png";
@@ -738,7 +666,7 @@ struct WallpaperSession::Impl {
                 return {false,entry.item.id,{},"WALLPAPER_MEDIA_CAPABILITY"};
             }
         }
-        mediaUrls[entry.item.id]=url;catalogDirty=true;libraryDirty=true;
+        mediaUrls[entry.item.id]=url;libraryDirty=true;
         return {true,entry.item.id,url,{}};
     }
     void ReleaseMedia() {
@@ -749,56 +677,21 @@ struct WallpaperSession::Impl {
             if(!retained.count(it->first)){
                 const auto slash=it->second.rfind('/');
                 if(slash!=std::string::npos)controller->RevokeMediaUrlPrefix(it->second.substr(0,slash+1));
-                media.Remove(it->first);it=mediaUrls.erase(it);catalogDirty=true;libraryDirty=true;
+                media.Remove(it->first);it=mediaUrls.erase(it);libraryDirty=true;
             }
             else ++it;
         }
     }
     void Publish(bool complete=false) {
         UpdateResourceMonitor();
-        if(complete){catalogDirty=true;libraryDirty=true;}
-        Json items=Json::array(),local=Json::array(),screens=Json::array();
-        std::map<std::string,const lume::wallpaper::LibraryEntry*> storedById;
-        if(catalogDirty)for(const auto& entry:library.Items())storedById.emplace(entry.item.id,&entry);
-        std::vector<bool> selected;
-        if(catalogDirty){
-            selected.assign(catalog.size(),catalogLoadedToPage||catalog.size()<=32);
-            if(!catalogLoadedToPage&&catalog.size()>32){
-                std::size_t count=0;
-                for(std::size_t index=0;index<catalog.size();++index){
-                    const auto order=catalog[index].homeOrder;
-                    if(order&&*order<10){selected[index]=true;++count;}
-                }
-                for(const auto video:{true,false})for(std::size_t index=0;
-                    index<catalog.size()&&count<10;++index){
-                    if(selected[index]||(catalog[index].kind==lume::wallpaper::MediaKind::Video)!=video)continue;
-                    selected[index]=true;++count;
-                }
-            }
-        }
-        if(catalogDirty)for(std::size_t index=0;index<catalog.size();++index) {
-            if(!selected[index])continue;
-            const auto& item=catalog[index];
-            const auto found=storedById.find(item.id);
-            const auto* stored=found==storedById.end()?nullptr:found->second;
-            // A video not downloaded yet previews from its short clip when the
-            // catalog has one; the page only shows this URL, never downloads it.
-            const auto& remote=item.previewUrl.empty()?item.mediaUrl:item.previewUrl;
-            Json record={{"id",item.id},{"title",item.title},{"kind",Kind(item.kind)},{"thumbnail",item.thumbnailUrl},
-                {"url",stored?Url(*stored):remote},{"width",item.width},{"height",item.height},{"bytes",item.sizeBytes},
-                {"libraryId",stored?item.id:""}};
-            if(!item.heroThumbnailUrl.empty())record["heroThumbnail"]=item.heroThumbnailUrl;
-            if(item.homeOrder)record["homeOrder"]=*item.homeOrder;
-            items.push_back(std::move(record));
-        }
+        if(complete)libraryDirty=true;
+        Json local=Json::array(),screens=Json::array();
         if(libraryDirty)for(const auto& entry:library.Items()) {
             std::error_code ec;
             Json record={{"id",entry.item.id},{"title",entry.item.title},{"kind",Kind(entry.item.kind)},
-                {"thumbnail",entry.item.thumbnailUrl},{"url",Url(entry)},{"bytes",entry.item.sizeBytes},
-                {"official",!entry.imported},{"width",entry.item.width},{"height",entry.item.height},
+                {"thumbnail",""},{"url",Url(entry)},{"bytes",entry.item.sizeBytes},
+                {"width",entry.item.width},{"height",entry.item.height},
                 {"missing",!fs::is_regular_file(fs::u8path(entry.localPath),ec)}};
-            if(!entry.item.heroThumbnailUrl.empty())record["heroThumbnail"]=entry.item.heroThumbnailUrl;
-            if(entry.item.homeOrder)record["homeOrder"]=*entry.item.homeOrder;
             local.push_back(std::move(record));
         }
         for(const auto& display:displays) {
@@ -815,43 +708,24 @@ struct WallpaperSession::Impl {
         // A temporarily disconnected or cooling-down display still needs the
         // actor to recover it later, even when no player process exists.
         const bool recoveryPending=!preferences.displays.empty();
-        work=networkBusy||!downloadQueue.empty()||catalogStatus=="loading"||recoveryPending||
-            (controller&&!controller->ActiveDisplays().empty());
-        auto queued=Json::array();
-        for(const auto& request:downloadQueue)queued.push_back(request.id);
-        const bool refreshIds=catalogDirty||libraryDirty;
-        const auto catalogText=catalogDirty?items.dump():std::string{};
+        work=networkBusy||recoveryPending||(controller&&!controller->ActiveDisplays().empty());
         const auto libraryText=libraryDirty?local.dump():std::string{};
-        const bool publishLikes=complete||!hasLikedIdsSnapshot;
-        std::unordered_set<std::string> official;
-        if(refreshIds){
-            for(const auto& item:catalog)official.insert(item.id);
-            for(const auto& entry:library.Items())if(!entry.imported)official.insert(entry.item.id);
-        }
         Json update={{"version",1},{"type","wallpaper-state"},{"revision",++revision},
             {"status",networkBusy?"busy":"idle"},{"error",error},{"loadStatus",loadStatus},
-            {"playerAvailable",playerAvailable},{"catalogStatus",catalogStatus},{"catalogError",catalogError},
-            {"displays",std::move(screens)},{"download",download},{"downloadQueue",std::move(queued)},
+            {"playerAvailable",playerAvailable},
+            {"displays",std::move(screens)},
             {"pauseFullscreen",preferences.pauseFullscreen}};
-        if(catalogDirty){update["catalog"]=std::move(items);catalogDirty=false;}
         if(libraryDirty){update["library"]=std::move(local);libraryDirty=false;}
-        if(publishLikes)update["likedIds"]=Json::array();
         bool post=false;
         {
             std::lock_guard<std::mutex> lock(snapshotMutex);
-            // Keep a complete snapshot for reopening the page, but only send
-            // changed collections across WebView's JSON boundary.
-            if(!catalogText.empty())catalogSnapshot=catalogText;
             if(!libraryText.empty())librarySnapshot=libraryText;
-            if(publishLikes){likedIdsSnapshot="[]";hasLikedIdsSnapshot=true;}
-            if(refreshIds)officialIds.swap(official);
             auto metadata=update;
-            metadata.erase("catalog");metadata.erase("library");metadata.erase("likedIds");
+            metadata.erase("library");
             snapshot.update(std::move(metadata));
-            if(notifyPending&&fullNotification)pendingSnapshot.update(update);
+            if(notifyPending)pendingSnapshot.update(update);
             else pendingSnapshot=update;
-            latestProgress=download;
-            fullNotification=true;if(!notifyPending){notifyPending=true;post=true;}
+            if(!notifyPending){notifyPending=true;post=true;}
         }
         if(post&&window&&!stopping)PostMessageW(window,NotifyMessage,0,0);
     }
@@ -916,17 +790,12 @@ struct WallpaperSession::Impl {
             Publish();return;
         }
         if(command.action==Action::StopAll) {
-            pendingApplyTargets.clear();
-            for(auto& request:downloadQueue)request.applyTargets.clear();
             auto next=preferences;next.displays.clear();
             if(Save(next)){for(auto id:controller->ActiveDisplays())controller->Stop(id);errors.clear();automaticPause.clear();lockSuppressed.clear();healthySince.clear();ReleaseMedia();RestoreSystemWallpaper();}
             Publish();return;
         }
         const auto display=std::find_if(displays.begin(),displays.end(),[&](const auto& d){return d.id==command.display;});
         if(display==displays.end()){error="WALLPAPER_DISPLAY_MISSING";Publish();return;}
-        if(command.action==Action::Stop) {
-            SupersedePendingApply({command.display});
-        }
         auto next=preferences;
         auto pref=std::find_if(next.displays.begin(),next.displays.end(),[&](const auto& p){return p.display==command.display;});
         if(command.action==Action::Apply) {
@@ -974,232 +843,25 @@ struct WallpaperSession::Impl {
         ResetRecovery(command.display,GetTickCount64());
         ReleaseMedia();Publish();
     }
-    void ApplyOnDisplays(const std::string& id,const std::vector<std::uint64_t>& targets,bool cancelDownload=false) {
+    void ApplyOnDisplays(const std::string& id,const std::vector<std::uint64_t>& targets) {
         std::string failure;
         for(const auto display:targets) {
-            if(stopping||(cancelDownload&&cancel))break;
+            if(stopping)break;
             ui::WallpaperPageCommand command;command.action=Action::Apply;command.id=id;command.display=display;
             Control(command);
             if(!error.empty()&&failure.empty())failure=error;
         }
         if(!failure.empty()){error=failure;Publish();}
     }
-    void SupersedePendingApply(const std::vector<std::uint64_t>& targets) {
-        const auto clear=[&](auto& pending) {
-            pending.erase(std::remove_if(pending.begin(),pending.end(),[&](auto display) {
-                return std::find(targets.begin(),targets.end(),display)!=targets.end();
-            }),pending.end());
-        };
-        clear(pendingApplyTargets);
-        for(auto& request:downloadQueue)clear(request.applyTargets);
-    }
-    bool IsDownloaded(const std::string& id) {
-        const auto stored=library.Find(id);
-        std::error_code fileError;
-        return stored&&fs::is_regular_file(fs::u8path(stored->localPath),fileError);
-    }
-    void RequestApply(const ui::WallpaperPageCommand& command,std::uint64_t requestCancellation) {
+    void RequestApply(const ui::WallpaperPageCommand& command,std::uint64_t) {
         if(!writable){error="WALLPAPER_SAVE_FAILED";Publish();return;}
         std::vector<std::uint64_t> targets;
         for(const auto& display:displays) {
             if(command.action==Action::ApplyAll||display.id==command.display)targets.push_back(display.id);
         }
         if(targets.empty()){error="WALLPAPER_DISPLAY_MISSING";Publish();return;}
-        if(IsDownloaded(command.id)) {
-            SupersedePendingApply(targets);
-            ApplyOnDisplays(command.id,targets);
-        }else RequestDownload(command.id,std::move(targets),requestCancellation);
-    }
-    void AcceptCatalog(lume::wallpaper::CatalogResult result,bool loading=false) {
-        catalogError=result.error;
-        if(result.imageCatalogLoaded||result.videoCatalogLoaded) {
-            auto merged=std::move(result.items);
-            for(const auto& previous:catalog) {
-                const bool replaced=previous.kind==lume::wallpaper::MediaKind::Image?
-                    result.imageCatalogLoaded:result.videoCatalogLoaded;
-                if(!replaced)merged.push_back(previous);
-            }
-            std::set<std::string> names;
-            bool valid=merged.size()<=lume::wallpaper::kMaxLibraryItems;
-            for(const auto& item:merged) {
-                auto id=item.id;
-                std::transform(id.begin(),id.end(),id.begin(),[](unsigned char c){
-                    return static_cast<char>(std::tolower(c));
-                });
-                if(!names.insert(id).second){valid=false;break;}
-            }
-            if(!valid) {
-                catalogError="WALLPAPER_CATALOG_CONFLICT";
-                catalogStatus=loading?"loading":(imageCatalogKnown||videoCatalogKnown)?"ready":"failed";Publish();return;
-            }
-            catalog=std::move(merged);
-            imageCatalogKnown=imageCatalogKnown||result.imageCatalogLoaded;
-            videoCatalogKnown=videoCatalogKnown||result.videoCatalogLoaded;
-            // Persist the latest complete in-memory collections. A failed
-            // collection or disk write must not roll back the other collection.
-            lume::wallpaper::CatalogResult cacheValue{catalog,{},imageCatalogKnown,videoCatalogKnown};
-            const auto saved=catalogCache.Save(cacheValue);
-            if(!saved.ok)catalogError="WALLPAPER_CATALOG_CACHE_SAVE:"+saved.error;
-            catalogDirty=true;catalogStatus=loading?"loading":"ready";
-        }else {
-            catalogStatus=(imageCatalogKnown||videoCatalogKnown)?"ready":"failed";
-            if(imageCatalogKnown||videoCatalogKnown)catalogError="WALLPAPER_CATALOG_OFFLINE:"+result.error;
-        }
-        Publish();
-    }
-    void Refresh(bool videoOnly=false) {
-        if(catalogStatus=="loading")return;
-        // A previous first-run image fetch may have been interrupted. Preserve
-        // the lightweight path only when that collection is already complete.
-        videoOnly=videoOnly&&imageCatalogKnown;
-        cancelCatalog=false;catalogStatus="loading";catalogError.clear();Publish();
-        catalogWorker=std::thread([this,videoOnly] {
-            net::CatalogFetchOptions fetchOptions;
-            fetchOptions.videoOnly=videoOnly;
-            const net::VideoCatalogReady videosReady=[this](const auto& videos) {
-                // New installs can preview videos while image metadata is
-                // still loading.
-                Complete([this,videos]{AcceptCatalog(videos,true);});
-            };
-            auto result=options.verification&&options.verificationCatalogFetch?
-                options.verificationCatalogFetch(cancelCatalog,videosReady):net::FetchCatalog(cancelCatalog,fetchOptions,videosReady);
-            Complete([this,result=std::move(result)]()mutable {
-                catalogWorker.join();AcceptCatalog(std::move(result));
-            });
-        });
-    }
-    void RequestDownload(const std::string& id,std::vector<std::uint64_t> applyTargets,
-                         std::uint64_t requestCancellation) {
-        if(requestCancellation!=operationCancellation)return;
-        const auto selected=std::find_if(catalog.begin(),catalog.end(),[&](const auto& i){return i.id==id;});
-        if(selected==catalog.end()){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();return;}
-        if(!applyTargets.empty()&&!playerAvailable&&selected->kind==lume::wallpaper::MediaKind::Video) {
-            error="WALLPAPER_PLAYER_MISSING";Publish();return;
-        }
-        if(IsDownloaded(id)){Publish();return;}
-        const bool active=networkBusy&&download["status"]=="running"&&download["id"]==id;
-        const auto queued=std::find_if(downloadQueue.begin(),downloadQueue.end(),[&](const auto& request) {
-            return request.id==id;
-        });
-        if(!active&&queued==downloadQueue.end()&&downloadQueue.size()>=MaxQueuedDownloads) {
-            error="WALLPAPER_DOWNLOAD_QUEUE_FULL";Publish();return;
-        }
-        const bool startNow=!networkBusy&&downloadQueue.empty();
-        if(!applyTargets.empty())SupersedePendingApply(applyTargets);
-        if(active)pendingApplyTargets.insert(pendingApplyTargets.end(),applyTargets.begin(),applyTargets.end());
-        else if(queued!=downloadQueue.end())
-            queued->applyTargets.insert(queued->applyTargets.end(),applyTargets.begin(),applyTargets.end());
-        else downloadQueue.push_back({id,std::move(applyTargets),requestCancellation});
-        if(startNow)AdvanceDownloads();
-        else Publish();
-    }
-    void AdvanceDownloads() {
-        while(!stopping&&!networkBusy&&!downloadQueue.empty()) {
-            auto request=std::move(downloadQueue.front());
-            downloadQueue.pop_front();
-            if(request.cancellation!=operationCancellation){Publish();continue;}
-            if(IsDownloaded(request.id)) {
-                ApplyOnDisplays(request.id,request.applyTargets);
-                Publish();continue;
-            }
-            const auto selected=std::find_if(catalog.begin(),catalog.end(),[&](const auto& item) {
-                return item.id==request.id;
-            });
-            if(selected==catalog.end()){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();continue;}
-            cancel=false;
-            if(request.cancellation!=operationCancellation){Publish();continue;}
-            BeginDownload(*selected,std::move(request.applyTargets),request.cancellation);
-        }
-    }
-    void PublishDownloadFinished() {
-        if(!downloadQueue.empty()&&download["status"]=="failed")error=download["error"].get<std::string>();
-        if(download["error"]=="WALLPAPER_DOWNLOAD_QUOTA")downloadQueue.clear();
-        Publish();
-    }
-    void CancelDownload(const std::string& id) {
-        if(networkBusy&&download["status"]=="running"&&download["id"]==id) {
-            cancel=true;
-            pendingApplyTargets.clear();
-            download["status"]="cancelled";
-            download["error"]="WALLPAPER_CANCELLED";
-            if(!network.joinable()) {
-                // Release the queue while the account service finishes any request
-                // it already admitted. A late callback cannot restart this transfer.
-                ++downloadGeneration;
-                networkBusy=false;
-            }
-        } else {
-            downloadQueue.erase(std::remove_if(downloadQueue.begin(),downloadQueue.end(),[&](const auto& request) {
-                return request.id==id;
-            }),downloadQueue.end());
-        }
-        Publish();
-    }
-    void BeginDownload(const lume::wallpaper::CatalogItem& item,std::vector<std::uint64_t> applyTargets,
-                       std::uint64_t requestCancellation) {
-        networkBusy=true;pendingApplyTargets=std::move(applyTargets);
-        const auto generation=++downloadGeneration;
-        download={{"id",item.id},{"status","running"},{"received",0},{"total",item.sizeBytes},{"error",""}};
-        if (options.authorizeDownload) {
-            auto source=item.mediaUrl;
-            constexpr std::string_view cos="https://lume-12345-1444884137.cos.ap-nanjing.myqcloud.com";
-            if(source.compare(0,cos.size(),cos)==0)source.replace(0,cos.size(),"https://static.lumedesktop.com");
-            { std::lock_guard<std::mutex> lock(snapshotMutex);
-              pendingAdmissions.push_back({item,std::move(source),generation,requestCancellation}); }
-            Publish();return;
-        }
-        if (!options.verification) {
-            networkBusy=false;pendingApplyTargets.clear();download["status"]="failed";
-            download["error"]="WALLPAPER_DOWNLOAD_AUTHORIZATION";PublishDownloadFinished();return;
-        }
-        Publish();
-        StartDownload(item,generation);
-    }
-    void StartDownload(lume::wallpaper::CatalogItem item,std::uint64_t generation) {
-        network=std::thread([this,item,generation] {
-            net::DownloadOptions setup;setup.protectedWriter=net::MakeProtectedWriterFactory(options.root);
-            ULONGLONG last=0;
-            const auto destination=(fs::u8path(options.root)/"media"/(item.id+".apk")).u8string();
-            auto result=net::Download(item,destination,cancel,[this,&last,generation](const net::DownloadProgress& progress){
-                const auto now=GetTickCount64();if(now-last<500&&progress.receivedBytes!=progress.totalBytes)return;last=now;
-                Enqueue([this,progress,generation]{
-                    if(generation!=downloadGeneration||download["status"]!="running")return;
-                    download["received"]=progress.receivedBytes;download["total"]=progress.totalBytes;PublishProgress();
-                });
-            },setup);
-            Complete([this,item,result=std::move(result)] {
-                if(network.joinable())network.join();
-                networkBusy=false;download["received"]=result.receivedBytes;
-                const auto applyTargets=std::move(pendingApplyTargets);pendingApplyTargets.clear();
-                if(download["status"]=="cancelled") {
-                    // The worker may have finished writing while its completion
-                    // was queued. An accepted cancellation owns that unregistered file.
-                    if(result.ok) {
-                        std::error_code removeError;
-                        fs::remove(fs::u8path(result.path),removeError);
-                    }
-                    Publish();return;
-                }
-                download["status"]=result.ok?"complete":result.cancelled?"cancelled":"failed";download["error"]=result.error;
-                if(result.ok) {
-                    const auto registered=library.RegisterDownload(item,result.path);
-                    if(!registered.ok){download["status"]="failed";download["error"]=registered.error;}
-                    else {
-                        catalogDirty=true;libraryDirty=true;
-                        if(options.downloadCompleted && !options.authorizeDownload) {
-                            auto source=item.mediaUrl;
-                            constexpr std::string_view cos="https://lume-12345-1444884137.cos.ap-nanjing.myqcloud.com";
-                            if(source.compare(0,cos.size(),cos)==0)
-                                source.replace(0,cos.size(),"https://static.lumedesktop.com");
-                            std::lock_guard<std::mutex> lock(snapshotMutex);
-                            pendingDownloadRecords.emplace_back(item.id,std::move(source));
-                        }
-                        if(!cancel&&!applyTargets.empty())ApplyOnDisplays(item.id,applyTargets,true);
-                    }
-                }
-                PublishDownloadFinished();
-            });
-        });
+        if(!library.Find(command.id)){error="WALLPAPER_LIBRARY_NOT_FOUND";Publish();return;}
+        ApplyOnDisplays(command.id,targets);
     }
     void ImportFiles(std::vector<std::string> imported,std::uint64_t requestCancellation) {
         if (imported.empty()) return;
@@ -1246,10 +908,7 @@ struct WallpaperSession::Impl {
                 networkBusy=false;
                 const auto refreshed=library.Load();
                 error=!failure.empty()?failure:refreshed.ok?std::string{}:refreshed.error;
-                if (refreshed.ok) {
-                    catalogDirty=true;
-                    libraryDirty=true;
-                }
+                if (refreshed.ok) libraryDirty=true;
                 Publish();
             });
         });
@@ -1259,24 +918,7 @@ struct WallpaperSession::Impl {
         error.clear();
         switch(command.action) {
         case Action::Snapshot:Publish(true);break;
-        case Action::LoadCatalog:
-            if(!catalogLoadedToPage){catalogLoadedToPage=true;catalogDirty=true;Publish();}
-            break;
-        case Action::Refresh:Refresh();break;
-        case Action::RefreshVideos:Refresh(true);break;
-        case Action::Download:RequestDownload(command.id,{},requestCancellation);break;
         case Action::Apply:case Action::ApplyAll:RequestApply(command,requestCancellation);break;
-        case Action::Like: {
-            const auto stored=library.Find(command.id);
-            const bool known=(stored&&!stored->imported)||
-                std::any_of(catalog.begin(),catalog.end(),[&](const auto& item){return item.id==command.id;});
-            if(!known){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();break;}
-            error="WALLPAPER_AUTH_REQUIRED";
-            Publish();break;
-        }
-        case Action::Stats:case Action::EndStats:break;
-        case Action::Cancel:downloadQueue.clear();pendingApplyTargets.clear();Publish();break;
-        case Action::CancelDownload:CancelDownload(command.id);break;
         case Action::Import: {
             if(imported.empty())break;
             ImportFiles({imported},requestCancellation);
@@ -1295,7 +937,7 @@ struct WallpaperSession::Impl {
             const bool active=std::any_of(preferences.displays.begin(),preferences.displays.end(),[&](const auto& p){return p.wallpaperId==command.id;});
             if(active||previewId==command.id){error="WALLPAPER_MEDIA_IN_USE";Publish();break;}
             const auto result=library.Remove(command.id);if(!result.ok)error=result.error;
-            else {catalogDirty=true;libraryDirty=true;}
+            else libraryDirty=true;
             Publish();break;
         }
         default:Control(command);break;
@@ -1658,9 +1300,8 @@ struct WallpaperSession::Impl {
             (suspended?" suspended":"")+(displayOff?" display-off":""));
     }
     void StopWorkers() {
-        cancel=true;cancelCatalog=true;
+        cancel=true;
         if(network.joinable())network.join();
-        if(catalogWorker.joinable())catalogWorker.join();
     }
     void RunActor() {
         const auto historyDirectory=!options.verification?diag::Directory():
@@ -1681,8 +1322,7 @@ struct WallpaperSession::Impl {
         const auto config=preferencesStore.Load(SettingsPath());
         preferences=config.value;writable=writable&&config.writable;
         loadStatus=writable?(library.Recovered()?"recovered":config.status):"failed";
-        // Playback first: the saved wallpaper needs only the local library. The
-        // online catalog cache (megabytes of JSON) is for the manager page.
+        // Playback first: the saved wallpaper needs only the local library.
         displays=EnumerateMpvDisplays();desktopWaitUntil=GetTickCount64()+DesktopWaitMs;
         MigrateLegacyDisplayPreferences();
         for(const auto& pref:preferences.displays) {
@@ -1692,11 +1332,6 @@ struct WallpaperSession::Impl {
                 retryAfter[pref.display]=GetTickCount64()+(errors[pref.display]=="MPV_DESKTOP_NOT_READY"?DesktopRetryMs:5000);
             }
         }
-        const auto cached=catalogCache.Load();
-        if(cached.ok&&cached.found) {
-            catalog=catalogCache.TakeItems();catalogStatus="ready";catalogError="WALLPAPER_CATALOG_CACHED";
-            imageCatalogKnown=catalogCache.HasImageCatalog();videoCatalogKnown=catalogCache.HasVideoCatalog();
-        }else if(!cached.ok)catalogError=cached.error;
         if(options.verification&&options.verificationSystemWallpaperPaths)SweepFrames();
         else ScheduleFrameSweep(5000);
         Publish();
@@ -1715,7 +1350,7 @@ struct WallpaperSession::Impl {
             {
                 std::lock_guard<std::mutex> lock(queueMutex);
                 // Terminal callbacks have reserved capacity, not priority:
-                // earlier Stop/Cancel jobs must precede a completed download.
+                // earlier commands must precede a completed import.
                 while(!jobs.empty()||!completions.empty()) {
                     auto& source=jobs.empty()?completions:completions.empty()?jobs:
                         jobs.front().sequence<completions.front().sequence?jobs:completions;
@@ -1725,7 +1360,6 @@ struct WallpaperSession::Impl {
             for(auto& job:pending){if(stopping)break;job.run();--pendingCommands;}
             if(rejected.exchange(false)&&!stopping){error="WALLPAPER_BUSY";Publish();}
             if(!stopping) {
-                AdvanceDownloads();
                 Poll();
                 if(frameSweepAt&&GetTickCount64()>=frameSweepAt)SweepFrames();
             }
@@ -1787,10 +1421,9 @@ struct WallpaperSession::Impl {
         return true;
     }
     void Shutdown() {
-        *admissionAlive=false;
         {
             std::lock_guard<std::mutex> lock(queueMutex);
-            stopping=true;cancel=true;cancelCatalog=true;CancelPerformanceRequests();if(wake)SetEvent(wake);
+            stopping=true;cancel=true;CancelPerformanceRequests();if(wake)SetEvent(wake);
         }
         if(actor.joinable()) {
             // Destroying an actor-owned child can synchronously notify its
@@ -1825,11 +1458,6 @@ bool WallpaperSession::SetPerformanceSettings(
 bool WallpaperSession::SetBalancedMode(bool enabled){return impl_->SetBalancedMode(enabled);}
 void WallpaperSession::HandlePage(const ui::WallpaperPageCommand& command,HWND owner) {
     if(impl_->stopping)return;
-    if(command.action==Action::Cancel) {
-        ++impl_->operationCancellation;impl_->cancel=true;
-        impl_->Complete([self=impl_.get(),command]{self->Command(command,{},0);});
-        return;
-    }
     std::string path;
     if(command.action==Action::Import){if(impl_->options.verification)return;path=ChooseMedia(owner);if(path.empty())return;}
     const auto requestCancellation=impl_->operationCancellation.load();
@@ -1851,18 +1479,6 @@ void WallpaperSession::HandleDroppedFiles(std::vector<std::wstring> paths) {
     });
 }
 std::wstring WallpaperSession::State()const{return impl_->Snapshot();}
-void WallpaperSession::ResetPageCatalog(){
-    if(impl_->stopping)return;
-    impl_->Enqueue([self=impl_.get()]{
-        if(!self->catalogLoadedToPage)return;
-        self->catalogLoadedToPage=false;self->catalogDirty=true;self->Publish();
-    });
-}
-bool WallpaperSession::IsOfficialId(std::string_view id)const {
-    if(!ui::ValidWallpaperId(id)||impl_->stopping)return false;
-    std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
-    return impl_->officialIds.find(std::string(id))!=impl_->officialIds.end();
-}
 std::wstring WallpaperSession::MediaDirectory()const {
     return impl_->options.root.empty()?std::wstring{}:(fs::u8path(impl_->options.root)/"media").wstring();
 }

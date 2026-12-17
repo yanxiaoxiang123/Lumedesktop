@@ -1,11 +1,9 @@
-import { LUME_LOGO } from "./account.js";
+import { LUME_LOGO } from "./lume-brand.js";
 import { modules, widgets, localizedItem } from "./catalog.js";
 import { escapeHTML as h } from "./dom.js";
 import { t } from "./localization.js";
 
 const iconPaths = {
-  home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10M9.5 20v-6h5v6"/>',
-  wallpaperOfficial: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 2-2 5 5"/>',
   wallpaperLocal: '<path d="M4 7.5h6l2-2h8v13H4z"/><path d="M8 11.5h8M12 11.5v5m-2-2 2 2 2-2"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
   desktopBeauty: '<path d="M4 5h16v11H4zM8 20h8m-4-4v4"/><path d="m8.5 11 2.2-2.2 2 2 2.8-3"/>',
@@ -27,26 +25,23 @@ const iconPaths = {
   music: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
   spectrum: '<path d="M4 14v-4m4 7V7m4 10V5m4 11V8m4 6v-4"/>',
   organizer: '<path d="M4 7h16v13H4zM3 7l2-3h6l2 3"/><path d="M9 12h6m-6 3h4"/>',
-  notes: '<path d="M5 4h14v16H5z"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/>',
 };
 
 const moduleGroups = {
   desktopBeauty: [
-    ["base", "基础系统", "Core system", ["taskbar", "icons", "minimize", "radial"]],
+    ["base", "基础系统", "Core system", ["taskbar", "icons"]],
     ["enhancement", "桌面增强", "Desktop enhancements", ["dock", "dynamicIsland"]],
   ],
   widgets: [
     ["time", "时间与日程", "Time and schedule", ["clock", "calendar", "weather", "todayTodo", "almanac", "pomodoro", "countdown", "moments"]],
-    ["content", "桌面内容", "Desktop content", ["music", "spectrum", "notes"]],
+    ["content", "桌面内容", "Desktop content", ["music", "spectrum"]],
     ["system", "系统与整理", "System and organization", ["performance", "organizer"]],
   ],
 };
 
 const navGroups = [
   ["browse", "浏览", "Browse", [
-    ["home", "首页", "Home"],
-    ["wallpaperOfficial", "官方壁纸", "Official wallpapers"],
     ["wallpaperLocal", "我的壁纸", "My wallpapers"],
   ]],
   ["desktop", "桌面", "Desktop", [
@@ -70,14 +65,14 @@ export function managementGroups(kind) {
   if (kind === "desktopBeauty") known.add("widgets");
   const groups = (moduleGroups[kind] || []).map(([key, title, english, ids]) => {
     const entries = ids.flatMap((id) => {
-      const item = source.find((candidate) => candidate.id === id && !candidate.hidden);
+      const item = source.find((candidate) => candidate.id === id);
       if (!item) return [];
       known.add(id);
       return [{ ...localizedItem(item), presentation: managementPresentation(id) }];
     });
     return { key, title: t(title, english), entries };
   }).filter((group) => group.entries.length);
-  const remaining = source.filter((item) => !item.hidden && !known.has(item.id))
+  const remaining = source.filter((item) => !known.has(item.id))
     .map((item) => ({ ...localizedItem(item), presentation: managementPresentation(item.id) }));
   if (remaining.length) {
     groups.push({ key: "other", title: t("其他", "Other"), entries: remaining });

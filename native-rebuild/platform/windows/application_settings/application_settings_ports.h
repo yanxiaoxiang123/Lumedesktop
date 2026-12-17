@@ -16,8 +16,5 @@ struct StartupTaskHooks {
 StartupTaskHooks SystemStartupTaskHooks();
 std::shared_ptr<application_settings::IStartupRegistration> CreateApplicationStartupRegistration(
     bool verification, StartupTaskHooks task = {});
-std::shared_ptr<application_settings::IUpdateTransport> CreateApplicationUpdateTransport(bool verification);
-std::shared_ptr<application_settings::IUpdateInstaller> CreateApplicationUpdateInstaller(bool verification);
-bool VerifyApplicationUpdateFile(const std::wstring& path, const application_settings::ManifestResult& release);
 std::wstring ApplicationSettingsExecutablePath();
 }

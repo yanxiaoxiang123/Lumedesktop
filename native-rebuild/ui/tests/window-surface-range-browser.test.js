@@ -11,8 +11,7 @@ function nativeFixture({theme}) {
   const listeners=new Set();
   const emit=data=>listeners.forEach(listener=>listener({data}));
   const settings={version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:theme,
-    interfaceScale:68,performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:'',
-    update:{status:'idle',version:'',progress:0}};
+    interfaceScale:68,performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:''};
   const dock={version:1,type:'dock-state',enabled:true,running:true,material:'liquid-glass',
     reflection:true,reflectionRatio:100,reflectionTransparency:42,systemTray:false,
     iconScale:95,position:50,positionMode:'left',positionOffset:0,bottomOffset:0,iconSpacing:16,
@@ -23,8 +22,8 @@ function nativeFixture({theme}) {
       if(command==='v1|ready')queueMicrotask(()=>{
         emit(settings);emit(dock);
         emit({version:1,type:'wallpaper-state',revision:1,status:'idle',error:'',loadStatus:'fresh',
-          playerAvailable:true,catalogStatus:'ready',catalogError:'',likedIds:[],catalog:[],library:[],displays:[],
-          download:{id:'',status:'idle',received:0,total:0,error:''},pauseFullscreen:false});
+          playerAvailable:true,library:[],displays:[],
+          pauseFullscreen:false});
       });
       if(command?.scope==='app-settings'&&command.action==='snapshot')queueMicrotask(()=>emit(settings));
     }}};

@@ -9,7 +9,7 @@ test('real app routes registered component pages, native feedback and repeated D
   const output=fileURLToPath(new URL('../../../build-artifacts/decoupling-20261108-round2/ui/browser-controller/',import.meta.url));
   const harness=await createBrowserHarness(output);
   const routes=['clock','calendar','performance','spectrum','todayTodo','almanac','weather',
-    'organizer','icons','taskbar','minimize','radial','dock','dynamicIsland'];
+    'organizer','icons','taskbar','dock','dynamicIsland'];
   let samples=0;
   try {
     for(const viewport of viewports) {

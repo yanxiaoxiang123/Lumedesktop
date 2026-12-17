@@ -13,7 +13,6 @@ import {performancePage} from '../performance.js';
 import {organizerPage} from '../organizer.js';
 import {desktopIconsPage} from '../desktop-icons.js';
 import {taskbarPage} from '../taskbar.js';
-import {minimizePage} from '../minimize.js';
 import {installStartupBrowserApis} from './startup-dom.mjs';
 
 const components=[
@@ -25,8 +24,6 @@ const components=[
   ['organizer',organizerPage,['organizer-title','organizer-material','organizer-icon-scale','organizer-icon-spacing','organizer-show-names']],
   ['icons',desktopIconsPage,['icons-autoHide','icons-delay','icons-restoreOnInput']],
   ['taskbar',taskbarPage,['taskbar-transparent','taskbar-autoHide']],
-  ['minimize',minimizePage,['minimize-durationMs','minimize-restore','minimize-launch','minimize-multiMonitor',
-    'minimize-unhideTaskbar','minimize-unhideDurationMs','minimize-engine']],
 ];
 const action=scope=>scope==='clock'?'toggle':`${scope}-toggle`;
 const reset=scope=>scope==='clock'?'reset':`${scope}-reset`;
@@ -72,9 +69,6 @@ function hostMessage(scope,enabled,{error='',revision=0,applied=false}={}) {
   if(scope==='calendar')return {...common,type:'calendar-settings',calendar:preferences,materialStatus:'inactive'};
   if(scope==='taskbar')return {version:1,type:'taskbar-state',...preferences,error,loadStatus:'loaded',revision};
   if(scope==='icons')return {...common,type:'icons-state',...preferences,desktops:preferences.running?1:0};
-  if(scope==='minimize')return {...common,type:'minimize-state',...preferences,
-    x64:preferences.running,x86:false,hosts:preferences.running?1:0,hooks:preferences.running?2:0,
-    entries:0,pendingCleanup:0};
   if(scope==='organizer')preferences.collections=preferences.collections.map(item=>({
     ...item,enabled,running:preferences.running,
   }));
@@ -172,7 +166,7 @@ test('taskbar hiding behavior follows the switch, sends exact commands and prese
 });
 
 for(const [scope,,controls] of components) {
-  test(`${scope}：${scope==='minimize'?'目录隐藏但深链接设置和详情保留':'外部卡片经应用事件链启停、失败重试并返回详情'}`,{skip:!jsdomPath},async()=>{
+  test(`${scope}：外部卡片经应用事件链启停、失败重试并返回详情`,{skip:!jsdomPath},async()=>{
     await withApp(scope,'card',async({dom,receive,commands,find,click,cardToggle})=>{
       const checkSettings=busy=>{
         assert.ok(find(`[data-settings-scope="${scope}"]`));
@@ -188,15 +182,6 @@ for(const [scope,,controls] of components) {
       click('[data-tab="settings"]');
       checkSettings(false);
       click('[data-action="back"]');
-      if(scope==='minimize'){
-        assert.equal(dom.window.document.querySelector('.Card [data-action="minimize-toggle"]'),null,'隐藏模块没有卡片开关');
-        assert.equal(dom.window.document.querySelector('[data-open="minimize"]'),null,'隐藏模块没有目录入口');
-        assert.deepEqual(commands.filter(command=>typeof command==='string'&&command.startsWith('v1|minimize|')),[]);
-        receive({version:1,type:'navigate',page:scope});checkSettings(false);
-        click('[data-action="minimize-restore"]');
-        assert.equal(commands.at(-1),'v1|minimize|restore|false','既有深链接设置仍可提交参数');
-        return;
-      }
       assert.equal(cardToggle().getAttribute('aria-checked'),'false');
       assert.equal(cardToggle().disabled,false);
       cardToggle().click();
@@ -255,7 +240,6 @@ for(const [scope,,controls] of components) {
 const fixtureCases=[
   ['icons','desktop_icons_manager_test.cpp',[['enabled',true],['delay',9],['restoreOnInput',false]]],
   ['taskbar','desktop_taskbar_test.cpp',[['enabled',true],['autoHide',true],['transparent',false],['hideBehavior','fully-hidden'],['hideBehavior','auto-hide'],['autoHide',false]]],
-  ['minimize','desktop_minimize_test.cpp',[['enabled',true],['durationMs',600],['engine','classic'],['restore',false]]],
   ['almanac','desktop_almanac_test.cpp',[['enabled',true],['material','liquid-glass']]],
   ['performance','desktop_performance_test.cpp',[['enabled',true],['material','liquid-glass']]],
   ['organizer','desktop_organizer_test.cpp',[['enabled',true],['iconScale',73],['material','liquid-glass']]],
@@ -265,26 +249,12 @@ const flushMutations=async()=>{
   for(let index=0;index<20;index++)await Promise.resolve();
 };
 for(const [scope,file,requests] of fixtureCases) {
-  test(`${scope}：${scope==='minimize'?'旧原生卡片夹具不会启用隐藏模块，深链接设置保留':'原生夹具脚本在应用 DOM 中仍走卡片和详情，保持命令及重开顺序'}`,{skip:!jsdomPath},async()=>{
+  test(`${scope}：原生夹具脚本在应用 DOM 中仍走卡片和详情，保持命令及重开顺序`,{skip:!jsdomPath},async()=>{
     const source=readFileSync(new URL(`../../tests/unit/${file}`,import.meta.url),'utf8');
     const script=source.match(/options\.readyScript=LR"JS\(([\s\S]*?)\)JS";/)?.[1];
     assert.ok(script,`${file} 保留 WebView 操作脚本`);
     const startScript=dom=>new Function('document','window','MutationObserver','Event',script)(
       dom.window.document,dom.window,dom.window.MutationObserver,dom.window.Event);
-    if(scope==='minimize'){
-      await withApp(scope,'fixture-hidden',async({dom,receive,commands,find})=>{
-        receive(hostMessage(scope,false));receive({version:1,type:'navigate',page:scope});
-        assert.equal(find('#minimize-durationMs').disabled,false);
-        startScript(dom);await flushMutations();
-        assert.equal(dom.window.document.querySelector('.Card [data-action="minimize-toggle"]'),null);
-        assert.deepEqual(commands.filter(command=>typeof command==='string'&&command.startsWith('v1|minimize|')),[],
-          '旧卡片脚本不能误发隐藏模块的启用或设置命令');
-        receive({version:1,type:'navigate',page:scope});
-        assert.equal(find('#minimize-durationMs').disabled,false,'深链接参数仍可操作');
-        assert.equal(find('[data-action="minimize-restore"]').disabled,false);
-      });
-      return;
-    }
     let preferences=scope==='weather'?{city:'shanghai'}:{},enabled=false;
     const reply=(applied,revision)=>({...hostMessage(scope,enabled,{applied,revision}),...preferences});
     await withApp(scope,'fixture-enable',async({dom,receive,commands,find})=>{
@@ -321,7 +291,7 @@ for(const [scope,file,requests] of fixtureCases) {
       const before=writes().length;
       startScript(dom);
       await flushMutations();
-      if(['icons','taskbar','minimize'].includes(scope)) {
+      if(['icons','taskbar'].includes(scope)) {
         assert.equal(writes().length,before+1);
         assert.equal(writes().at(-1),`v1|${scope}|enabled|false`,'重开管理页仍从卡片关闭服务');
         assert.ok(find(`.Card [data-action="${action(scope)}"]`));

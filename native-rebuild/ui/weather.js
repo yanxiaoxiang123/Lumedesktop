@@ -7,14 +7,13 @@ import {findWeatherLocations,isGeoWeatherCity,loadWeatherLocations,weatherLocati
 
 export const weatherStyles=()=>[['1',t('样式一','Style 1')],['2',t('样式二','Style 2')],['3',t('样式三','Style 3')],['4',t('样式四','Style 4')]];
 const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')],['acrylic',t('亚克力材质','Acrylic')],['none',t('无材质','No material')]];
-const cityOptions=[['auto','自动定位','Automatic location'],['beijing','北京','Beijing'],['shanghai','上海','Shanghai'],
+export const weatherCities=[['auto','自动定位','Automatic location'],['beijing','北京','Beijing'],['shanghai','上海','Shanghai'],
   ['guangzhou','广州','Guangzhou'],['shenzhen','深圳','Shenzhen'],['hangzhou','杭州','Hangzhou'],
   ['chengdu','成都','Chengdu'],['wuhan','武汉','Wuhan'],['nanjing','南京','Nanjing'],['zhengzhou','郑州','Zhengzhou']];
-export const weatherCities=cityOptions.map(([id,zh])=>[id,zh]);
 const cityLabels = new Map();
 const locationLabel = ([, name, region]) => region ? name + ' · ' + region : name;
 const localizedCities = city => {
-  const choices = cityOptions.map(([id,zh,en])=>[id,t(zh,en)]);
+  const choices = weatherCities.map(([id,zh,en])=>[id,t(zh,en)]);
   if (isGeoWeatherCity(city)) choices.push([city,cityLabels.get(city) || t('已选城市','Selected city')]);
   return choices;
 };

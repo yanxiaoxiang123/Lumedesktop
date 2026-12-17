@@ -12,9 +12,6 @@
 
 namespace lume::application_settings {
 inline constexpr char CurrentVersion[] = "1.1.7";
-inline constexpr char NativeRuntime[] = "native-win32";
-inline constexpr char NativeChannel[] = "native-verification";
-inline constexpr char ManifestUrl[] = "https://lumedesktop.com/updates.json";
 
 struct Preferences {
     std::string language = "zh-CN";
@@ -43,13 +40,14 @@ struct Preferences {
     bool balancedMode = true;
     bool autostart = true;
     // Empty follows the installation folder; a value overrides the wallpaper
-    // library root for future downloads (read at start-up).
+    // library root for local imports (read at start-up).
     std::string wallpaperDirectory;
     // 75 preserves the current manager layout; smaller values scale it as a whole.
     int interfaceScale = 75;
     std::vector<std::string> gamePrograms;
     std::string uiTheme = "dark-violet";
-    bool updateReminders = true;
+    // V5/V6 profiles require this boolean. Preserve it for installations sharing the profile.
+    bool legacyUpdateReminders = true;
     PerformanceSettings performanceSettings;
 };
 inline bool IsValidPerformanceSettings(const Preferences::PerformanceSettings& settings) noexcept {
@@ -88,20 +86,6 @@ public:
 struct Cancellation {
     std::atomic<bool> cancelled{false};
 };
-struct ManifestResponse {
-    std::string body;
-    std::string error;
-};
-class IUpdateTransport {
-public:
-    virtual ~IUpdateTransport() = default;
-    virtual ManifestResponse Fetch(const Cancellation& cancellation) = 0;
-};
-struct UpdateState {
-    std::string status = "idle";
-    std::string version;
-    int progress = 0;
-};
 struct Snapshot {
     std::uint64_t revision = 0;
     Preferences preferences;
@@ -112,22 +96,6 @@ struct Snapshot {
     std::string dataDirectoryError;
     bool busy = false;
     std::string error;
-    UpdateState update;
-};
-struct ManifestResult {
-    UpdateState update;
-    std::string error;
-    struct Installer {
-        std::string url, sha256;
-        std::uint64_t size = 0;
-    } installer;
-};
-struct PreparedUpdate { std::wstring path; std::string error; };
-class IUpdateInstaller {
-public:
-    virtual ~IUpdateInstaller() = default;
-    virtual PreparedUpdate Download(const ManifestResult&, const Cancellation&, const std::function<void(int)>& progress) = 0;
-    virtual std::string Launch(const PreparedUpdate&, const ManifestResult&, const std::wstring& installDirectory) = 0;
 };
 struct DecodedPreferences {
     Preferences preferences;
@@ -135,9 +103,6 @@ struct DecodedPreferences {
 };
 DecodedPreferences DecodePreferences(std::string_view bytes) noexcept;
 std::string EncodePreferences(const Preferences& preferences);
-std::optional<int> CompareVersions(std::string_view left, std::string_view right) noexcept;
-ManifestResult EvaluateManifest(std::string_view body, std::string_view current = CurrentVersion) noexcept;
-bool IsOfficialUpdateUrl(std::string_view value) noexcept;
 std::optional<std::wstring> StartupCommand(std::wstring_view executable) noexcept;
 StartupEntry EnabledStartupEntry(std::wstring_view command);
 bool SameStartupEntry(const StartupEntry& left, const StartupEntry& right) noexcept;
@@ -174,13 +139,7 @@ public:
     bool SetPerformanceSettings(const Preferences::PerformanceSettings& settings);
     bool SetBalancedMode(bool enabled);
     bool SetAutostart(bool enabled);
-    bool SetUpdateReminders(bool enabled);
     bool SetWallpaperDirectory(const std::string& directory);
-    bool BeginCheck();
-    void FinishCheck(const ManifestResult& result);
-    void UnsupportedUpdate();
-    void UpdateProgress(UpdateState update, std::string error = {});
-    void CancelCheck();
     const Snapshot& State() const noexcept;
 private:
     bool Save(const Preferences& preferences, bool saveAutostart = false, bool restoring = false);
@@ -208,6 +167,5 @@ private:
     bool restoreStartup_ = true;
     bool restored_ = false;
     bool writable_ = false;
-    bool compatibleUpdate_ = false;
 };
 }

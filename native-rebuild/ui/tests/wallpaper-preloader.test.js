@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWallpaperPreloader} from '../wallpaper-preloader.js';
-import {wallpaperHomePreloadTargets} from '../wallpapers.js';
+import {wallpaperPreloadTargets} from '../wallpapers.js';
 
 const targets=n=>Array.from({length:n},(_,i)=>({source:`https://example.test/${i}.jpg`,url:`https://example.test/${i}.jpg`}));
 function fixture(options={}){
@@ -54,10 +54,11 @@ test('preload queue has a fixed capacity and only completed entries can be evict
   assert.equal(f.images.length,8);f.preloader.dispose();
 });
 
-test('home preheats only the current and next cover in carousel order and never wallpaper videos',()=>{
-  const state={view:'home',slide:3,wallpaper:{catalog:targets(20).map((entry,i)=>({id:`cover-${i}`,kind:'video',title:`Cover ${i}`,
-    thumbnail:entry.url.replace('example.test','static.lumedesktop.com'),url:`https://static.lumedesktop.com/${i}.mp4`}))}};
-  const list=wallpaperHomePreloadTargets(state);
-  assert.equal(list.length,2);assert.match(list[0].url,/\/3.jpg$/);assert.match(list.at(-1).url,/\/4.jpg$/);
-  assert.ok(list.every(entry=>entry.kind==='hero'&&!entry.url.endsWith('.mp4')));
+test('my wallpapers preheat only the first visible covers and never wallpaper videos',()=>{
+  const state={view:'wallpaperLocal',wallpaperBrowse:{local:{kind:'all',query:'',page:1}},
+    wallpaper:{library:targets(20).map((entry,i)=>({id:`cover-${i}`,kind:'video',title:`Cover ${i}`,
+      thumbnail:entry.url.replace('example.test','lume-wallpaper.local'),url:`https://lume-wallpaper.local/${i}.mp4`,missing:false}))}};
+  const list=wallpaperPreloadTargets(state);
+  assert.equal(list.length,8);assert.match(list[0].url,/\/0.jpg$/);
+  assert.ok(list.every(entry=>entry.kind==='thumbnail'&&!entry.url.endsWith('.mp4')));
 });

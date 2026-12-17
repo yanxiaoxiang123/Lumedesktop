@@ -21,7 +21,7 @@ function installHost() {
     postMessage(command) {
       if(command==='v1|ready')queueMicrotask(()=>{
         emit({version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:'light-blue',performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},
-          autostart:false,busy:false,error:'',update:{status:'idle',version:'',progress:0}});
+          autostart:false,busy:false,error:''});
         emit({...dock});emit(calendarMessage());emit({version:1,type:'navigate',page:'dock'});
       });
       if(typeof command!=='string')return;

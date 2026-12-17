@@ -13,8 +13,6 @@ const snapshot=(preferences={},fields={})=>({version:1,type:'island-notification
 const legacyPreferences=(values={},offWork=true)=>{
   const p={...defaultIslandNotificationPreferences(),careEnabled:false,weatherEnabled:false,messagesEnabled:false,
     waterEnabled:true,standEnabled:true,weatherSevere:true,weatherRain:true,weatherTemperatureDrop:true,...values};
-  delete p.offWorkStyle;
-  delete p.updateEnabled;
   if(!offWork){delete p.offWorkEnabled;delete p.offWorkTime;}
   return p;
 };
@@ -22,11 +20,12 @@ const runtime=(values={})=>({islandEnabled:true,care:'off',weather:'off',qq:'dis
 const connected=(preferences={},fields={})=>snapshot({messagesQQ:true,...preferences},
   {runtime:runtime({qq:'connected',qqRealtime:true}),receiving:true,availability:'ready',...fields});
 
-test('update reminders default on while other notifications remain opt-in',()=>{
+test('notification preferences only expose local and messaging options',()=>{
   const p=initialState().islandNotifications.preferences;
-  for(const [key,value] of Object.entries(p))if(typeof value==='boolean')assert.equal(value,key==='updateEnabled',key);
-  assert.equal(p.offWorkTime,'18:00');assert.equal(p.offWorkStyle,'default');
-  assert.equal(Object.keys(p).length,19);
+  for(const [key,value] of Object.entries(p))if(typeof value==='boolean')assert.equal(value,false,key);
+  assert.equal(p.offWorkTime,'18:00');
+  assert.equal(Object.keys(p).length,17);
+  for(const key of ['updateEnabled','offWorkStyle'])assert.equal(Object.hasOwn(p,key),false);
   for(const key of ['careEnabled','weatherEnabled','messagesEnabled'])assert.equal(Object.hasOwn(p,key),false);
   assert.ok(validHostMessage(snapshot()));
   assert.equal(validIslandNotificationState(snapshot({}, {receiving:true})),false);
@@ -39,11 +38,10 @@ test('legacy eighteen and twenty-field snapshots migrate only effective enabled 
     const source=snapshot({}, {preferences:p});
     assert.equal(Object.keys(p).length,offWork?20:18);assert.ok(validHostMessage(source));
     const state=reduce(initialState(),{type:'host',message:source}),migrated=state.islandNotifications.preferences;
-    assert.equal(state.islandNotificationsStatus,'ready');assert.equal(Object.keys(migrated).length,19);
-    assert.equal(migrated.updateEnabled,true);
+    assert.equal(state.islandNotificationsStatus,'ready');assert.equal(Object.keys(migrated).length,17);
     for(const key of ['waterEnabled','standEnabled','sleepEnabled'])assert.equal(migrated[key],careEnabled,key);
     assert.equal(migrated.offWorkEnabled,offWork&&careEnabled);
-    assert.equal(migrated.offWorkTime,offWork?'19:15':'18:00');assert.equal(migrated.offWorkStyle,'default');
+    assert.equal(migrated.offWorkTime,offWork?'19:15':'18:00');
     for(const key of ['weatherSevere','weatherRain','weatherTemperatureDrop'])assert.equal(migrated[key],weatherEnabled,key);
     for(const key of ['messagesQQ','messagesWeChat'])assert.equal(migrated[key],messagesEnabled,key);
     assert.equal(migrated.messagePreview,true,'preview preference is retained even when its old master was off');
@@ -60,7 +58,7 @@ test('migration preserves connected QQ and independent child opt-outs',()=>{
   assert.equal(validHostMessage(disabled),false,'an old disabled master cannot claim an active receiver');
 });
 test('partial, hybrid and invalid preference schemas are rejected',()=>{
-  for(const key of ['offWorkEnabled','offWorkTime','offWorkStyle','messagesQQ']){
+  for(const key of ['offWorkEnabled','offWorkTime','messagesQQ']){
     const partial=snapshot();delete partial.preferences[key];
     assert.equal(validHostMessage(partial),false,key);assert.equal(normalizeIslandNotificationPreferences(partial.preferences),null);
   }
@@ -70,20 +68,21 @@ test('partial, hybrid and invalid preference schemas are rejected',()=>{
   for(const offWorkStyle of ['other','Squidward',true,null,1])assert.equal(validHostMessage(snapshot({offWorkStyle})),false);
   assert.equal(validHostMessage(snapshot({offWorkEnabled:'false'})),false);assert.equal(validHostMessage(snapshot({unknown:false})),false);
   for(const offWorkTime of ['00:00','18:00','23:59'])assert.ok(validHostMessage(snapshot({offWorkTime})));
-  assert.ok(validHostMessage(snapshot({offWorkStyle:'squidward'})));
+  assert.equal(validHostMessage(snapshot({offWorkStyle:'squidward'})),false);
+  assert.equal(validHostMessage(snapshot({updateEnabled:true})),false);
   const partialLegacy=legacyPreferences();delete partialLegacy.offWorkTime;
   assert.equal(validHostMessage(snapshot({}, {preferences:partialLegacy})),false);
 });
-test('direct child settings and style validate before crossing the bridge; master commands are retired',()=>{
+test('direct child settings validate before crossing the bridge and obsolete commands are rejected',()=>{
   const sent=[],bridge=createBridge({postMessage:m=>sent.push(m)});assert.ok(bridge.islandNotifications('snapshot'));
-  for(const [key,value] of [['messagesQQ',true],['waterEnabled',true],['sleepTime','23:30'],['offWorkEnabled',true],['offWorkTime','18:45'],['offWorkStyle','squidward'],['updateEnabled',false]])
+  for(const [key,value] of [['messagesQQ',true],['waterEnabled',true],['sleepTime','23:30'],['offWorkEnabled',true],['offWorkTime','18:45']])
     assert.ok(bridge.islandNotifications('set',{key,value}));
-  for(const [key,value] of [['careEnabled',true],['weatherEnabled',false],['messagesEnabled',true],['messagesQQ','true'],['waterIntervalMinutes',0],['waterGoal',21],['sleepTime','24:00'],['offWorkEnabled',1],['offWorkTime','24:00'],['offWorkStyle','other'],['temperatureDropDegrees',16],['permission','allowed']])
+  for(const [key,value] of [['careEnabled',true],['weatherEnabled',false],['messagesEnabled',true],['messagesQQ','true'],['waterIntervalMinutes',0],['waterGoal',21],['sleepTime','24:00'],['offWorkEnabled',1],['offWorkTime','24:00'],['offWorkStyle','squidward'],['updateEnabled',false],['temperatureDropDegrees',16],['permission','allowed']])
     assert.equal(bridge.islandNotifications('set',{key,value}),false,key);
   assert.equal(validIslandNotificationCommand('reset',{messagesQQ:true}),false);assert.equal(bridge.islandNotifications('authorize',{permission:'allowed'}),false);
-  assert.equal(sent.length,8);assert.deepEqual(sent[1],{version:1,scope:'island-notifications',action:'set',key:'messagesQQ',value:true});
+  assert.equal(sent.length,6);assert.deepEqual(sent[1],{version:1,scope:'island-notifications',action:'set',key:'messagesQQ',value:true});
 });
-test('off-work enable, time and style wait for confirmation and restore confirmed values after failures',()=>{
+test('off-work enable and time wait for confirmation and restore confirmed values after failures',()=>{
   let state=reduce(initialState(),{type:'host',message:snapshot({messagesQQ:true})});
   state=reduce(state,{type:'request',scope:'island-notifications',key:'set'});assert.equal(state.islandNotifications.preferences.offWorkEnabled,false);
   state=reduce(state,{type:'host',message:snapshot({messagesQQ:true},{result:'applied',error:'save',revision:1})});
@@ -91,26 +90,26 @@ test('off-work enable, time and style wait for confirmation and restore confirme
   state=reduce(state,{type:'host',message:snapshot({messagesQQ:true,offWorkEnabled:true},{result:'applied',saved:true,loaded:'loaded',revision:2})});
   state=reduce(state,{type:'request',scope:'island-notifications',key:'set'});
   state=reduce(state,{type:'host',message:snapshot({messagesQQ:true,offWorkEnabled:true},{result:'applied',error:'save',revision:3})});
-  assert.equal(state.islandNotifications.preferences.offWorkTime,'18:00');assert.equal(state.islandNotifications.preferences.offWorkStyle,'default');
-  const saved=snapshot({messagesQQ:true,offWorkEnabled:true,offWorkTime:'18:45',offWorkStyle:'squidward'},{result:'applied',saved:true,loaded:'loaded',revision:4});
+  assert.equal(state.islandNotifications.preferences.offWorkTime,'18:00');
+  const saved=snapshot({messagesQQ:true,offWorkEnabled:true,offWorkTime:'18:45'},{result:'applied',saved:true,loaded:'loaded',revision:4});
   state=reduce(initialState(),{type:'host',message:saved});
-  assert.equal(state.islandNotifications.preferences.offWorkStyle,'squidward');assert.equal(state.islandNotifications.preferences.offWorkTime,'18:45');
+  assert.equal(state.islandNotifications.preferences.offWorkTime,'18:45');
   assert.equal(state.islandNotifications.preferences.messagesQQ,true);assert.equal(reduce(state,{type:'host',message:snapshot({}, {revision:3})}),state);
 });
 test('real island route keeps three sections with no title master switches',()=>{
   const page=islandPage(reduce(initialState(),{type:'host',message:snapshot()}),'notifications');
-  for(const text of ['日常关怀','天气','消息通知','喝水','久坐','睡眠','下班','下班时间','QQ','微信','Lume 更新提醒','每 6 小时'])assert.ok(page.includes(text),text);
+  for(const text of ['日常关怀','天气','消息通知','喝水','久坐','睡眠','下班','下班时间','QQ','微信'])assert.ok(page.includes(text),text);
   assert.match(page,/notifications-selected-24.png/);assert.doesNotMatch(page,/data-island-notification-key="(?:careEnabled|weatherEnabled|messagesEnabled)"/);
   assert.doesNotMatch(page,/in-module is-disabled|island-editor__empty|data-island-notifications-reset|in-module-note|in-footnote/);
 });
-test('off-work follows sleep and exposes default and Squidward styles in both languages',()=>{
-  const state=reduce(initialState(),{type:'host',message:snapshot({offWorkEnabled:true,offWorkStyle:'squidward'})});
+test('off-work follows sleep with a time field in both languages',()=>{
+  const state=reduce(initialState(),{type:'host',message:snapshot({offWorkEnabled:true})});
   try{
-    for(const [language,label,timeLabel,styleLabel] of [['zh-CN','下班','下班时间','章鱼哥'],['en','End of work','End-of-work time','Squidward']]){
+    for(const [language,label,timeLabel] of [['zh-CN','下班','下班时间'],['en','End of work','End-of-work time']]){
       setLanguage(language);const page=islandPage(state,'notifications');
       assert.ok(page.indexOf('data-island-notification-row="offWorkEnabled"')>page.indexOf('data-island-notification-row="sleepEnabled"'));
-      for(const text of [label,timeLabel,styleLabel])assert.ok(page.includes(text),text);
-      assert.match(page,/<option value="default">/);assert.match(page,/<option value="squidward" selected>/);
+      for(const text of [label,timeLabel])assert.ok(page.includes(text),text);
+      assert.doesNotMatch(page,/offWorkStyle|updateEnabled|章鱼哥|Squidward|Lume 更新提醒|每 6 小时/);
       assert.match(page,/data-island-notification-summary="off-work">18:00/);
       assert.doesNotMatch(page,/in-off-work-style-info|data-island-off-work-avatar|data-island-off-work-style-description|off-work-squidward\.png|<audio|试听|Preview voice/);
     }

@@ -65,9 +65,14 @@ int main(int argc,char** argv) {
                     Check(before.at("font")==after.at("font"),"font CSS size is unchanged at every scale");
                     const auto pixelTolerance=(std::max)(2.1,1.0/sample.at("dpr").get<double>()+
                         1.0/base.at("dpr").get<double>());
-                    for(const auto* key:{"w","h"})
-                        Check(std::abs(before.at(key).get<double>()-after.at(key).get<double>())<pixelTolerance,
-                            "control dimensions retain their proportions within font raster rounding");
+                    // The system scrollbar uses physical pixels. A fluid row can
+                    // shrink by its measured gutter delta, a fixed control cannot.
+                    const auto widthDelta=before.at("w").get<double>()-after.at("w").get<double>();
+                    const auto gutterDelta=after.at("gutter").get<double>()-before.at("gutter").get<double>();
+                    Check(std::abs(widthDelta)<pixelTolerance||std::abs(widthDelta-gutterDelta)<pixelTolerance,
+                        "control width is stable after accounting for the measured scroll gutter");
+                    Check(std::abs(before.at("h").get<double>()-after.at("h").get<double>())<pixelTolerance,
+                        "control height is stable within font raster rounding");
                     for(const auto* key:{"x","y"}) {
                         // Chromium rounds normal font line boxes at each raster
                         // scale. Long settings columns accumulate that rounding;
@@ -120,23 +125,32 @@ int main(int argc,char** argv) {
           return {ready:false,elapsedMs:performance.now()-started,expectedDpr:baselineDpr*percent/75,actualDpr:devicePixelRatio};
         };
         await document.fonts.ready;
-        const routes=['home','wallpaperLocal','wallpaperOfficial','desktopBeauty','widgets',
-          'clock','calendar','performance','spectrum','almanac','todayTodo','weather','organizer','icons','taskbar','minimize','music','dock','dynamicIsland',
-          'applicationSettings','user','autostart','support','about','modal'];
+        const routes=['wallpaperLocal','desktopBeauty','widgets',
+          'clock','calendar','performance','spectrum','almanac','todayTodo','weather','organizer','icons','taskbar','musicDesktop','dock','dynamicIsland',
+          'applicationSettings','support','about'];
         for(const page of routes){
-          if(page==='modal'){
-            const {createLumeModalController}=await import('https://lume.local/lume-modal.js');
-            createLumeModalController(document).showQuota(false);
-          }else if(['home','wallpaperLocal','wallpaperOfficial','desktopBeauty','widgets'].includes(page)){
-            if(page!=='home'){
-              const link=document.querySelector(`[data-view="${page}"],[data-open="${page}"]`);
-              if(!link)throw Error('missing real navigation '+page);link.click();
-            }
+          if(['wallpaperLocal','desktopBeauty','widgets'].includes(page)){
+            const link=document.querySelector(`[data-view="${page}"],[data-open="${page}"]`);
+            if(!link)throw Error('missing real navigation '+page);link.click();
           }else{
-            const section=['user','autostart','support','about'].includes(page)?page:'general';
+            const section=['support','about'].includes(page)?page:'general';
             await send('navigate',{message:{version:1,type:'navigate',page:page==='applicationSettings'||section!=='general'?'applicationSettings':page,
               ...(page==='applicationSettings'||section!=='general'?{section}:{})}});
           }
+          // The native navigation ACK precedes lazy loading of the settings modules.
+          const selector=page==='clock'?'[data-settings-scope="clock"]':
+            page==='musicDesktop'?'[data-settings-scope="music-desktop"]':
+            ['applicationSettings','support','about'].includes(page)
+              ?'[data-settings-panel="'+(page==='applicationSettings'?'general':page)+'"]:not([hidden])':'';
+          if(selector){
+            const until=performance.now()+4000;
+            while(!document.querySelector(selector)?.getClientRects().length){
+              if(performance.now()>until)throw Error('navigation did not render '+page);
+              await new Promise(requestAnimationFrame);
+            }
+          }
+          await document.fonts.ready;
+          await settle();
           for(const percent of [75,50,62,75]){
             await send('scale',{value:percent});
             // The native ACK confirms window resizing, not the renderer's
@@ -147,7 +161,9 @@ int main(int argc,char** argv) {
             if(!scaleWait.ready)scaleTimeouts.push({page,percent,...scaleWait});
             const nodes=[...document.querySelectorAll('header,main,h1,h2,h3,label,button,input,select,.ModuleToolbar,.setting-row,.component-card')]
               .filter(node=>{const r=node.getBoundingClientRect();return r.width&&r.height&&getComputedStyle(node).visibility!=='hidden';})
-              .slice(0,48).map(node=>{const r=node.getBoundingClientRect();return {tag:node.tagName,x:r.x,y:r.y,w:r.width,h:r.height,font:parseFloat(getComputedStyle(node).fontSize)||0};});
+              .slice(0,48).map(node=>{const r=node.getBoundingClientRect();const scroller=node.closest('.management-layout');
+                const gutter=scroller?scroller.offsetWidth-scroller.clientWidth:0;
+                return {tag:node.tagName,gutter,x:r.x,y:r.y,w:r.width,h:r.height,font:parseFloat(getComputedStyle(node).fontSize)||0};});
             await send('sample',{page,percent,scaleWait,sample:{dpr:devicePixelRatio,nodes,overflow:document.documentElement.scrollWidth-innerWidth}});
           }
         }
@@ -165,7 +181,7 @@ int main(int argc,char** argv) {
       })().catch(error=>chrome.webview.postMessage({scope:'scale-probe',action:'error',detail:String(error)}));
     )JS",dpi);
     if(timeout)KillTimer(nullptr,timeout);
-    Check(result==0&&finished&&count==100,"all 24 manager routes and the top-layer modal finish four native scale transitions");
+    Check(result==0&&finished&&count==76,"all 19 manager routes finish four native scale transitions");
     std::ofstream("interface-scale-"+std::to_string(dpi)+"-evidence.json")<<samples.dump(2);
     if(!failed)std::cout<<"PASS: "<<count<<" real WebView page samples at DPI "<<dpi<<", anchor and proportional text/control geometry\n";
     return failed?1:0;

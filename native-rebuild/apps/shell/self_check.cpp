@@ -315,7 +315,7 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         check.status = CheckStatus::Problem;
         check.fix += error == "core-restart-required"
             ? "请保存工作后重启 Windows，再启动当前安装的 Lume；不需要反复切换透明开关。"
-            : "请导出问题反馈报告，以核对任务栏背景、运行错误和权限信息。";
+            : "请导出本地诊断报告，以核对任务栏背景、运行错误和权限信息。";
     } else if (check.status == CheckStatus::Ok) {
         if (flag("applying") || (flag("enabled") && !flag("running"))) {
             check.status = CheckStatus::Unknown;
@@ -324,7 +324,7 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
             check.status = effect == "failed" ? CheckStatus::Problem : CheckStatus::Unknown;
             check.detail = effect == "failed" ? "任务栏背景透明效果应用失败" : "任务栏服务正在运行，但尚未确认背景透明效果";
             if (hideApplied) check.detail += std::string("；") + hideDetail;
-            check.fix = "请导出问题反馈报告，以核对实际背景匹配和画刷应用状态。";
+            check.fix = "请导出本地诊断报告，以核对实际背景匹配和画刷应用状态。";
         } else if (hiding && !hideApplied) {
             check.status = CheckStatus::Unknown;
             check.detail = "尚未确认任务栏隐藏效果";

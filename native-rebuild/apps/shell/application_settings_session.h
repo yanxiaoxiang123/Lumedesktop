@@ -13,9 +13,7 @@ namespace lume::shell {
 struct ApplicationSettingsTestPorts {
     std::shared_ptr<application_settings::IPreferencesFile> preferencesFile;
     std::shared_ptr<application_settings::IStartupRegistration> startup;
-    std::shared_ptr<application_settings::IUpdateTransport> updates;
     std::wstring executablePath;
-    std::shared_ptr<application_settings::IUpdateInstaller> installer;
     std::function<std::string(const std::string&)> chooseDataDirectory;
 };
 struct ApplicationSettingsOptions {
@@ -37,7 +35,6 @@ struct ApplicationSettingsOptions {
 class ApplicationSettingsSession final {
 public:
     using Notify = std::function<void(const std::wstring&)>;
-    using UpdateObserver = std::function<void(bool manual, const application_settings::ManifestResult&)>;
     // Construct, issue commands, and destroy on the UI thread.
     // Construction only reads preferences; runtime policy changes run on our worker.
     ApplicationSettingsSession(HINSTANCE, ApplicationSettingsOptions, Notify,
@@ -61,9 +58,6 @@ public:
     ApplicationSettingsSession& operator=(const ApplicationSettingsSession&) = delete;
     // UI-thread commands; Restore reports queue acceptance, not runtime completion.
     bool Restore();
-    // True only when the check was queued. Both entry points share the worker.
-    bool RequestUpdateCheck(bool manual);
-    void SetUpdateObserver(UpdateObserver);
     std::optional<std::wstring> HandlePage(const ui::ApplicationSettingsPageCommand&, HWND = nullptr);
     std::wstring State() const;
     // Restore 前返回配置意图（新用户默认开启），异步恢复后自启值来自系统读回。
@@ -74,7 +68,7 @@ public:
     // HasWork stays true until the cancelled worker has actually exited.
     void Shutdown();
     // After Shutdown, finish an accepted preference transaction before stopping
-    // its runtime dependency. Startup/update cancellation remains nonblocking.
+    // its runtime dependency. Startup cancellation remains nonblocking.
     void FlushPreferences();
     void JoinShutdown();
     bool HasWork() const;

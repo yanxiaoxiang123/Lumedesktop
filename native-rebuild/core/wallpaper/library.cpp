@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -84,15 +85,59 @@ bool Encrypted(const fs::path& path) {
     return input.read(magic.data(), magic.size()) &&
         std::string(magic.data(), magic.size()) == "LUMEWP02";
 }
-Json ItemJson(const CatalogItem& item) {
-    Json result = {{"id", item.id}, {"title", item.title},
+bool IsVideo(const std::string& extension) {
+    return extension == ".mp4" || extension == ".webm" || extension == ".mov" ||
+        extension == ".m4v" || extension == ".mkv" || extension == ".avi";
+}
+std::string MediaExtension(const fs::path& path) {
+    const auto ext = Lower(path.extension().u8string());
+    if (IsVideo(ext) || ext == ".jpg" || ext == ".jpeg" || ext == ".png" ||
+        ext == ".webp" || ext == ".gif" || ext == ".bmp" || ext == ".avif") return ext;
+    return {};
+}
+Json ItemJson(const LibraryEntry& entry) {
+    if (entry.protectedMedia) return Json::parse(entry.legacyMetadata);
+    const auto& item = entry.item;
+    return {{"id", item.id}, {"title", item.title},
         {"kind", item.kind == MediaKind::Video ? "video" : "image"},
-        {"thumbnailUrl", item.thumbnailUrl}, {"downloadUrl", item.mediaUrl},
-        {"width", item.width}, {"height", item.height},
-        {"sizeBytes", item.sizeBytes}, {"sha256", item.sha256}};
-    if (!item.heroThumbnailUrl.empty()) result["heroThumbnailUrl"] = item.heroThumbnailUrl;
-    if (item.homeOrder) result["homeOrder"] = *item.homeOrder;
-    return result;
+        {"width", item.width}, {"height", item.height}, {"sizeBytes", item.sizeBytes}};
+}
+bool ReadItem(const Json& metadata, const fs::path& path, LibraryEntry& entry) {
+    auto& item = entry.item;
+    item.id = metadata.at("id").get<std::string>();
+    item.title = metadata.at("title").get<std::string>();
+    if (item.title.empty() || item.title.size() > 512 || item.title.find('\0') != std::string::npos)
+        return false;
+    const auto number = [&](const char* key, std::uint64_t max) -> std::uint64_t {
+        const auto field = metadata.find(key);
+        if (field == metadata.end()) return 0;
+        if (!field->is_number_integer() || *field < 0 || field->get<std::uint64_t>() > max)
+            throw std::invalid_argument("library field out of range");
+        return field->get<std::uint64_t>();
+    };
+    item.sizeBytes = number("sizeBytes", kMaxWallpaperBytes);
+    item.width = static_cast<std::uint32_t>(number("width", 32768));
+    item.height = static_cast<std::uint32_t>(number("height", 32768));
+    if (!item.sizeBytes) return false;
+    if (entry.protectedMedia) {
+        // The encrypted file has an .apk suffix. Only the original media extension
+        // is needed for the local decoder. No URL is requested, exposed or opened.
+        auto original = metadata.at("downloadUrl").get<std::string>();
+        if (original.size() > 4096 || original.find('\0') != std::string::npos) return false;
+        original = original.substr(0, original.find_first_of("?#"));
+        const auto name = original.substr(original.find_last_of('/') + 1);
+        if (name.find_first_of("\\:") != std::string::npos) return false;
+        item.extension = MediaExtension(fs::u8path(name));
+        const auto digest = metadata.at("sha256").get<std::string>();
+        if (digest.size() != 64 || !std::all_of(digest.begin(), digest.end(),
+            [](unsigned char c) { return std::isxdigit(c) != 0; })) return false;
+        entry.legacyMetadata = metadata.dump();
+    } else {
+        item.extension = MediaExtension(path);
+    }
+    if (item.extension.empty()) return false;
+    item.kind = IsVideo(item.extension) ? MediaKind::Video : MediaKind::Image;
+    return metadata.at("kind") == (item.kind == MediaKind::Video ? "video" : "image");
 }
 bool ManifestShape(const Json& value) {
     return value.is_object() && value.contains("version") &&
@@ -156,27 +201,9 @@ ManifestData ReadManifest(const std::string& root, const fs::path& path) noexcep
             if (!paths.insert(Lower(mediaPath.filename().u8string())).second)
                 return fail("WALLPAPER_LIBRARY_PATH");
             entry.localPath = mediaPath.u8string();
-            const auto& metadata = record.at("item");
-            if (!entry.imported) {
-                auto parsed = ParseCatalog(Json{{"wallpapers", Json::array({metadata})}}.dump());
-                if (!parsed.error.empty()) return fail("WALLPAPER_LIBRARY_CATALOG");
-                entry.item = std::move(parsed.items.front());
-                if (mediaPath.extension() != ".apk") return fail("WALLPAPER_LIBRARY_PROTECTION");
-            } else {
-                entry.item.id = metadata.at("id").get<std::string>();
-                entry.item.title = metadata.at("title").get<std::string>();
-                const auto kind = metadata.at("kind").get<std::string>();
-                if (kind != "video" && kind != "image") return fail("WALLPAPER_LIBRARY_MEDIA");
-                entry.item.kind = kind == "video" ? MediaKind::Video : MediaKind::Image;
-                entry.item.sizeBytes = metadata.at("sizeBytes").get<std::uint64_t>();
-                entry.item.width = metadata.value("width", 0u);
-                entry.item.height = metadata.value("height", 0u);
-                CatalogItem probe; probe.mediaUrl = mediaPath.u8string();
-                if (MediaExtension(probe).empty() || entry.item.title.empty() ||
-                    entry.item.title.size() > 512 || !entry.item.sizeBytes ||
-                    entry.item.sizeBytes > kMaxWallpaperBytes)
-                    return fail("WALLPAPER_LIBRARY_MEDIA");
-            }
+            if (entry.protectedMedia && mediaPath.extension() != ".apk")
+                return fail("WALLPAPER_LIBRARY_PROTECTION");
+            if (!ReadItem(record.at("item"), mediaPath, entry)) return fail("WALLPAPER_LIBRARY_MEDIA");
             if (!IsSafeWallpaperId(entry.item.id) || !ids.insert(Lower(entry.item.id)).second)
                 return fail("WALLPAPER_LIBRARY_ID");
             next.push_back(std::move(entry));
@@ -226,7 +253,7 @@ LibraryResult Library::Save() noexcept {
         for (const auto& entry : items_) {
             const auto path = fs::u8path(entry.localPath);
             if (!Owned(root_, path, false)) return Error("WALLPAPER_LIBRARY_PATH");
-            records.push_back({{"item", ItemJson(entry.item)}, {"file", path.filename().u8string()},
+            records.push_back({{"item", ItemJson(entry)}, {"file", path.filename().u8string()},
                 {"imported", entry.imported}, {"protectedMedia", entry.protectedMedia}});
         }
         const auto text = Json{{"version", 1}, {"items", records}}.dump(2);
@@ -289,18 +316,15 @@ LibraryResult Library::ImportLocal(const std::string& value, const std::atomic<b
         if (!fs::is_regular_file(source)) return Error("WALLPAPER_IMPORT_MISSING");
         const auto size = fs::file_size(source);
         if (!size || size > kMaxWallpaperBytes) return Error("WALLPAPER_IMPORT_SIZE");
-        CatalogItem item;
-        item.mediaUrl = source.u8string();
-        const auto ext = MediaExtension(item);
+        LibraryItem item;
+        const auto ext = MediaExtension(source);
         if (ext.empty()) return Error("WALLPAPER_IMPORT_FORMAT");
-        item.mediaUrl.clear();
+        item.extension = ext;
         item.id = "custom-" + Unique();
         item.title = source.stem().u8string();
         if (item.title.empty() || item.title.size() > 512) return Error("WALLPAPER_IMPORT_TITLE");
         item.sizeBytes = size;
-        item.kind = ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".m4v" ||
-            ext == ".mkv" || ext == ".avi"
-            ? MediaKind::Video : MediaKind::Image;
+        item.kind = IsVideo(ext) ? MediaKind::Video : MediaKind::Image;
         const auto media = fs::u8path(root_) / "media";
         fs::create_directories(media);
         copied = media / fs::u8path(item.id + ext);
@@ -359,60 +383,6 @@ LibraryResult Library::ResolvePlayablePath(const std::string& id) const noexcept
         }
         return {true, id, entry->localPath, {}};
     } catch (...) { return Error("WALLPAPER_RESOLVE_FAILED"); }
-}
-
-LibraryResult Library::RegisterDownload(const CatalogItem& item, const std::string& value) noexcept {
-    fs::path path;
-    bool cleanupPath = false;
-    const auto cleanup = [&] {
-        if (cleanupPath) {
-            std::error_code error;
-            fs::remove(path, error);
-        }
-    };
-    try {
-        path = fs::u8path(value);
-        if (!Owned(root_, path) || !Encrypted(path)) return Error("WALLPAPER_PROTECTED_FILE_INVALID");
-        const auto normalizedPath = Lower(path.lexically_normal().u8string());
-        const auto alreadyTracked = std::any_of(items_.begin(), items_.end(),
-            [&](const auto& entry) {
-                return Lower(fs::u8path(entry.localPath).lexically_normal().u8string()) == normalizedPath;
-            });
-        cleanupPath = !alreadyTracked;
-        auto parsed = ParseCatalog(Json{{"wallpapers", Json::array({ItemJson(item)})}}.dump());
-        if (!parsed.error.empty()) { cleanup(); return Error("WALLPAPER_LIBRARY_CATALOG"); }
-        const auto identity = Lower(item.id);
-        const auto filename = Lower(path.filename().u8string());
-        for (const auto& entry : items_) {
-            if (Lower(entry.item.id) == identity && (entry.item.id != item.id || entry.imported))
-                { cleanup(); return Error("WALLPAPER_LIBRARY_ID"); }
-            if (entry.item.id != item.id && Lower(fs::u8path(entry.localPath).filename().u8string()) == filename)
-                { cleanup(); return Error("WALLPAPER_LIBRARY_PATH"); }
-        }
-        auto previous = items_;
-        std::vector<fs::path> replacedPaths;
-        for (const auto& entry : previous) {
-            if (entry.item.id == item.id &&
-                Lower(fs::u8path(entry.localPath).lexically_normal().u8string()) != normalizedPath)
-                replacedPaths.push_back(fs::u8path(entry.localPath));
-        }
-        items_.erase(std::remove_if(items_.begin(), items_.end(),
-            [&item](const auto& entry) { return entry.item.id == item.id; }), items_.end());
-        items_.push_back({item, path.u8string(), false, true});
-        auto saved = Save();
-        if (!saved.ok) { items_ = std::move(previous); cleanup(); return saved; }
-        for (const auto& replaced : replacedPaths) {
-            std::error_code removeError;
-            if (fs::is_regular_file(replaced, removeError) && !fs::remove(replaced, removeError)) {
-                items_ = std::move(previous);
-                const auto rollback = Save();
-                cleanup();
-                return Error(rollback.ok ? "WALLPAPER_FILE_BUSY" : "WALLPAPER_LIBRARY_ROLLBACK");
-            }
-        }
-        cleanupPath = false;
-        return {true, item.id, path.u8string(), {}};
-    } catch (...) { cleanup(); return Error("WALLPAPER_LIBRARY_REGISTER"); }
 }
 
 LibraryResult Library::Remove(const std::string& id) noexcept {

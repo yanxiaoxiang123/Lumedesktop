@@ -1,11 +1,3 @@
-add_executable(lume-external-lyrics-test external_lyrics_test.cpp ../../core/dynamic_island/island_model.cpp)
-target_compile_definitions(lume-external-lyrics-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-external-lyrics-test PRIVATE lume-core lume-music-accounts)
-set_target_properties(lume-external-lyrics-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-external-lyrics-test)
-add_test(NAME lume-external-lyrics-test COMMAND lume-external-lyrics-test)
-set_tests_properties(lume-external-lyrics-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
-
 add_executable(lume-island-notification-preferences-test island_notification_preferences_test.cpp
   ../../apps/shell/island_notification_preferences.cpp)
 target_include_directories(lume-island-notification-preferences-test PRIVATE ../..)
@@ -40,15 +32,6 @@ set_target_properties(lume-island-notification-receiver-test PROPERTIES RUNTIME_
 lume_enable_native_warnings(lume-island-notification-receiver-test)
 add_test(NAME lume-island-notification-receiver-test COMMAND lume-island-notification-receiver-test)
 set_tests_properties(lume-island-notification-receiver-test PROPERTIES TIMEOUT 20 LABELS "isolated;dynamic-island")
-add_executable(lume-island-notification-audio-test island_notification_audio_test.cpp)
-target_include_directories(lume-island-notification-audio-test PRIVATE ../..)
-target_compile_features(lume-island-notification-audio-test PRIVATE cxx_std_17)
-set_target_properties(lume-island-notification-audio-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_dependencies(lume-island-notification-audio-test lume-ui-assets)
-lume_enable_native_warnings(lume-island-notification-audio-test)
-add_test(NAME lume-island-notification-audio-test COMMAND lume-island-notification-audio-test
-  "${CMAKE_BINARY_DIR}/ui/assets/notifications/off-work-squidward.wav")
-set_tests_properties(lume-island-notification-audio-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
 
 add_executable(lume-island-notification-session-test island_notification_session_test.cpp)
 target_compile_definitions(lume-island-notification-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
@@ -152,12 +135,6 @@ set_target_properties(lume-dock-island-interaction-probe PROPERTIES RUNTIME_OUTP
 lume_enable_native_warnings(lume-dock-island-interaction-probe)
 add_dependencies(lume-dock-island-interaction-probe lume-material-dll)
 
-add_executable(lume-island-preview-demo EXCLUDE_FROM_ALL island_preview_demo.cpp)
-target_compile_definitions(lume-island-preview-demo PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-preview-demo PRIVATE lume-dynamic-island ole32)
-set_target_properties(lume-island-preview-demo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_dependencies(lume-island-preview-demo lume-ui-assets)
-lume_enable_native_warnings(lume-island-preview-demo)
 add_executable(lume-island-interaction-probe EXCLUDE_FROM_ALL island_interaction_probe.cpp)
 target_compile_definitions(lume-island-interaction-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-island-interaction-probe PRIVATE lume-dynamic-island ole32 gdiplus)

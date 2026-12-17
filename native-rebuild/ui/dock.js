@@ -3,7 +3,6 @@ import {settingsFrame,settingsGroup,syncSettingsControlBusy,settingsReset,validS
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 import {settingsRange,syncSettingsRange} from './settings-range.js';
-import {shortcutFromEvent,shortcutLabel,validRadialShortcut} from './radial.js';
 
 // The control center at the Dock's right end (protocol key "systemTray"), paired with dock::SystemTrayAvailable.
 const systemTrayAvailable=true;
@@ -14,11 +13,6 @@ export const dockReflectionDefaults={reflectionRatio:50,reflectionTransparency:5
 export const dockSummonShortcutDefault=2093;
 export const dockSummonModeDefault='shortcut';
 export const validDockSummonMode=mode=>mode==='shortcut'||mode==='edge';
-export const dockIconScales=Array.from({length:71},(_,index)=>50+index);
-export const dockPositions=Array.from({length:101},(_,index)=>index);
-export const dockPositionOffsets=Array.from({length:51},(_,index)=>index);
-export const dockBottomOffsets=Array.from({length:161},(_,index)=>index);
-export const dockIconSpacings=Array.from({length:21},(_,index)=>4+index);
 const busy=state=>['loading','saving'].includes(state.dockStatus);
 const count=value=>Number.isSafeInteger(value)&&value>=0&&value<=1000;
 const rangeControl=(id,label,value,min,max,unit,disabled)=>{
@@ -83,16 +77,58 @@ export function validDockState(message) {
 
 export function validDockSummonShortcut(code) {
   if(code===0)return true;
-  if(!validRadialShortcut(code))return false;
-  const modifiers=Math.floor(code/256),control=!!(modifiers&2),alt=!!(modifiers&1),win=!!(modifiers&8);
-  const key=code%256;
-  return (control||alt||win)&&key!==123&&!(win&&[68,69,76,82].includes(key))&&
-    !(win&&key===9)&&!(alt&&key===115)&&!(control&&!!(modifiers&4)&&key===27);
+  if(!Number.isSafeInteger(code)||code<1||code>4095)return false;
+  const vk=code%256,mods=Math.floor(code/256);
+  const allowed=[8,9,13,19,20,32,44,45,46,144,145,226].includes(vk)||
+    (vk>=33&&vk<=40)||(vk>=48&&vk<=57)||(vk>=65&&vk<=90)||
+    (vk>=96&&vk<=135)||(vk>=186&&vk<=192)||(vk>=219&&vk<=222);
+  if(!allowed||((vk===9&&(mods&9))||(vk===46&&(mods&3)===3)||(vk===76&&(mods&8))))return false;
+  const control=!!(mods&2),alt=!!(mods&1),win=!!(mods&8);
+  return (control||alt||win)&&vk!==123&&!(win&&[68,69,76,82].includes(vk))&&
+    !(win&&vk===9)&&!(alt&&vk===115)&&!(control&&!!(mods&4)&&vk===27);
 }
 
+const stableKeyCodes={Backspace:8,Tab:9,Enter:13,NumpadEnter:13,Pause:19,CapsLock:20,Space:32,
+  PageUp:33,PageDown:34,End:35,Home:36,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,
+  PrintScreen:44,Insert:45,Delete:46,NumLock:144,ScrollLock:145,
+  NumpadMultiply:106,NumpadAdd:107,NumpadComma:108,NumpadSubtract:109,NumpadDecimal:110,NumpadDivide:111};
+const asciiKeyCodes={' ':32,';':186,':':186,'=':187,'+':187,',':188,'<':188,'-':189,'_':189,
+  '.':190,'>':190,'/':191,'?':191,'`':192,'~':192,'[':219,'{':219,'\\':220,'|':220,
+  ']':221,'}':221,"'":222,'"':222};
+
+function virtualKey(event) {
+  // WebView keyCode carries the layout-resolved Windows VK; code is a physical position.
+  if(Number.isInteger(event.keyCode)&&event.keyCode>0&&event.keyCode<=255)return event.keyCode;
+  if(typeof event.key==='string'&&/^[a-z0-9]$/i.test(event.key))return event.key.toUpperCase().charCodeAt(0);
+  if(Object.hasOwn(asciiKeyCodes,event.key))return asciiKeyCodes[event.key];
+  if(Object.hasOwn(stableKeyCodes,event.key))return stableKeyCodes[event.key];
+  if(Object.hasOwn(stableKeyCodes,event.code))return stableKeyCodes[event.code];
+  if(/^Numpad[0-9]$/.test(event.code))return 96+Number(event.code.at(-1));
+  if(/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(event.code))return 111+Number(event.code.slice(1));
+  return null;
+}
+
+const invalidKeyEvent=event=>event.isComposing||[229,231].includes(event.keyCode)||
+  ['Escape','Process','Unidentified','Dead'].includes(event.key);
 export function dockSummonShortcutFromEvent(event) {
-  const code=shortcutFromEvent(event);
-  return code!==null&&validDockSummonShortcut(code)?code:null;
+  if(invalidKeyEvent(event)||event.repeat)return null;
+  const vk=virtualKey(event);
+  if(vk===null)return null;
+  const mods=(event.altKey?1:0)+(event.ctrlKey?2:0)+(event.shiftKey?4:0)+(event.metaKey?8:0);
+  const code=vk+mods*256;
+  return validDockSummonShortcut(code)?code:null;
+}
+
+function shortcutLabel(code) {
+  const vk=code%256,mods=Math.floor(code/256);
+  const labels={8:'Backspace',9:'Tab',13:'Enter',19:'Pause',20:'Caps Lock',32:t('空格','Space'),
+    33:'Page Up',34:'Page Down',35:'End',36:'Home',37:'Left',38:'Up',39:'Right',40:'Down',
+    44:'Print Screen',45:'Insert',46:'Delete',144:'Num Lock',145:'Scroll Lock',
+    106:'Num *',107:'Num +',108:'Num ,',109:'Num -',110:'Num .',111:'Num /',
+    186:';',187:'=',188:',',189:'-',190:'.',191:'/',192:'`',219:'[',220:'\\',221:']',222:"'",226:'\\'};
+  const key=labels[vk]||((vk>=48&&vk<=57)||(vk>=65&&vk<=90)?String.fromCharCode(vk):
+    vk>=96&&vk<=105?`Num ${vk-96}`:vk>=112&&vk<=135?`F${vk-111}`:'');
+  return [mods&2?'Ctrl':'',mods&1?'Alt':'',mods&4?'Shift':'',mods&8?'Win':'',key].filter(Boolean).join(' + ');
 }
 
 const summonLabel=code=>shortcutLabel(code)||t('点击设置快捷键','Click to set shortcut');

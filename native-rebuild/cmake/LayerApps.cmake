@@ -2,8 +2,6 @@
 # Statements keep their original relative order; a library sits in the highest
 # layer any of its sources belong to.
 
-add_executable(LumeLauncher WIN32 apps/launcher/main.cpp platform/windows/lume_app.rc)
-
 add_executable(LumeShell WIN32 apps/shell/main.cpp platform/windows/lume_app.rc)
 
 # Metadata alone does not register identity. A trusted signed identity package
@@ -54,25 +52,21 @@ if(WIN32 AND MSVC AND LUME_NOTIFICATION_IDENTITY)
   endforeach()
 endif()
 
-add_executable(LumeMusicHost WIN32 apps/music-host/main.cpp platform/windows/lume_app.rc)
 
 add_executable(LumeSetupShutdown WIN32 apps/setup-shutdown/main.cpp platform/windows/lume_app.rc)
-target_link_libraries(LumeSetupShutdown PRIVATE lume-installer-shutdown lume-music-accounts shell32)
+target_link_libraries(LumeSetupShutdown PRIVATE lume-installer-shutdown shell32)
 if(MINGW)
   target_link_options(LumeSetupShutdown PRIVATE -static)
 endif()
 lume_enable_native_warnings(LumeSetupShutdown)
 
-foreach(target IN ITEMS LumeLauncher LumeShell LumeMusicHost)
-  if(MINGW)
-    target_link_options(${target} PRIVATE -static)
-  endif()
-  target_compile_definitions(${target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  lume_enable_native_warnings(${target})
-endforeach()
+if(MINGW)
+  target_link_options(LumeShell PRIVATE -static)
+endif()
+target_compile_definitions(LumeShell PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+lume_enable_native_warnings(LumeShell)
 target_link_libraries(LumeShell PRIVATE lume-core)
 target_link_libraries(LumeShell PRIVATE lume-platform-windows)
-target_link_libraries(LumeMusicHost PRIVATE lume-music-host-runtime lume-music-host-audio shell32 ole32)
 target_link_libraries(LumeShell PRIVATE lume-native-clock)
 add_dependencies(LumeShell lume-material-dll)
 
@@ -96,7 +90,7 @@ add_custom_target(lume-ui-assets ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LUME_WEBVIEW2_PACKAGE}/NOTICE.txt" "${CMAKE_BINARY_DIR}/WebView2-NOTICE.txt")
 add_dependencies(LumeShell lume-ui-assets)
 add_dependencies(lume-ui-integrity lume-ui-assets)
-add_dependencies(LumeShell LumeMinimizeHost)
+add_dependencies(LumeShell lume-minimize-animation-payload)
 add_custom_target(lume-taskbar-assets ALL
   COMMAND ${CMAKE_COMMAND}
     "-DTASKBAR_SOURCE=${lume_taskbar_source}"

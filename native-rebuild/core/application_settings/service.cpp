@@ -128,11 +128,13 @@ bool Service::Save(const Preferences& preferences, bool saveAutostart, bool rest
                  decoded.preferences.uiTheme != preferences.uiTheme ||
                  decoded.preferences.gamePrograms != preferences.gamePrograms ||
                  decoded.preferences.interfaceScale != preferences.interfaceScale ||
-                 decoded.preferences.updateReminders != preferences.updateReminders ||
+                 decoded.preferences.legacyUpdateReminders != preferences.legacyUpdateReminders ||
                  decoded.preferences.autostart != autostartIntent_)) {
                 Fail("preferences-save");
                 return false;
             }
+            // Another installation may still use this disk-only preference.
+            persisted.legacyUpdateReminders = decoded.preferences.legacyUpdateReminders;
             if (!saveAutostart) persisted.autostart = decoded.preferences.autostart;
         } else if (restoring && !initializeAutostart_) {
             Fail("preferences-save");
@@ -142,7 +144,7 @@ bool Service::Save(const Preferences& preferences, bool saveAutostart, bool rest
         if (!file_.WriteAtomically(EncodePreferences(persisted))) { Fail("preferences-save"); return false; }
     } catch (...) { Fail("preferences-save"); return false; }
     const bool actualAutostart = state_.preferences.autostart;
-    state_.preferences = preferences;
+    state_.preferences = persisted;
     state_.preferences.autostart = actualAutostart;
     autostartIntent_ = persisted.autostart;
     if (saveAutostart) initializeAutostart_ = false;
@@ -233,12 +235,6 @@ bool Service::SetAutostart(bool enabled) {
     if (!Ready()) return false;
     return ApplyAutostart(enabled, false);
 }
-bool Service::SetUpdateReminders(bool enabled) {
-    if (!Ready()) return false;
-    auto next = state_.preferences;
-    next.updateReminders = enabled;
-    return Save(next);
-}
 bool Service::SetWallpaperDirectory(const std::string& directory) {
     if (!Ready()) return false;
     if (directory.size() > 260) { Fail("wallpaper-directory-invalid"); return false; }
@@ -284,47 +280,6 @@ bool Service::ApplyAutostart(bool enabled, bool restoring) {
         Fail("autostart-rollback");
     }
     return false;
-}
-bool Service::BeginCheck() {
-    if (state_.busy) return false;
-    if (cancellation_ && cancellation_->cancelled) { Fail("cancelled"); return false; }
-    compatibleUpdate_ = false;
-    state_.busy = true;
-    operationError_.clear();
-    RefreshError();
-    state_.update = {"checking", {}, 0};
-    ++state_.revision;
-    return true;
-}
-void Service::FinishCheck(const ManifestResult& result) {
-    state_.busy = false;
-    state_.update = result.update;
-    operationError_ = result.error;
-    compatibleUpdate_ = (result.update.status == "available" && result.error.empty()) ||
-                        (result.update.status == "incompatible" && result.error == "update-disabled");
-    RefreshError();
-    ++state_.revision;
-}
-void Service::UnsupportedUpdate() {
-    state_.update.status = "incompatible";
-    if (compatibleUpdate_) {
-        Fail("update-disabled");
-    } else {
-        Fail("update-incompatible");
-    }
-}
-void Service::UpdateProgress(UpdateState update, std::string error) {
-    state_.busy = update.status == "downloading";
-    state_.update = std::move(update);
-    operationError_ = std::move(error);
-    RefreshError();
-    ++state_.revision;
-}
-void Service::CancelCheck() {
-    if (!state_.busy) return;
-    state_.busy = false;
-    state_.update.status = "error";
-    Fail("update-cancelled");
 }
 const Snapshot& Service::State() const noexcept { return state_; }
 }

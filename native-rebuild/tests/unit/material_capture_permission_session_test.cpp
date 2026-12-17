@@ -149,30 +149,29 @@ int main() {
     }
     {
         using lume::shell::NativeMaterialRequest;
-        using lume::shell::NativeMaterialTarget;
         Fake fake; Session session(fake.Ports());
-        NativeMaterialRequest note{NativeMaterialTarget::Note,true,"exact-note-id",source};
-        Expect(session.Defer(note,thread,false), "a typed note selection owns its own consent request");
+        NativeMaterialRequest frosted{true, source};
+        Expect(session.Defer(frosted,thread,false), "a native material selection owns its own consent request");
         fake.completions.back()(4);
         const auto result=session.Drain();
-        Expect(result&&result->native&&result->command==C::Invalid&&result->native->id=="exact-note-id"&&
-            result->native->target==NativeMaterialTarget::Note&&result->native->frosted&&result->native->source==source,
-            "typed completion preserves exact target, id, material and source without aliasing page commands");
-        session.Defer(note,thread,false);
+        Expect(result && result->native && result->command == C::Invalid && result->native->frosted &&
+               !result->native->acrylic && result->native->source == source,
+               "typed completion preserves material and source without aliasing page commands");
+        session.Defer(frosted,thread,false);
         session.Defer(C::DockNoMaterial,other,thread,false);
         fake.completions.back()(4);
         const auto page=session.Drain();
         Expect(page&&!page->native&&page->command==C::DockNoMaterial,
             "a later page selection replaces an outstanding typed selection");
         session.Defer(C::DockLiquidGlass,other,thread,false);
-        NativeMaterialRequest music{NativeMaterialTarget::MusicDesktop,false,"",source};
+        NativeMaterialRequest music{false,source};
         session.Defer(music,thread,false);
         fake.completions.back()(2);
         const auto native=session.Drain();
-        Expect(native&&native->native&&native->native->target==NativeMaterialTarget::MusicDesktop&&native->access==2,
+        Expect(native && native->native && native->native->source == source && !native->native->frosted && native->access == 2,
             "a typed selection replaces a page command and retains a denied result honestly");
         Expect(fake.requests==3, "cross-entry replacement does not create extra permission operations");
-        session.Defer(note,thread,false);session.Cancel();fake.completions.back()(4);
+        session.Defer(frosted,thread,false);session.Cancel();fake.completions.back()(4);
         Expect(!session.Drain(), "cancelled typed choices cannot be replayed by a late callback");
     }
     DestroyWindow(source); DestroyWindow(other);

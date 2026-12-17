@@ -39,19 +39,15 @@ int main() {
             Check(!ParseApplicationSettingsPageJson(std::wstring(L"{\"version\":1,\"scope\":\"app-settings\",\"action\":\"")+
                 action+L"\",\"value\":"+value+L"}"),"reject invalid scale commands");
     }
-    for (const auto* action : {L"snapshot", L"checkUpdate", L"downloadUpdate", L"installUpdate"}) {
-        Check(ParseApplicationSettingsPageJson(std::wstring(L"{\"version\":1,\"scope\":\"app-settings\",\"action\":\"") +
-            action + L"\"}").has_value(), "read-only actions contain no value");
-    }
+    Check(ParseApplicationSettingsPageJson(
+        LR"({"version":1,"scope":"app-settings","action":"snapshot"})").has_value(), "read-only settings request");
     Check(ParseApplicationSettingsPageJson(
         LR"({"version":1,"scope":"app-settings","action":"autostart","value":true})").has_value(), "autostart is boolean");
-    for (const auto* value : {L"true", L"false"}) {
-        const auto command = ParseApplicationSettingsPageJson(std::wstring(
-            L"{\"version\":1,\"scope\":\"app-settings\",\"action\":\"updateReminders\",\"value\":") + value + L"}");
-        Check(command && command->action == ApplicationSettingsAction::UpdateReminders &&
-              command->flag == (std::wstring_view(value) == L"true"), "update reminder preference is a typed boolean command");
-    }
     for (const auto* input : {
+        LR"({"version":1,"scope":"app-settings","action":"checkUpdate"})",
+        LR"({"version":1,"scope":"app-settings","action":"downloadUpdate"})",
+        LR"({"version":1,"scope":"app-settings","action":"installUpdate"})",
+        LR"({"version":1,"scope":"app-settings","action":"updateReminders","value":true})",
         LR"({"version":1,"scope":"app-settings","action":"language","value":"fr"})",
         LR"({"version":1,"scope":"app-settings","action":"uiTheme","value":"bright-red"})",
         LR"({"version":1,"scope":"app-settings","action":"language","value":true})",

@@ -13,9 +13,9 @@ const message=(fields={})=>{
   value.collections=fields.collections??[{id:'default',title:value.title,enabled:value.enabled,running:value.running,count:value.count}];
   return value;
 };
-test('temporarily hidden radial menu and notes stay out of catalogs and search',()=>{
-  assert.equal(modules.find(item=>item.id==='radial').hidden,true);
-  assert.equal(widgets.find(item=>item.id==='notes').hidden,true);
+test('retired features have no catalog entries or search results',()=>{
+  for(const id of ['minimize','radial','notes'])
+    assert.equal([...modules,...widgets].some(item=>item.id===id),false);
   const state=initialState();
   const desktop=catalog(state,false),widgetCatalog=catalog(state,true);
   assert.doesNotMatch(desktop,/轮盘菜单|Radial menu/);

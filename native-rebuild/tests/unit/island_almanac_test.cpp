@@ -1,6 +1,5 @@
 #include "apps/shell/dynamic_island_session.h"
 #include "platform/windows/dynamic_island/island_almanac_card.h"
-#include "platform/windows/dynamic_island/island_preview.h"
 #include "vendor/nlohmann/json.hpp"
 #include <objbase.h>
 #include <objidl.h>
@@ -81,30 +80,6 @@ int main(int argc,char** argv){
                   "rounded transparent corners and opaque paper body");
             if(!output.empty())Save(frame,output/(english?L"style-calendar-chinese-almanac-en.png":L"style-calendar-chinese-almanac.png"));
         }
-        IslandWindow window(GetModuleHandleW(nullptr),{});IslandDisplay display;
-        display.expandedWidgets={dynamic_island::ExpandedWidget::CalendarWeather};
-        const auto original=window.Preview(display,true);
-        display.calendarStyle=IslandCalendarStyle::ChineseAlmanac;
-        const auto almanac=window.Preview(display,true);
-        Check(almanac.width&&almanac.height&&almanac.pixels.pixels!=original.pixels.pixels&&!window.Handle(),"real island renderer selects the new card without creating a window");
-        for(const auto size:{IslandSize::Small,IslandSize::Standard,IslandSize::Large}){
-            display.size=size;const auto frame=window.Preview(display,true);
-            Check(frame.pixels.pixels.size()==static_cast<std::size_t>(frame.width)*frame.height&&frame.height>frame.width*.8f,"all island sizes retain the complete calendar card");
-        }
-        display.size=IslandSize::Standard;
-        const auto single=window.Preview(display,true);
-        display.expandedWidgets={dynamic_island::ExpandedWidget::Clock,dynamic_island::ExpandedWidget::CalendarWeather,dynamic_island::ExpandedWidget::Music};
-        const auto combined=window.Preview(display,true);
-        Check(combined.width>single.width&&combined.height==single.height&&!window.Handle(),"mixed widget row centers shorter modules beside the complete almanac");
-        if(!output.empty()){
-            Save(single.pixels,output/L"island-almanac-single.png");
-            Save(combined.pixels,output/L"island-almanac-combined.png");
-            IslandPreviewRenderer renderer;
-            const auto scene=renderer.Render(combined,display,{});
-            Check(scene.width==960&&scene.height==300,"production island preview scene fits standard-size mixed row");
-            Save(scene,output/L"island-almanac-scene.png");
-        }
-        window.ReleasePreview();
     }
     Gdiplus::GdiplusShutdown(token);CoUninitialize();
     std::cout<<"PASS Chinese almanac data, protocol, persistence, rollback and native island rendering\n";

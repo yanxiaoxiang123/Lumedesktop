@@ -34,16 +34,6 @@ struct Samples {
                 {"over_16_ms", std::count_if(sorted.begin(), sorted.end(), [](double v) { return v > 16; })}};
     }
 };
-std::string Hash(const WidgetBitmap& frame) {
-    std::uint64_t value = 14695981039346656037ull;
-    for (auto pixel : frame.pixels) for (unsigned shift : {0u, 8u, 16u, 24u}) {
-        value ^= (pixel >> shift) & 255u;
-        value *= 1099511628211ull;
-    }
-    std::ostringstream out;
-    out << std::hex << std::setfill('0') << std::setw(16) << value;
-    return out.str();
-}
 bool Save(const WidgetBitmap& frame, const std::filesystem::path& path) {
     if (frame.pixels.empty()) return false;
     Gdiplus::Bitmap image(frame.width, frame.height, static_cast<INT>(frame.width * 4), PixelFormat32bppPARGB,
@@ -79,112 +69,6 @@ void Inputs(IslandWindow& island) {
     todos.hasTodos = [](calendar::Date) { return true; };
     todos.writable = [] { return true; };
     island.SetTodoSource(std::move(todos));
-}
-Json Previews(const std::filesystem::path& root) {
-    // Preview has an intentionally moving demo song. Use static weather/todo
-    // widgets for byte-for-byte comparisons; real HWND music below is paused.
-    IslandWindow island(GetModuleHandleW(nullptr), {});
-    Inputs(island);
-    Json frames = Json::array();
-    Samples rendering;
-    for (const auto shape : {IslandShape::Standard, IslandShape::Capsule})
-      for (const auto size : {IslandSize::Small, IslandSize::Standard, IslandSize::Large})
-        for (const auto material : {IslandMaterial::None, IslandMaterial::Liquid, IslandMaterial::Frosted}) {
-            IslandDisplay display;
-            display.autoHide = false;
-            display.shape = shape;
-            display.size = size;
-            display.material = material;
-            display.leftWidget = dynamic_island::CompactWidget::Weather;
-            display.rightWidget = dynamic_island::CompactWidget::TemperatureRange;
-            display.expandedWidgets = {dynamic_island::ExpandedWidget::CalendarWeather, dynamic_island::ExpandedWidget::Todos};
-            display.animationSpeed = static_cast<IslandAnimationSpeed>(static_cast<int>(size));
-            display.bounce = static_cast<IslandBounce>(static_cast<int>(size));
-            island.ReleasePreview();
-            const auto prefix = std::to_string(static_cast<int>(shape)) + "-" + std::to_string(static_cast<int>(size)) + "-" +
-                                std::to_string(static_cast<int>(material));
-            const auto capture = [&](bool expanded, float advance, const std::string& label, bool image) {
-                const auto start = Now();
-                const auto frame = island.Preview(display, expanded, advance);
-                rendering.Add(Now() - start);
-                if (!frame.width || !frame.height || frame.pixels.pixels.empty()) throw std::runtime_error("empty preview frame");
-                frames.push_back({{"case", prefix + "-" + label}, {"width", frame.width}, {"height", frame.height},
-                    {"radius", frame.cornerRadius}, {"shape", frame.shapeMix}, {"top", frame.topOffset},
-                    {"animating", frame.animating}, {"hash", Hash(frame.pixels)}});
-                if (image && !Save(frame.pixels, root / (prefix + "-" + label + ".png"))) throw std::runtime_error("preview save failed");
-            };
-            capture(false, 0, "compact", size == IslandSize::Standard && material == IslandMaterial::None);
-            for (int step = 0; step < 6; ++step) capture(true, .04f, "open-" + std::to_string(step), step == 2 && size == IslandSize::Standard && material == IslandMaterial::None);
-            capture(true, 0, "expanded", size == IslandSize::Standard);
-            for (int step = 0; step < 6; ++step) capture(false, .04f, "close-" + std::to_string(step), false);
-        }
-    island.ReleasePreview();
-    return {{"frames", frames}, {"render", rendering.Report()}};
-}
-void ValidFrame(const IslandPreviewFrame& frame) {
-    if (!frame.width || !frame.height || frame.pixels.width != frame.width || frame.pixels.height != frame.height ||
-        frame.pixels.pixels.size() != static_cast<std::size_t>(frame.width) * frame.height ||
-        !std::isfinite(frame.cornerRadius) || !std::isfinite(frame.shapeMix) || !std::isfinite(frame.topOffset) ||
-        std::none_of(frame.pixels.pixels.begin(), frame.pixels.pixels.end(), [](std::uint32_t value) { return value != 0; }))
-        throw std::runtime_error("empty or invalid matrix frame");
-}
-Json MotionMatrix() {
-    Json cases = Json::array();
-    unsigned totalFrames = 0;
-    for (const auto shape : {IslandShape::Standard, IslandShape::Capsule})
-      for (const auto speed : {IslandAnimationSpeed::Slow, IslandAnimationSpeed::Normal, IslandAnimationSpeed::Fast})
-        for (const auto bounce : {IslandBounce::Subtle, IslandBounce::Normal, IslandBounce::Bouncy}) {
-            IslandWindow island(GetModuleHandleW(nullptr), {}), reference(GetModuleHandleW(nullptr), {});
-            Inputs(island);
-            Inputs(reference);
-            IslandDisplay display;
-            display.autoHide = false;
-            display.shape = shape;
-            display.size = IslandSize::Small;
-            display.animationSpeed = speed;
-            display.bounce = bounce;
-            display.leftWidget = dynamic_island::CompactWidget::Weather;
-            display.rightWidget = dynamic_island::CompactWidget::TemperatureRange;
-            display.expandedWidgets = {dynamic_island::ExpandedWidget::CalendarWeather, dynamic_island::ExpandedWidget::Todos};
-            Json frames = Json::array();
-            const auto capture = [&](bool expanded, float advance, const std::string& phase) {
-                const auto frame = island.Preview(display, expanded, advance);
-                ValidFrame(frame);
-                ++totalFrames;
-                frames.push_back({{"phase", phase}, {"width", frame.width}, {"height", frame.height},
-                    {"radius", frame.cornerRadius}, {"shape", frame.shapeMix}, {"top", frame.topOffset},
-                    {"animating", frame.animating}, {"hash", Hash(frame.pixels)}});
-                return frame;
-            };
-            capture(false, 0, "initial");
-            for (int step = 0; step < 4; ++step) capture(true, .016f, "open");
-            for (int step = 0; step < 3; ++step) capture(false, .016f, "reverse");
-            display.shape = shape == IslandShape::Standard ? IslandShape::Capsule : IslandShape::Standard;
-            display.size = IslandSize::Large;
-            for (int step = 0; step < 4; ++step) capture(true, .016f, "morph-and-grow");
-            display.size = IslandSize::Small;
-            for (int step = 0; step < 3; ++step) capture(false, .016f, "reverse-and-shrink");
-            display.shape = shape;
-            display.size = IslandSize::Standard;
-            IslandPreviewFrame final;
-            unsigned settleFrames = 0;
-            do { final = capture(true, .05f, "settle-open"); ++settleFrames; } while (final.animating && settleFrames < 180);
-            const auto expectedOpen = reference.Preview(display, true);
-            ValidFrame(expectedOpen);
-            const auto equal = [](const IslandPreviewFrame& a, const IslandPreviewFrame& b) {
-                return a.width == b.width && a.height == b.height && a.cornerRadius == b.cornerRadius &&
-                    a.shapeMix == b.shapeMix && a.topOffset == b.topOffset && a.pixels.pixels == b.pixels.pixels;
-            };
-            if (final.animating || !equal(final, expectedOpen)) throw std::runtime_error("matrix opening did not converge to original settled geometry/pixels");
-            settleFrames = 0;
-            do { final = capture(false, .05f, "settle-close"); ++settleFrames; } while (final.animating && settleFrames < 180);
-            const auto expectedClosed = reference.Preview(display, false);
-            ValidFrame(expectedClosed);
-            if (final.animating || !equal(final, expectedClosed)) throw std::runtime_error("matrix closing did not converge to original settled geometry/pixels");
-            cases.push_back({{"shape", static_cast<int>(shape)}, {"speed", static_cast<int>(speed)},
-                             {"bounce", static_cast<int>(bounce)}, {"converged", true}, {"frames", frames}});
-        }
-    return {{"case_count", cases.size()}, {"frame_count", totalFrames}, {"cases", cases}};
 }
 void Pump(unsigned duration, Samples& dispatch, Samples& frameDispatch) {
     const auto end = GetTickCount64() + duration;
@@ -342,14 +226,11 @@ int wmain(int argc, wchar_t** argv) {
         std::filesystem::create_directories(root);
         const auto start = Now();
         Json report;
-        report["preview"] = Previews(root);
         report["runtime"] = Runtime(root);
-        report["motion_matrix"] = MotionMatrix();
         report["display_events"] = DisplayEvents();
         report["elapsed_ms"] = Now() - start;
         std::ofstream(root / "report.json") << report.dump(2);
-        std::cout << "frames=" << report["preview"]["frames"].size() << " elapsed_ms=" << report["elapsed_ms"]
-                  << " preview=" << report["preview"]["render"].dump() << " runtime=" << report["runtime"].dump() << '\n';
+        std::cout << "elapsed_ms=" << report["elapsed_ms"] << " runtime=" << report["runtime"].dump() << '\n';
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     Gdiplus::GdiplusShutdown(token);
     CoUninitialize();

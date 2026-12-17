@@ -12,9 +12,7 @@ inline constexpr uint32_t None=0;          // The defaults; nothing can change t
 inline constexpr uint32_t Dock=1;          // Also the launchpad and the control centre it opens.
 inline constexpr uint32_t DynamicIsland=2;
 inline constexpr uint32_t Calendar=3;      // Also its popups.
-inline constexpr uint32_t Notes=4;
 inline constexpr uint32_t Organizer=5;
-inline constexpr uint32_t Radial=6;
 inline constexpr uint32_t Music=7;
 inline constexpr uint32_t Weather=8;
 inline constexpr uint32_t Almanac=9;
@@ -48,8 +46,8 @@ constexpr uint32_t SlotOf(uint32_t scope) {
 }
 struct Name { uint32_t scope; std::string_view key; };
 inline constexpr Name Names[]={
-    {Dock,"dock"},{DynamicIsland,"dynamicIsland"},{Calendar,"calendar"},{Notes,"notes"},
-    {Organizer,"organizer"},{Radial,"radial"},{Music,"music"},{Weather,"weather"},
+    {Dock,"dock"},{DynamicIsland,"dynamicIsland"},{Calendar,"calendar"},
+    {Organizer,"organizer"},{Music,"music"},{Weather,"weather"},
     {Almanac,"almanac"},{Performance,"performance"},{TodayTodo,"todayTodo"},{Clock,"clock"},
     {Pomodoro,"pomodoro"},{Countdown,"countdown"},{Moments,"moments"},
 };

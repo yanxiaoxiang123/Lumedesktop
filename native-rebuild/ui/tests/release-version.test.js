@@ -6,7 +6,7 @@ const version = '1.1.7';
 const numericVersion = '1,1,7,0';
 const read = relative => fs.readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
 
-test('build and update policy identify the 1.1.7 release', () => {
+test('build and local version identify the 1.1.7 release', () => {
   assert.equal(read('CMakeLists.txt').match(/project\(LumeNativeRebuild VERSION ([\d.]+)/)?.[1], version);
   assert.equal(read('core/application_settings/application_settings.h').match(/CurrentVersion\[\] = "([\d.]+)"/)?.[1], version);
 });
@@ -32,13 +32,10 @@ test('installer and package outputs cannot overwrite the accepted old installer'
   assert.doesNotMatch(script, /LumeSetup-1\.0\.2\.1/);
 });
 
-test('settings, preview and HTTP client identities use the new release', () => {
+test('settings and HTTP client identities use the new release', () => {
   for (const relative of [
     'ui/application-settings.js',
-    'platform/windows/native_home_window.cpp',
-    'platform/windows/application_settings/update_transport.cpp',
     'platform/windows/weather/weather_http.cpp',
-    'platform/windows/wallpaper/download.cpp',
     'core/weather/weather_provider.cpp',
     'core/weather/weather_location.cpp'
   ]) {

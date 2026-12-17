@@ -172,7 +172,7 @@ int main() {
     {
         Collector wallpaper;
         wallpaper.RecordMessage(Json{{"version",1},{"type","wallpaper-state"},{"status","idle"},
-            {"loadStatus","loaded"},{"catalogStatus","ready"},{"catalogError",""},
+            {"loadStatus","loaded"},
             {"playerAvailable",true},{"pauseFullscreen",true},
             {"displays",Json::array({Json{{"state","failed"},{"error","mpv-exited"},
                 {"path","C:\\Users\\private\\video.mp4"},{"title","Private wallpaper"}}})}});

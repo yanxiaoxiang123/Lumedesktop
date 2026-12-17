@@ -7,7 +7,7 @@ This file is included in the staged UI assets.
 
 ## Font Awesome Free 7.1.0
 
-Icons: `faArrowLeft`, `faDownload`, `faTrashCan`, `faHeart`, `faCropSimple`,
+Icons: `faArrowLeft`, `faTrashCan`, `faCropSimple`,
 `faHardDrive`, `faClock`.
 
 Author: Fonticons, Inc. <https://fontawesome.com>

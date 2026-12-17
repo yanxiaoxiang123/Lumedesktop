@@ -15,7 +15,6 @@ struct IslandReminderNotice {
     std::string id;
     std::wstring title, body;
     IslandReminderKind kind = IslandReminderKind::Water;
-    std::string style = "default";
 };
 struct IslandReminderTick {
     std::uint64_t nowMs = 0;       // monotonic, e.g. GetTickCount64()

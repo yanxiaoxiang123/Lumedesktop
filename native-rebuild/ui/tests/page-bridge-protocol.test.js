@@ -6,7 +6,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createBridge} from '../bridge.js';
-import {validRadialShortcut} from '../radial.js';
 import {validExpandedLayout} from '../expanded-widgets.js';
 
 const source = readFileSync(new URL('../../core/ui/page_bridge.cpp', import.meta.url), 'utf8');
@@ -23,16 +22,17 @@ const numeric = [...source.matchAll(/\{L"(v1\|[^"]*\|)",(\d+),(\d+|dynamic_islan
 const delay = source.match(/delayPrefix = L"(v1\|[^"]*\|)";[\s\S]*?if \(delay < (\d+) \|\| delay > (\d+)\)/);
 numeric.push({prefix: delay[1], min: Number(delay[2]), max: Number(delay[3])});
 // Drops carry files and go through postMessageWithAdditionalObjects, not send().
-const dropMessages = ['v1|wallpaper|dropFiles', 'v1|music|dropFiles'];
+const dropMessages = ['v1|wallpaper|dropFiles'];
 
+const maxNumberDigits = Number(source.match(/number\.empty\(\)\|\|number\.size\(\)>(\d+)/)[1]);
 const hostAccepts = message => exact.has(message) || numeric.some(({prefix, min, max}) => {
   if (!message.startsWith(prefix)) return false;
   const digits = message.slice(prefix.length);
-  if (!/^(0|[1-9]\d{0,3})$/.test(digits)) return false;
+  if (digits.length > maxNumberDigits || !/^(0|[1-9]\d*)$/.test(digits)) return false;
   const value = Number(digits);
   if (value < min || value > max) return false;
   if (prefix === 'v1|dock|summonShortcut|') return hostSummonShortcut(value);
-  return prefix !== 'v1|radial|shortcut|' || hostRadialShortcut(value);
+  return true;
 });
 
 // Evaluate the same shortcut predicates as the native host.
@@ -41,7 +41,6 @@ function shortcutPredicate(cpp, pattern) {
     .replace('code / 256', 'Math.trunc(code / 256)');
   return new Function('code', body);
 }
-const hostRadialShortcut = shortcutPredicate(source, /bool ValidRadialShortcut\(int code\) noexcept \{([\s\S]*?)\n\}/);
 const dockSource = readFileSync(new URL('../../core/dock/dock_model.cpp', import.meta.url), 'utf8');
 const hostSummonShortcut = shortcutPredicate(dockSource, /bool ValidSummonShortcut\(unsigned code\) noexcept \{([\s\S]*?)\n\}/);
 
@@ -70,22 +69,17 @@ test('numeric ranges agree at and beyond both ends', () => {
   for (const {prefix, min, max} of numeric) {
     // Per-style settings carry an extra word: v1|spectrum|blocks|barWidth|9.
     const words = prefix.split('|').slice(1, -1);
-    if (words[0] === 'radial' || prefix === 'v1|dock|summonShortcut|') continue;  // checked value by value below
+    if (prefix === 'v1|dock|summonShortcut|') continue;  // checked value by value below
+    // Style values arrive from HTML select controls as decimal strings.
+    const asInput = value => words[1] === 'style' ? String(value) : value;
     for (const value of [min, max]) {
-      const message=pageSends([...words, value]);
+      const message=pageSends([...words, asInput(value)]);
       if(prefix==='v1|dynamicIsland|expandedLayout|') {
         assert.equal(message!==null,validExpandedLayout(value),prefix+value);
         if(message!==null)assert.equal(hostAccepts(message),true,message);
       } else assert.equal(message,prefix+value,prefix+value);
     }
-    for (const value of [min - 1, max + 1]) assert.equal(pageSends([...words, value]), null, prefix + value);
-  }
-});
-
-test('radial shortcuts agree for every code', () => {
-  for (let code = -1; code <= 4096; ++code) {
-    assert.equal(validRadialShortcut(code), code >= 1 && code <= 4095 && hostRadialShortcut(code), String(code));
-    assert.equal(pageSends(['radial', 'shortcut', code]) !== null, hostAccepts(`v1|radial|shortcut|${code}`), String(code));
+    for (const value of [min - 1, max + 1]) assert.equal(pageSends([...words, asInput(value)]), null, prefix + value);
   }
 });
 
@@ -134,9 +128,9 @@ test('settings page controls use the host ranges', () => {
   const host = Object.fromEntries(numeric.map(({prefix, min, max}) => [prefix, [min, max]]));
   const found = [];
   const expect = (where, prefix, min, max) => found.push({where, prefix, actual: [Number(min), Number(max)]});
-  const dock = read('dock.js'), organizer = read('organizer.js'), minimize = read('minimize.js'),
-    icons = read('desktop-icons.js'), controls = read('component-settings-commands.js');
-  const dockKey = {'dock-icon-scale': 'iconScale', 'dock-bottom-offset': 'bottomOffset', 'dock-icon-spacing': 'iconSpacing',
+  const dock = read('dock.js'), organizer = read('organizer.js'),
+    icons = read('desktop-icons.js');
+  const dockKey = {'dock-animation-duration': 'animationDuration', 'dock-icon-scale': 'iconScale', 'dock-bottom-offset': 'bottomOffset', 'dock-icon-spacing': 'iconSpacing',
     'dock-position-offset': 'positionOffset', 'dock-reflection-ratio': 'reflectionRatio', 'dock-reflection-transparency': 'reflectionTransparency',
     'dock-launchpad-scale': 'launchpadScale', 'dock-launchpad-icon-scale': 'launchpadIconScale'};
   for (const m of dock.matchAll(/rangeControl\('([\w-]+)',t\([^)]*\),[^,]+,(\d+),(\d+),/g))
@@ -145,20 +139,12 @@ test('settings page controls use the host ranges', () => {
     expect(`dock.js sync ${m[1]}`, `v1|dock|${dockKey[m[1]]}|`, m[2], m[3]);
   for (const m of dock.matchAll(/inRange\(message\.(\w+),(\d+),(\d+)\)/g))
     if (host[`v1|dock|${m[1]}|`]) expect(`dock.js state ${m[1]}`, `v1|dock|${m[1]}|`, m[2], m[3]);
-  const spacing = dock.match(/dockIconSpacings=Array\.from\(\{length:(\d+)\},\(_,index\)=>(\d+)\+index\)/);
-  expect('dock.js spacing list', 'v1|dock|iconSpacing|', spacing[2], Number(spacing[2]) + Number(spacing[1]) - 1);
   for (const [id,key,label] of [['organizer-icon-scale','iconScale','icon scale'],
     ['organizer-icon-spacing','iconSpacing','icon spacing']]) {
     const range=organizer.match(new RegExp(`ettingsRange\\((?:root,)?'${id}',[^]*?\\?\\?\\d+,(\\d+),(\\d+),`));
     assert.ok(range,`organizer.js declares ${label} range`);
     expect(`organizer.js ${label}`, `v1|organizer|${key}|`, range[1], range[2]);
   }
-  for (const m of minimize.matchAll(/'(durationMs|unhideDurationMs)',(\d+),(\d+)\)/g))
-    expect(`minimize.js ${m[1]}`, `v1|minimize|${m[1]}|`, m[2], m[3]);
-  const duration = controls.match(/const min=key==='durationMs'\?(\d+):(\d+),max=key==='durationMs'\?(\d+):(\d+);/);
-  assert.ok(duration,'component number controller declares both duration limits');
-  expect('component durationMs', 'v1|minimize|durationMs|', duration[1], duration[3]);
-  expect('component unhideDurationMs', 'v1|minimize|unhideDurationMs|', duration[2], duration[4]);
   const delay = icons.match(/id="icons-delay" type="number" min="(\d+)" max="(\d+)"/);
   expect('desktop-icons.js delay', 'v1|icons|delay|', delay[1], delay[2]);
   assert.ok(found.length >= 19, `controls found: ${found.length}`);

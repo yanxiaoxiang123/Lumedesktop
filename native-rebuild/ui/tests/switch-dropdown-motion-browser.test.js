@@ -9,7 +9,7 @@ import {defaultIslandNotificationPreferences} from '../island-notifications-prot
 function installHost({defaults,theme}) {
   const listeners=new Set(),commands=[];
   let settings={version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:theme,interfaceScale:68,
-    performanceSettings:{fullscreenBehavior:'ignore',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
+    performanceSettings:{fullscreenBehavior:'ignore',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:''};
   let dock={version:1,type:'dock-state',enabled:false,running:false,material:'liquid-glass',reflection:false,
     systemTray:false,iconScale:95,position:50,positionMode:'center',positionOffset:0,bottomOffset:0,iconSpacing:16,
     pinned:0,added:0,launchpadScale:100,launchpadIconScale:100,materialStatus:'inactive',loadStatus:'loaded',error:'',result:'snapshot',saved:false};
@@ -27,8 +27,8 @@ function installHost({defaults,theme}) {
       commands.push(command);
       if(command==='v1|ready')queueMicrotask(()=>{
         [settings,dock,island,notifications,{version:1,type:'wallpaper-state',revision:1,status:'idle',error:'',loadStatus:'fresh',
-          playerAvailable:true,catalogStatus:'ready',catalogError:'',likedIds:[],catalog:[],library:[],displays:[],
-          download:{id:'',status:'idle',received:0,total:0,error:''},pauseFullscreen:false}].forEach(emit);
+          playerAvailable:true,library:[],displays:[],
+          pauseFullscreen:false}].forEach(emit);
       });
       if(typeof command==='string'&&command.startsWith('v1|dock|'))setTimeout(()=>{
         const [,,key,raw]=command.split('|');dock={...dock,[key]:raw==='true',result:'applied',saved:true};

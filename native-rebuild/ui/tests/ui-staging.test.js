@@ -25,11 +25,16 @@ test('UI staging excludes browser evidence and removes artifacts from incrementa
   };
   const included=['index.html','app.js','assets/icons/example.png','assets/sources/example.md',
     'assets/fonts/lume/inter.css','assets/fonts/lume/Inter-OFL.txt',
-    'vendor/notes-editor/LICENSE.txt','music-visualizers/reference/runtime.js'];
-  const excluded=['build-artifacts/screenshots/new.png','test-results/example.png','playwright-report/report.html',
+    'assets/icons/lume-rounded-v1/example-64.png','music-desktop.js'];
+  const retired=['vendor/notes-editor/LICENSE.txt','vendor/notes-editor/editor.js','notes.js','notes.css',
+    'radial.js','radial.css','minimize.js','compact-widgets.js','compact-widget-thumbnails.js',
+    'island-preview-controller.js','dynamic-island-preview.html','assets/island-preview/test.webp',
+    'assets/icons/lume-rounded-v1/example-256.png','assets/notifications/off-work-squidward.png',
+    'assets/notifications/off-work-squidward.wav','assets/notifications/lume.png','daily-update-reminder.js','lume-modal.js'];
+  const excluded=[...retired,'build-artifacts/screenshots/new.png','test-results/example.png','playwright-report/report.html',
     'coverage/report.js','.cache/example.png','tests/fixture.js','tools/probe.js','node_modules/example/index.js',
     'music-visualizers/reference/verification/frame.png','music-effects/rain/evidence/frame.png',
-    'music-visualizers/reference/source/editor.js'];
+    'music-visualizers/reference/source/editor.js','music.js','music.css','music.html','assets/music/forest.webp'];
   for(const relative of [...included,...excluded])await put(source,relative);
   run();
   const manifest=await readFile(path.join(destination,'payload-manifest.txt'),'utf8');
@@ -40,7 +45,9 @@ test('UI staging excludes browser evidence and removes artifacts from incrementa
     await assert.rejects(access(path.join(destination,relative)),{code:'ENOENT'});
     assert.ok(!integrity.includes(relative),'compiled integrity manifest excludes development files');
   }
-  const stale=['build-artifacts/old-browser/frame.png','music-visualizers/reference/verification/stale.png'];
+  const stale=[...retired,'build-artifacts/old-browser/frame.png','music-visualizers/reference/verification/stale.png',
+    'music.js','music.html','music-provider-account.js','music-provider-qr/vendor.js','assets/music/forest.webp',
+    'account.js','settings-account-protocol.js','assets/black-texture.webp','assets/sources/settings-account-icons.md'];
   for(const relative of stale)await put(destination,relative,'stale evidence');
   await put(source,'build-artifacts/new-browser/extra.png');
   run();

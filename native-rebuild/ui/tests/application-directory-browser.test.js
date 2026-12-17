@@ -13,7 +13,7 @@ test('data folder cancellation, pending migration, errors and applied path in th
       await page.addInitScript(dataDirectory=>{
         const listeners=new Set(),commands=[];
         let state={version:1,type:'app-settings-state',revision:1,language:'zh-CN',autostart:false,busy:false,error:'',
-          dataDirectory,wallpaperDirectory:'D:\\Lume\\Wallpapers',update:{status:'idle',version:'',progress:0},
+          dataDirectory,wallpaperDirectory:'D:\\Lume\\Wallpapers',
           performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',
             powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,
             displayPausePolicy:'per-display',algorithm:'grid'}};

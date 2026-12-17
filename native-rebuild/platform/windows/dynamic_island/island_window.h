@@ -34,21 +34,9 @@ struct IslandNotification {
     // New messages from one app refresh its capsule instead of building up
     // a queue of stale generic alerts. Empty keeps independent notices.
     std::string coalesceKey{};
-    // A scheduled voice reminder must start on arrival rather than waiting
-    // behind an unrelated capsule. Ordinary notifications keep FIFO behavior.
-    bool immediate = false;
     unsigned durationMs = 10000;
-    // UI-thread visibility lease. All-screen mirrors share one voice owner.
-    std::function<void(bool)> presented{};
-    // Current normalized PCM amplitude; empty for silent/default styles.
-    std::function<float()> audioLevel{};
-    std::function<bool()> audioPlaying{};
-    // Shared voice owner selects captions from the actual audio device position.
-    std::function<std::wstring()> voiceCaption{};
     // Invoked once when this capsule starts, including after waiting in the queue.
     std::function<void()> shown{};
-    // Callers with their own retry policy may decline queueing behind another notice.
-    bool requireImmediate = false;
 };
 enum class IslandSize { Small, Standard, Large };
 enum class IslandShape { Standard, Capsule };
@@ -59,7 +47,6 @@ enum class IslandCountdownStyle { Standard, Violet };
 enum class IslandPage { Music, Reminder, Clipboard, Files, History };
 struct IslandHistoryEntry {
     std::wstring source, title, body, time;
-    bool update = false;
     std::uint64_t id = 0;
     std::string icon{};
 };
@@ -138,16 +125,6 @@ inline bool operator==(const IslandDisplay& a, const IslandDisplay& b) {
            a.countdownBackgroundAlpha == b.countdownBackgroundAlpha && a.countdownSolidAlpha == b.countdownSolidAlpha;
 }
 inline bool operator!=(const IslandDisplay& a, const IslandDisplay& b) { return !(a == b); }
-struct IslandPreviewFrame {
-    WidgetBitmap pixels;
-    unsigned width=0,height=0;
-    float cornerRadius=0;
-    float shapeMix=0,topOffset=0;
-    float contentScale=1;
-    bool animating=false;
-    std::uint32_t accent=0;
-};
-
 // UI-thread window. Owns only drawing, input and short-lived animation timers.
 // It never activates, hooks the mouse only while expanded (to collapse on an
 // outside click), hides at once when a fullscreen application or game is in
@@ -198,13 +175,8 @@ public:
     bool Shown() const;
     // Copy the actual composed foreground for rendering verification.
     WidgetBitmap Frame() const;
-    // Same drawing code, isolated canvas: no HWND, timers, hooks or live state changes.
-    IslandPreviewFrame Preview(const IslandDisplay&,bool expanded,float advanceSeconds=0);
-    void ReleasePreview();
     // Latest sample used by the compact widgets.
     std::optional<performance::Snapshot> PerformanceReading() const;
-    // Real current readings for the chooser, never sample/demo values.
-    std::wstring CompactReadings();
     // Verification: completes running animations immediately.
     void Settle();
 private:

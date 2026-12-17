@@ -211,7 +211,7 @@ struct Probe {
                 Record("fault-recovery-timeout");app->Exit();
             }
         }else if(stage==3&&GetTickCount64()-at>=dwell) {
-            app->Open(lume::shell::ManagerPage::Home);stage=4;
+            app->Open(lume::shell::ManagerPage::Default);stage=4;
         }else if(stage==4&&app->ManagerReady()) {
             Check(screen.value("wallpaperId",std::string{})==second&&screen.value("fit",std::string{})=="contain",
                 "reopened manager receives actual persisted wallpaper state");
@@ -261,29 +261,8 @@ int main(int argc,char** argv) {
     const auto fixture=fs::absolute(fs::u8path(argv[2]));
     lume::wallpaper::LibraryResult first,second;
     Json fixtureEvidence={{"source",fixture.u8string()},{"offscreen",true}};
-    if(fs::is_directory(fixture)) {
-        lume::wallpaper::Library source(fixture.u8string());
-        Check(source.Load().ok,"load verified encrypted official fixture metadata");
-        const auto entry=std::find_if(source.Items().begin(),source.Items().end(),[](const auto& item){
-            return item.protectedMedia&&item.item.kind==lume::wallpaper::MediaKind::Video;
-        });
-        if(entry==source.Items().end()){Check(false,"official fixture contains an encrypted video");return 1;}
-        fs::create_directories(fs::u8path(library.Root())/"media");
-        fs::copy_file(fixture/"cache-key.bin",fs::u8path(library.Root())/"cache-key.bin");
-        auto item=entry->item;
-        const auto firstPath=fs::u8path(library.Root())/"media"/(item.id+".apk");
-        fs::copy_file(fs::u8path(entry->localPath),firstPath);
-        first=library.RegisterDownload(item,firstPath.u8string());
-        item.id="verified-switch";
-        const auto secondPath=fs::u8path(library.Root())/"media"/(item.id+".apk");
-        fs::copy_file(fs::u8path(entry->localPath),secondPath);
-        second=library.RegisterDownload(item,secondPath.u8string());
-        fixtureEvidence["encrypted"]=true;fixtureEvidence["width"]=item.width;
-        fixtureEvidence["height"]=item.height;fixtureEvidence["mediaBytes"]=item.sizeBytes;
-    }else {
-        first=library.ImportLocal(fixture.u8string());second=library.ImportLocal(fixture.u8string());
-        fixtureEvidence["encrypted"]=false;
-    }
+    first=library.ImportLocal(fixture.u8string());second=library.ImportLocal(fixture.u8string());
+    fixtureEvidence["encrypted"]=false;
     Check(first.ok&&second.ok,"import real media for desktop integration");
     if(!passed)return 1;
     const auto& bounds=displays.front().bounds;
@@ -342,7 +321,7 @@ int main(int argc,char** argv) {
     lume::shell::DesktopApplication app(GetModuleHandleW(nullptr),std::move(options));probe.app=&app;
     active=&probe;const auto timer=SetTimer(nullptr,0,50,Tick);
     Check(timer!=0,"start integration observer");
-    app.Open(lume::shell::ManagerPage::Home);
+    app.Open(lume::shell::ManagerPage::Default);
     const auto result=app.Run();
     KillTimer(nullptr,timer);active=nullptr;
     Check(result==0&&probe.stage==7,"complete WebView playback and native component lifecycle");

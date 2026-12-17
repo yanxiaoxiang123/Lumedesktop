@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isWindowDragTarget } from "../window-interaction.js";
-import { home, catalog, library, search, wallpaperDetail } from "../pages.js";
+import { catalog, library, search, wallpaperDetail } from "../pages.js";
 import { initialState } from "../state.js";
 import { settingsFrame } from "../settings-frame.js";
 
@@ -40,21 +40,19 @@ function expectTargets(root, selectors, expected) {
   }
 }
 
-function wallpaperState(view = "home") {
+function wallpaperState(view = "wallpaperLocal") {
   const state = initialState();
   const item = {
-    id: "official-1", title: "Wallpaper", kind: "video",
-    thumbnail: "https://static.lumedesktop.com/cover.jpg",
-    url: "https://static.lumedesktop.com/wallpaper.mp4",
-    width: 1920, height: 1080, bytes: 1024, libraryId: "",
+    id: "local-1", title: "Wallpaper", kind: "video",
+    thumbnail: "https://lume-wallpaper.local/cover.jpg",
+    url: "https://lume-wallpaper.local/wallpaper.mp4",
+    width: 1920, height: 1080, bytes: 1024, missing: false,
   };
   state.view = view;
   state.query = view === "search" ? "Wallpaper" : "";
   state.wallpaperStatus = "ready";
-  state.wallpaper.catalogStatus = "ready";
-  state.wallpaper.catalog = [item, { ...item, id: "official-2" }];
-  state.wallpaper.library = [{ ...item, id: "local-1", missing: false }];
-  state.wallpaperSelection = { source: "official", id: item.id };
+  state.wallpaper.library = [item];
+  state.wallpaperSelection = { source: "local", id: item.id };
   state.wallpaper.displays = [{
     id: "1", name: "Display", width: 1920, height: 1080, primary: true,
     wallpaperId: "", state: "stopped", fit: "cover", volume: 0,
@@ -64,27 +62,12 @@ function wallpaperState(view = "home") {
 
 test("non-DOM values cannot start a window drag", () => {
   for (const target of [
-    null, undefined, 0, "HomeRoot", {}, { closest: () => null },
+    null, undefined, 0, "wallpaper-detail", {}, { closest: () => null },
     { ownerDocument: { defaultView: {} } },
     { ownerDocument: { defaultView: { Element: {} } } },
   ]) {
     assert.equal(isWindowDragTarget(target), false);
   }
-});
-
-domTest("home background and toolbar gaps are explicit drag surfaces", (t) => {
-  const { root } = mount(t, home(wallpaperState()));
-  assert.equal(isWindowDragTarget(root), true);
-  expectTargets(root, [
-    ".HomeRoot", ".HomeHero", ".HomeHero > .preview", ".preview-image",
-    ".ModuleToolbar", ".toolbar-side.left", ".toolbar-side.right",
-  ], true);
-  expectTargets(root, [
-    ".HomeModuleTabs", ".HomeModuleHighlight", ".module-tab",
-    ".ModuleSearch", ".ModuleSearch svg", ".ModuleSearch path", "input",
-    ".home-arrow", ".home-arrow path", ".HomeDots", ".dot",
-    ".HomeHoverOverlay", ".HoverTitle", ".CardActions", ".card-action",
-  ], false);
 });
 
 for (const widgets of [false, true]) {
@@ -100,7 +83,7 @@ for (const widgets of [false, true]) {
   });
 }
 
-for (const view of ["wallpaperLocal", "wallpaperOfficial"]) {
+for (const view of ["wallpaperLocal"]) {
   domTest(`${view} margins drag but filters, cards, scrollbars and pagination do not`, (t) => {
     const { root } = mount(t, library(wallpaperState(view)));
     expectTargets(root, [
@@ -131,7 +114,7 @@ domTest("wallpaper detail media, action bar, target menu and sidebar remain non-
   const state = wallpaperState("wallpaperDetail");
   state.wallpaperPanel = "targets";
   const { root } = mount(t, wallpaperDetail(state));
-  expectTargets(root, [".HomeRoot"], true);
+  expectTargets(root, [".wallpaper-detail"], true);
   expectTargets(root, [
     ".wallpaper-detail-media", ".wallpaper-detail-poster", ".wallpaper-preview-video",
     ".wallpaper-detail-shade", ".wallpaper-detail-bar", ".wallpaper-detail-info",
@@ -144,16 +127,16 @@ domTest("wallpaper detail media, action bar, target menu and sidebar remain non-
 domTest("settings pages do not become draggable through their scrollable padding or card", (t) => {
   const { root } = mount(t, settingsFrame({
     title: "Settings", description: "Description", tab: "settings",
-    body: '<div class="HomeRoot">Editable setting</div>',
+    body: '<div class="wallpaper-detail">Editable setting</div>',
   }));
   expectTargets(root, [
     ".settings", ".settings-card", ".settings-side-nav", ".settings-side-nav__links",
-    ".settings-body", ".HomeRoot",
+    ".settings-body", ".wallpaper-detail",
   ], false);
 });
 
 domTest("an allowed ancestor never implicitly permits unknown content or text", (t) => {
-  const { root, document } = mount(t, `<div class="HomeRoot">
+  const { root, document } = mount(t, `<div class="wallpaper-detail">
     <div id="unknown">Content</div><h2>Title</h2><span>Text</span>
     <svg><path></path></svg><img alt="Content"><video></video>
   </div>`);
@@ -170,7 +153,7 @@ domTest("preview classes outside the home background cannot opt content into dra
 });
 
 const blockedRegions = [
-  "HomeModuleTabs", "ModuleSearch", "HomeDots", "HomeHoverOverlay",
+  "ModuleSearch",
   "Card", "wallpaper-card", "CardGrid", "wallpaper-grid", "settings",
   "wallpaper-detail-media", "wallpaper-detail-bar", "wallpaper-info-sidebar",
   "wallpaper-info-meta", "wallpaper-select", "wallpaper-select-menu",
@@ -178,27 +161,27 @@ const blockedRegions = [
 ];
 domTest("interaction regions override allowed classes on both the target and its ancestors", (t) => {
   const { root } = mount(t, blockedRegions.map(name => `
-    <div class="${name} HomeRoot"><div class="MarketShell"></div></div>
+    <div class="${name} wallpaper-detail"><div class="MarketShell"></div></div>
   `).join(""));
-  expectTargets(root, [".HomeRoot", ".MarketShell"], false);
+  expectTargets(root, [".wallpaper-detail", ".MarketShell"], false);
 });
 
 const nativeControls = [
-  '<button class="HomeRoot" disabled><span class="MarketShell"></span></button>',
-  '<a class="HomeRoot" href="#"><span class="MarketShell"></span></a>',
-  '<input class="HomeRoot" readonly>',
-  '<textarea class="HomeRoot"></textarea>',
-  '<select class="HomeRoot"><option>Choice</option></select>',
-  '<label class="HomeRoot"><span class="MarketShell"></span></label>',
-  '<form class="HomeRoot"><div class="MarketShell"></div></form>',
-  '<details class="HomeRoot"><summary class="MarketShell">More</summary></details>',
-  '<video class="HomeRoot" controls></video>',
-  '<audio class="HomeRoot" controls></audio>',
-  '<iframe class="HomeRoot"></iframe>',
+  '<button class="wallpaper-detail" disabled><span class="MarketShell"></span></button>',
+  '<a class="wallpaper-detail" href="#"><span class="MarketShell"></span></a>',
+  '<input class="wallpaper-detail" readonly>',
+  '<textarea class="wallpaper-detail"></textarea>',
+  '<select class="wallpaper-detail"><option>Choice</option></select>',
+  '<label class="wallpaper-detail"><span class="MarketShell"></span></label>',
+  '<form class="wallpaper-detail"><div class="MarketShell"></div></form>',
+  '<details class="wallpaper-detail"><summary class="MarketShell">More</summary></details>',
+  '<video class="wallpaper-detail" controls></video>',
+  '<audio class="wallpaper-detail" controls></audio>',
+  '<iframe class="wallpaper-detail"></iframe>',
 ];
 domTest("native controls and disabled or read-only controls always win over blank-surface classes", (t) => {
   const { root } = mount(t, nativeControls.join(""));
-  expectTargets(root, [".HomeRoot", ".MarketShell"], false);
+  expectTargets(root, [".wallpaper-detail", ".MarketShell"], false);
 });
 
 const interactiveRoles = [
@@ -209,9 +192,9 @@ const interactiveRoles = [
 ];
 domTest("ARIA widgets including custom scrollbars never start a window drag", (t) => {
   const { root } = mount(t, interactiveRoles.map(role => `
-    <div class="HomeRoot" role="${role}"><span class="MarketShell"></span></div>
+    <div class="wallpaper-detail" role="${role}"><span class="MarketShell"></span></div>
   `).join(""));
-  expectTargets(root, [".HomeRoot", ".MarketShell"], false);
+  expectTargets(root, [".wallpaper-detail", ".MarketShell"], false);
 });
 
 domTest("focusable, draggable, resize and explicit no-drag regions cannot opt into window dragging", (t) => {
@@ -220,50 +203,50 @@ domTest("focusable, draggable, resize and explicit no-drag regions cannot opt in
     "data-no-drag", 'data-no-drag="false"', 'data-resize-edge="right"',
   ];
   const { root } = mount(t, attributes.map(attribute => `
-    <div class="HomeRoot" ${attribute}><span class="MarketShell"></span></div>
+    <div class="wallpaper-detail" ${attribute}><span class="MarketShell"></span></div>
   `).join(""));
-  expectTargets(root, [".HomeRoot", ".MarketShell"], false);
+  expectTargets(root, [".wallpaper-detail", ".MarketShell"], false);
 });
 
 for (const value of ["", "true", "TRUE", "plaintext-only"]) {
   domTest(`contenteditable=${JSON.stringify(value)} protects itself and nested editable or noneditable children`, (t) => {
-    const { root } = mount(t, `<div class="HomeRoot" contenteditable="${value}">
+    const { root } = mount(t, `<div class="wallpaper-detail" contenteditable="${value}">
       <div class="MarketShell"></div>
       <div class="ExperienceRoot" contenteditable="false"></div>
     </div>`);
-    expectTargets(root, [".HomeRoot", ".MarketShell", ".ExperienceRoot"], false);
+    expectTargets(root, [".wallpaper-detail", ".MarketShell", ".ExperienceRoot"], false);
   });
 }
 
 domTest("explicit noneditable and nondraggable attributes do not disable a genuine blank surface", (t) => {
-  const { root } = mount(t, '<div class="HomeRoot" contenteditable="false" draggable="false"></div>');
-  expectTargets(root, [".HomeRoot"], true);
+  const { root } = mount(t, '<div class="wallpaper-detail" contenteditable="false" draggable="false"></div>');
+  expectTargets(root, [".wallpaper-detail"], true);
 });
 
 for (const overflow of ["overflow: auto", "overflow: scroll", "overflow-y: auto", "overflow-x: scroll"]) {
   domTest(`${overflow} reserves both the native scrollbar target and nested blank surfaces for scrolling`, (t) => {
-    const { root } = mount(t, `<div class="HomeRoot" style="${overflow}">
+    const { root } = mount(t, `<div class="wallpaper-detail" style="${overflow}">
       <div class="MarketShell"></div>
     </div>`);
-    expectTargets(root, [".HomeRoot", ".MarketShell"], false);
+    expectTargets(root, [".wallpaper-detail", ".MarketShell"], false);
   });
 }
 
 domTest("stylesheet-defined scroll containers also protect descendant blank surfaces", (t) => {
   const { root } = mount(t, `<style>.scroller { overflow-y: scroll; }</style>
-    <div class="scroller"><div class="HomeRoot"></div></div>`);
-  expectTargets(root, [".HomeRoot"], false);
+    <div class="scroller"><div class="wallpaper-detail"></div></div>`);
+  expectTargets(root, [".wallpaper-detail"], false);
 });
 
 domTest("non-scrollable clipping used by the real page layouts does not disable dragging", (t) => {
-  const { root } = mount(t, `<div class="HomeRoot" style="overflow: hidden">
+  const { root } = mount(t, `<div class="wallpaper-detail" style="overflow: hidden">
     <div class="MarketShell" style="overflow: clip"></div>
   </div>`);
-  expectTargets(root, [".HomeRoot", ".MarketShell"], true);
+  expectTargets(root, [".wallpaper-detail", ".MarketShell"], true);
 });
 
 domTest("DOM hit testing uses the target document without requiring a global Element constructor", (t) => {
-  const { root } = mount(t, '<div class="HomeRoot"></div>');
+  const { root } = mount(t, '<div class="wallpaper-detail"></div>');
   delete globalThis.Element;
-  expectTargets(root, [".HomeRoot"], true);
+  expectTargets(root, [".wallpaper-detail"], true);
 });

@@ -47,16 +47,13 @@ function eventDetails(message) {
   if (!message || typeof message !== "object") return {};
   const details = {};
   for (const key of [
-    "error", "catalogError", "loadStatus", "catalogStatus", "status", "result",
+    "error", "loadStatus", "status", "result",
     "materialStatus", "mode", "page", "section", "scope", "operationId",
     "module", "kind", "action", "stage", "expected", "actual", "confidence",
     "reason", "state", "effectStatus", "taskbarType",
   ]) {
     if (typeof message[key] === "string" && message[key]) details[key] = text(message[key], MAX_TEXT);
   }
-  if (message.download && typeof message.download === "object" &&
-      typeof message.download.status === "string" && message.download.status !== "idle")
-    details.downloadStatus = sanitizeCode(message.download.status);
   return details;
 }
 
@@ -64,14 +61,13 @@ const healthFields = {
   "dock-state": ["enabled", "running", "pinned", "added", "visibleItems", "layersVisible", "materialStatus", "loadStatus", "error"],
   "taskbar-state": ["enabled", "running", "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery", "taskbars", "mode", "error", "loadStatus",
     "effectStatus", "taskbarType", "stage", "hresult", "registeredTaskbars", "backgrounds", "appliedTaskbars", "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand"],
-  "wallpaper-state": ["status", "loadStatus", "catalogStatus", "catalogError", "playerAvailable", "pauseFullscreen"],
+  "wallpaper-state": ["status", "loadStatus", "error", "playerAvailable", "pauseFullscreen"],
   "icons-state": ["enabled", "running", "desktops", "autoHidden", "pendingRestores", "loadStatus", "error"],
   "organizer-state": ["enabled", "running", "count", "mode", "layout", "loadStatus", "error"],
   "weather-state": ["enabled", "running", "loading", "hasWeather", "weatherError", "loadStatus", "error"],
   "calendar-settings": ["saved", "materialStatus", "error"],
   "performance-state": ["enabled", "running", "materialStatus", "loadStatus", "error"],
   "almanac-state": ["enabled", "running", "materialStatus", "loadStatus", "error"],
-  "minimize-state": ["enabled", "running", "hosts", "hooks", "pendingCleanup", "loadStatus", "error"],
 };
 
 function healthSnapshot(message) {
@@ -129,7 +125,7 @@ function sanitizeNativeEvent(value) {
 function validNativeHealth(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const allowed = ["at", "status", "result", "error", "action", "mode", "layout", "loadStatus",
-    "catalogStatus", "catalogError", "weatherError", "materialStatus",
+    "weatherError", "materialStatus",
     "enabled", "running", "visible", "loaded", "layersVisible", "transparentTaskbar", "autoHideTaskbar",
     "applying", "pendingRecovery", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
     "visibleItems", "pinned", "added", "taskbars", "desktops", "autoHidden", "pendingRestores",
@@ -138,12 +134,12 @@ function validNativeHealth(value) {
   if (Object.keys(value).some(key => !allowed.includes(key))) return false;
   if (value.at !== undefined && !nonNegativeInteger(value.at)) return false;
   for (const key of ["status", "result", "error", "action", "mode", "layout", "loadStatus",
-    "catalogStatus", "catalogError", "weatherError", "materialStatus", "effectStatus", "taskbarType", "stage"]) {
+    "weatherError", "materialStatus", "effectStatus", "taskbarType", "stage"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") return false;
     if (typeof value[key] === "string" && value[key].length > MAX_TEXT) return false;
   }
   if (["status", "result", "error", "action", "mode", "layout", "loadStatus",
-    "catalogStatus", "catalogError", "weatherError", "materialStatus", "effectStatus", "taskbarType", "stage"].some(key =>
+    "weatherError", "materialStatus", "effectStatus", "taskbarType", "stage"].some(key =>
       value[key] !== undefined && !/^[A-Za-z0-9_.:-]{0,96}$/.test(value[key]))) return false;
   for (const key of ["enabled", "running", "visible", "loaded", "layersVisible", "transparentTaskbar",
       "autoHideTaskbar", "applying", "pendingRecovery", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
@@ -161,7 +157,7 @@ function sanitizeNativeHealth(value) {
   const result = {};
   if (nonNegativeInteger(value.at)) result.at = value.at;
   for (const key of ["status", "result", "error", "action", "mode", "layout", "loadStatus",
-    "catalogStatus", "catalogError", "weatherError", "materialStatus", "effectStatus", "taskbarType", "stage"]) {
+    "weatherError", "materialStatus", "effectStatus", "taskbarType", "stage"]) {
     if (typeof value[key] === "string" && value[key])
       result[key] = key === "error" ? sanitizeCode(value[key]) || text(value[key], MAX_TEXT) : text(value[key], MAX_TEXT);
   }
@@ -269,7 +265,7 @@ function nativeEventMatchesLocal(nativeEvent, localEvent) {
   if(nativeEvent.kind==='effect-mismatch')
     return details.expected===nativeEvent.expected&&details.actual===nativeEvent.actual;
   if(nativeEvent.kind!=='error')return false;
-  const localCode=details.error||details.catalogError||
+  const localCode=details.error||
     (details.loadStatus==='failed'?'load-failed':'')||details.status||'';
   return !!localCode&&(nativeEvent.error===localCode||nativeEvent.status===localCode);
 }
@@ -296,13 +292,11 @@ function sanitizeHealthMap(value) {
   return result;
 }
 
-// Normal states (empty library, restoring account, cached wallpaper catalog,
-// a superseded taskbar request) are not failures and are not kept as events.
+// An empty library or a superseded taskbar request is not a failure.
 function meaningfulDetails(type, details) {
   if (details.kind === "effect-mismatch") return true;
   const error = type === "taskbar-state" && details.error === "cancelled" ? "" : details.error;
-  const catalogError = details.catalogError === "WALLPAPER_CATALOG_CACHED" ? "" : details.catalogError;
-  return Boolean(error || catalogError ||
+  return Boolean(error ||
     ["failed", "error", "blocked", "degraded"].includes(details.status) ||
     ["failed", "recovered"].includes(details.loadStatus) ||
     details.result === "failed" || details.materialStatus === "failed");
@@ -411,7 +405,7 @@ export function createDiagnosticsRecorder({
         const details=event.details||{};
         if(details.kind==='effect-mismatch')
           keys.add([details.module||moduleName(event.type),details.kind,details.expected||'',details.actual||''].join('|'));
-        else keys.add([moduleName(event.type),details.error||details.catalogError||details.status||JSON.stringify(details)].join('|'));
+        else keys.add([moduleName(event.type),details.error||details.status||JSON.stringify(details)].join('|'));
       }
       for(const event of nativeSnapshot.events||[]) {
         if(events.some(local=>nativeEventMatchesLocal(event,local)))continue;

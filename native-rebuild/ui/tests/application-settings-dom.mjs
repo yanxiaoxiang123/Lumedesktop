@@ -7,7 +7,6 @@ const dom=new JSDOM('<header></header><main></main>',{url:'https://lume.local/',
 const {document,Event}=dom.window,host=document.querySelector('main'),commands=[],languages=[];
 let sent=true,backs=0;
 const bridge={applicationSettings:(action,fields={})=>{commands.push([action,fields]);return sent;},
-  account:(action,fields={})=>{commands.push(['account',action,fields]);return sent;},
   diagnosticReport:(action,note='')=>{commands.push(['diagnostic-report',action,note]);return sent;},send:()=>true};
 const titlebar=mountTitlebar(document.querySelector('header'),bridge,()=>{});
 const controller=mountApplicationSettings(host,{bridge,onBack:()=>backs++,onLanguage:language=>{
@@ -19,7 +18,7 @@ const defaultPerformanceSettings={fullscreenBehavior:'pause',focusBehavior:'igno
   displayPausePolicy:'per-display',algorithm:'grid'};
 const performanceSettings=(fields={})=>({...defaultPerformanceSettings,...fields});
 const snapshot=(revision,fields={})=>({version:1,type:'app-settings-state',revision,language:'zh-CN',uiTheme:'dark-violet',
-  performanceSettings:performanceSettings(),autostart:false,busy:false,error:'',update:{status:'idle',version:'',progress:0},...fields});
+  performanceSettings:performanceSettings(),autostart:false,busy:false,error:'',...fields});
 const change=(selector,value)=>{
   const e=find(selector);
   if(e.type==='checkbox')e.checked=value;else e.value=value;
@@ -29,9 +28,10 @@ const change=(selector,value)=>{
 try {
   controller.show();
   assert.deepEqual([...host.querySelectorAll('button[data-settings-section] svg')].map(e=>e.dataset.icon),
-    ['sliders','user-gear','message-exclamation','circle-info'],'开机启动并入通用页，保留问题反馈入口');
+    ['sliders','gauge','message-exclamation','circle-info'],'开机启动并入通用页，保留本地报告入口');
   assert.deepEqual([...host.querySelectorAll('button[data-settings-section]')].map(e=>e.dataset.settingsSection),
-    ['general','user','support','about'],'开机启动不再占用独立导航项');
+    ['general','performance','support','about'],'开机启动不再占用独立导航项');
+  assert.equal(host.querySelector('[data-settings-panel="user"], [data-account-host]'),null,'用户账号面板已移除');
   assert.equal(host.firstElementChild.dataset.settingsSection,'general');
   assert.equal(find('[data-setting="autostart"]').checked,true,'新用户自启默认展示开启');
   assert.equal(find('[data-setting="autostart"]').disabled,true,'真实系统确认前不能操作自启');
@@ -65,7 +65,7 @@ try {
     .querySelector('[data-setting="autostart"]')!==null,true,'开机启动紧接语言设置');
   assert.equal(host.querySelector('[data-setting="uiTheme"], [data-settings-text="uiTheme"]'),null);
   assert.equal(controller.handleMessage(snapshot(9,{uiTheme:'light-blue'})),true);
-  assert.equal(host.querySelector('[data-support-note]'),null,'problem feedback keeps actions but removes the optional note field');
+  assert.equal(host.querySelector('[data-support-note]'),null,'local reports do not request a note');
   const autostart=change('[data-setting="autostart"]',true);
   assert.deepEqual(commands.at(-1),['autostart',{value:true}]);
   controller.handleMessage(snapshot(10,{error:'startup-write',autostart:false,
@@ -90,40 +90,24 @@ try {
   assert.equal(find('[data-settings-heading]').textContent,'通用');
   assert.equal(find('[data-settings-text="language"]').textContent,'語言');
   controller.handleMessage(snapshot(14,{language:'zh-CN',uiTheme:'light-blue'}));
-  controller.handleMessage({version:1,type:'account-state',revision:1,status:'signed-in',busy:false,error:'',
-    profile:{id:'1',displayName:'原昵称',avatarUrl:'',vip:false,vipExpiresAt:''}});
-  controller.show('user');
-  const input=find('[data-account-name-input]'),panel=find('[data-settings-panel="user"]');
-  input.value='未保存草稿';input.dispatchEvent(new Event('input',{bubbles:true}));
+  assert.equal(controller.handleMessage({version:1,type:'account-state',revision:1,status:'signed-in',busy:false,error:'',
+    profile:{id:'1',displayName:'原昵称',avatarUrl:'',vip:false,vipExpiresAt:''}}),false,'账号快照不再由设置页处理');
+  controller.show('performance');
+  const panel=find('[data-settings-panel="performance"]');
   panel.scrollTop=117;panel.dispatchEvent(new Event('scroll'));
   find('[data-settings-back]').click();
   assert.equal(backs,1);
   host.replaceChildren(document.createElement('div'));
-  controller.show('user');
+  controller.show('performance');
   assert.equal(host.firstElementChild,root,'主线程替换页面后复用原节点');
-  assert.equal(find('[data-account-name-input]'),input);
-  assert.equal(input.value,'未保存草稿');
+  assert.equal(find('[data-settings-panel="performance"]'),panel);
   assert.equal(panel.scrollTop,117);
   controller.render();
-  assert.equal(input.value,'未保存草稿');
+  assert.equal(panel.scrollTop,117);
   controller.show('about');
-  find('[data-settings-action="checkUpdate"]').click();
-  assert.deepEqual(commands.at(-1),['checkUpdate',{}]);
-  controller.handleMessage(snapshot(20,{language:'en',update:{status:'incompatible',version:'2.0',progress:0}}));
-  assert.match(find('[data-update-status]').textContent,/compatible/i);
-  assert.equal(find('[data-settings-action="downloadUpdate"]').hidden,true);
-  assert.equal(find('[data-settings-action="installUpdate"]').hidden,true);
-  for(const [revision,status,action] of [[21,'available','downloadUpdate'],[22,'ready','installUpdate']]) {
-    controller.handleMessage(snapshot(revision,{update:{status,version:'2.0',progress:0}}));
-    assert.equal(find(`[data-settings-action="${action}"]`).hidden,false);
-    find(`[data-settings-action="${action}"]`).click();
-    assert.deepEqual(commands.at(-1),[action,{}]);
-  }
-  controller.handleMessage(snapshot(23,{busy:true,update:{status:'downloading',version:'2.0',progress:54}}));
-  assert.equal(find('[data-update-progress]').value,54);
-  controller.handleMessage(snapshot(24,{error:'network',update:{status:'error',version:'2.0',progress:54}}));
-  assert.equal(find('[data-settings-action="checkUpdate"]').disabled,false);
-  assert.match(find('[data-settings-message]').textContent,/网络/);
+  assert.match(find('.application-settings__version').textContent,/1\.1\.7/);
+  assert.ok(find('[data-settings-legal]'));
+  assert.equal(host.querySelector('[data-setting="updateReminders"],[data-settings-panel="about"] [data-settings-action],[data-update-status],[data-update-progress]'),null);
   controller.show('diagnostics');
   assert.equal(find('[data-settings-heading]').textContent,'通用');
   assert.equal(host.querySelector('[data-settings-section="diagnostics"]'),null,'诊断入口本版隐藏');
@@ -132,19 +116,19 @@ try {
   assert.equal(find('[data-settings-heading]').textContent,'General');
   controller.handleMessage(snapshot(26,{language:'zh-CN'}));
   controller.show('support');
-  assert.equal(find('[data-settings-heading]').textContent,'问题反馈');
-  assert.equal(find('[data-settings-panel="support"]').hidden,false,'正式反馈页面允许通过导航打开');
-  assert.equal(find('[data-settings-text="supportHelp"]').textContent,'解决方式请查看');
-  const supportDocument=find('a[data-support-action="open-help"]');
-  assert.equal(supportDocument.textContent,'官方bug解决文档');
-  assert.equal(supportDocument.href,'https://www.lumedesktop.com/bugs.html');
-  supportDocument.click();
-  assert.deepEqual(commands.at(-1),['diagnostic-report','open-help','']);
+  assert.equal(find('[data-settings-heading]').textContent,'本地诊断报告');
+  assert.equal(find('[data-settings-panel="support"]').hidden,false);
+  assert.equal(host.querySelector('[data-support-action="open-help"],[data-settings-panel="support"] a'),null);
+  assert.deepEqual(commands.at(-1),['diagnostic-report','self-check','']);
+  find('[data-support-action="open-logs"]').click();
+  assert.deepEqual(commands.at(-1),['diagnostic-report','open-logs','']);
+  for(const action of ['copy','create'])assert.ok(find('[data-support-action="'+action+'"]'));
   controller.show('general');
   sent=false;
   controller.show('performance');
-  change('[data-performance-setting="fullscreenBehavior"]','pause');
-  assert.equal(fullscreenBehavior.value,'ignore');
+  assert.equal(fullscreenBehavior.value,'pause');
+  change('[data-performance-setting="fullscreenBehavior"]','ignore');
+  assert.equal(fullscreenBehavior.value,'pause');
   assert.match(find('[data-settings-message]').textContent,/宿主未连接/);
   const count=commands.length;
   controller.dispose();titlebar.dispose();
@@ -153,6 +137,7 @@ try {
   assert.equal(host.children.length,0);
   fullscreenBehavior.dispatchEvent(new Event('change',{bubbles:true}));
   assert.equal(commands.length,count);
+  sent=true;
   const recovered=mountApplicationSettings(host,{bridge});
   recovered.handleMessage(snapshot(40,{language:'en',performanceSettings:performanceSettings({fullscreenBehavior:'ignore'}),autostart:true,error:'performance-runtime'}));
   assert.equal(find('[data-settings-heading]').textContent,'General','初次带错误快照仍包含已确认的语言');
@@ -162,18 +147,15 @@ try {
   assert.match(find('[data-settings-message]').textContent,/performance settings/i);
   for(const [index,[error,pattern]] of [
     ['preferences-save',/保存失败/],['preferences-read',/读取失败/],
-    ['autostart-write',/开机启动.*失败/],['performance-runtime',/壁纸.*失败/],
-    ['update-disabled',/不支持.*下载.*安装/],['update-incompatible',/不兼容/],
-    ['update-tls',/验证/],['update-timeout',/超时/],
+    ['autostart-write',/开机启动.*失败/],['performance-runtime',/性能.*失败/],
     ['preferences-load',/读取失败/],['startup-read',/开机启动.*失败/],['startup-write',/开机启动.*失败/],
-    ['startup-rollback',/开机启动.*恢复失败/],['update-unavailable',/不支持.*下载.*安装/],
+    ['startup-rollback',/开机启动.*恢复失败/],
   ].entries()) {
     recovered.handleMessage(snapshot(41+index,{error}));
     assert.match(find('[data-settings-message]').textContent,pattern,error);
   }
-  sent=true;
-  recovered.show('autostart');
-  assert.equal(find('[data-settings-heading]').textContent,'通用','retired startup deep link falls back to General');
+  recovered.show('general');
+  assert.equal(find('[data-settings-heading]').textContent,'通用','startup switch is part of General');
   change('[data-setting="autostart"]',true);
   recovered.handleMessage(snapshot(60,{autostart:true,error:'startup-rollback'}));
   assert.equal(find('[data-setting="autostart"]').checked,true,'回滚失败时以 native 实际确认状态为准，不捏造回滚成功');
@@ -181,7 +163,7 @@ try {
   assert.equal(find('[data-setting="autostart"]').checked,true,'其他目录旧版命令仍在自启时不能假关闭');
   assert.match(find('[data-settings-message]').textContent,/启动项.*未.*更改|未.*更改.*启动项/);
   recovered.dispose();
-  console.log('设置 DOM：自启归入通用、旧主题兼容、繁体切换、pending/错误回退、账号草稿、更新与反馈回归通过。');
+  console.log('设置 DOM：自启归入通用、旧主题兼容、繁体切换、pending/错误回退、本地报告回归通过。');
 } finally {
   controller.dispose();titlebar.dispose();dom.window.close();
 }

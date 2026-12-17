@@ -1,10 +1,9 @@
 export const defaultIslandNotificationPreferences=()=>({
   waterEnabled:false,waterIntervalMinutes:60,waterGoal:8,
   standEnabled:false,standIntervalMinutes:60,sleepEnabled:false,sleepTime:'23:30',sleepLeadMinutes:30,
-  offWorkEnabled:false,offWorkTime:'18:00',offWorkStyle:'default',
+  offWorkEnabled:false,offWorkTime:'18:00',
   weatherSevere:false,weatherRain:false,weatherTemperatureDrop:false,temperatureDropDegrees:5,
   messagesQQ:false,messagesWeChat:false,messagePreview:false,
-  updateEnabled:true,
 });
 const defaults=defaultIslandNotificationPreferences();
 const ranges={waterIntervalMinutes:[15,240],waterGoal:[1,20],standIntervalMinutes:[15,240],sleepLeadMinutes:[0,120],temperatureDropDegrees:[1,15]};
@@ -13,7 +12,6 @@ export function validIslandNotificationValue(key,value){
   if(!Object.hasOwn(defaults,key))return false;
   if(typeof defaults[key]==='boolean')return typeof value==='boolean';
   if(key==='sleepTime'||key==='offWorkTime')return typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
-  if(key==='offWorkStyle')return value==='default'||value==='squidward';
   const range=ranges[key];return !!range&&Number.isInteger(value)&&value>=range[0]&&value<=range[1];
 }
 export function validIslandNotificationCommand(action,fields={}){
@@ -22,10 +20,9 @@ export function validIslandNotificationCommand(action,fields={}){
 }
 export function normalizeIslandNotificationPreferences(value){
   const keys=Object.keys(defaults),masters=['careEnabled','weatherEnabled','messagesEnabled'];
-  const prior=keys.filter(key=>key!=='updateEnabled');
-  const legacy=[...prior.filter(key=>key!=='offWorkStyle'),...masters];
+  const legacy=[...keys,...masters];
   const older=legacy.filter(key=>key!=='offWorkEnabled'&&key!=='offWorkTime');
-  const current=exact(value,keys)||exact(value,prior);
+  const current=exact(value,keys);
   if(!current&&!exact(value,legacy)&&!exact(value,older))return null;
   if(!Object.entries(value).every(([key,entry])=>masters.includes(key)?typeof entry==='boolean':validIslandNotificationValue(key,entry)))return null;
   const normalized={...defaults};

@@ -16,8 +16,7 @@ constexpr std::array Flags{
     Flag{"weatherSevere", &Preferences::weatherSevere},
     Flag{"weatherRain", &Preferences::weatherRain}, Flag{"weatherTemperatureDrop", &Preferences::weatherTemperatureDrop},
     Flag{"messagesQQ", &Preferences::messagesQQ},
-    Flag{"messagesWeChat", &Preferences::messagesWeChat}, Flag{"messagePreview", &Preferences::messagePreview},
-    Flag{"updateEnabled", &Preferences::updateEnabled}};
+    Flag{"messagesWeChat", &Preferences::messagesWeChat}, Flag{"messagePreview", &Preferences::messagePreview}};
 struct Number { const char* key; int Preferences::* member; int minimum, maximum; };
 constexpr std::array Numbers{
     Number{"waterIntervalMinutes", &Preferences::waterIntervalMinutes, 15, 240},
@@ -37,7 +36,6 @@ Json Encode(const Preferences& value) {
     for (const auto& field : Numbers) result[field.key] = value.*field.member;
     result["sleepTime"] = value.sleepTime;
     result["offWorkTime"] = value.offWorkTime;
-    result["offWorkStyle"] = value.offWorkStyle;
     return result;
 }
 bool Set(Preferences& next, const std::string& key, const Json& value) {
@@ -49,10 +47,6 @@ bool Set(Preferences& next, const std::string& key, const Json& value) {
         if (!value.is_number_integer() || value < field.minimum || value > field.maximum) return false;
         next.*field.member = value.get<int>(); return true;
     }
-    if (key == "offWorkStyle") {
-        if (!value.is_string() || (value != "default" && value != "squidward")) return false;
-        next.offWorkStyle = value.get<std::string>(); return true;
-    }
     if ((key != "sleepTime" && key != "offWorkTime") || !value.is_string() || !Time(value.get<std::string>())) return false;
     if (key == "sleepTime") next.sleepTime = value.get<std::string>();
     else next.offWorkTime = value.get<std::string>();
@@ -60,19 +54,23 @@ bool Set(Preferences& next, const std::string& key, const Json& value) {
 }
 bool DecodeCurrent(const Json& json, Preferences& result) {
     if (!json.is_object()) return false;
-    const bool legacy = !json.contains("updateEnabled");
-    if (json.size() != Flags.size() + Numbers.size() + (legacy ? 2 : 3)) return false;
-    for (const auto& field : Flags)
-        if (!json.contains(field.key) && !(legacy && field.member == &Preferences::updateEnabled)) return false;
-    for (const auto& field : Numbers) if (!json.contains(field.key)) return false;
-    if (!json.contains("sleepTime") || !json.contains("offWorkTime") || !json.contains("offWorkStyle")) return false;
+    if (json.size() != Flags.size() + Numbers.size() + 2) return false;
     Preferences next;
     for (const auto& item : json.items()) if (!Set(next, item.key(), item.value())) return false;
     result = std::move(next); return true;
 }
 bool Decode(const Json& json, Preferences& result) {
     if (!json.is_object()) return false;
-    if (json.contains("offWorkStyle")) return DecodeCurrent(json, result);
+    if (!json.contains("careEnabled")) {
+        // Earlier V1 profiles also stored a notification style and a release toggle.
+        // Ignore those fields on disk only. Neither is an accepted UI command.
+        if (json.contains("offWorkStyle") && !json["offWorkStyle"].is_string()) return false;
+        if (json.contains("updateEnabled") && !json["updateEnabled"].is_boolean()) return false;
+        auto normalized = json;
+        normalized.erase("offWorkStyle");
+        normalized.erase("updateEnabled");
+        return DecodeCurrent(normalized, result);
+    }
     // Version 1 had two exact historical shapes. Validate every old field
     // before folding its master switch into the effective child choices.
     for (const auto* key : {"careEnabled", "weatherEnabled", "messagesEnabled"})
@@ -82,7 +80,6 @@ bool Decode(const Json& json, Preferences& result) {
     auto normalized = json;
     for (const auto* key : {"careEnabled", "weatherEnabled", "messagesEnabled"}) normalized.erase(key);
     if (!hasWork) { normalized["offWorkEnabled"] = false; normalized["offWorkTime"] = "18:00"; }
-    normalized["offWorkStyle"] = "default";
     Preferences next;
     if (!DecodeCurrent(normalized, next)) return false;
     if (!json["careEnabled"].get<bool>())
@@ -118,7 +115,7 @@ void IslandNotificationPreferences::Load() {
     }
     // Reject the entire payload on malformed fields; a partial migration must
     // never opt the user into receiving notifications.
-    preferences_ = Preferences{}; preferences_.updateEnabled = false; loaded_ = "failed"; error_ = "load";
+    preferences_ = Preferences{}; loaded_ = "failed"; error_ = "load";
 }
 bool IslandNotificationPreferences::Commit(const Preferences& next) {
     if (path_.empty()) { error_ = "save"; return false; }

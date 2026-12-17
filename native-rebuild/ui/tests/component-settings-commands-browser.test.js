@@ -18,16 +18,6 @@ test('real component controls route selections and number commits through the co
     assert.equal(await page.locator('#weather-material').isEnabled(),false,
       'a pending native request still prevents repeated component choices');
 
-    await page.evaluate(()=>{componentFixture.prepare('minimize');componentFixture.navigate('minimize');});
-    const duration=page.locator('#minimize-durationMs');
-    const before=await page.evaluate(()=>componentFixture.commands.length);
-    await duration.fill('49');await duration.press('Tab');
-    assert.equal(await page.evaluate(()=>componentFixture.commands.length),before,'invalid duration emits no native command');
-    assert.equal(await duration.inputValue(),'450','invalid duration restores the confirmed value');
-    assert.match(await page.locator('#notice').textContent(),/50 到 2000/);
-    await duration.fill('50');await duration.press('Tab');
-    assert.equal(await last(),'v1|minimize|durationMs|50');
-
     await page.evaluate(()=>{componentFixture.prepare('icons');componentFixture.navigate('icons');});
     const delay=page.locator('#icons-delay'),previous=await page.evaluate(()=>componentFixture.commands.length);
     await delay.fill('2');await delay.press('Tab');

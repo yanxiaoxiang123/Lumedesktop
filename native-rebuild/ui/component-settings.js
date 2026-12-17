@@ -11,10 +11,8 @@ import {weatherPage,weatherNotice,syncWeatherControls} from './weather.js';
 import {organizerPage,organizerNotice,syncOrganizerControls} from './organizer.js';
 import {desktopIconsPage,desktopIconsNotice,syncDesktopIconsControls} from './desktop-icons.js';
 import {taskbarPage,taskbarNotice,syncTaskbarControls} from './taskbar.js';
-import {minimizePage,minimizeNotice,syncMinimizeControls} from './minimize.js';
 import {dockPage,dockNotice,syncDockControls} from './dock.js';
 import {islandPage,syncIslandControls} from './dynamic-island.js';
-import {radialPage,radialNotice,syncRadialControls} from './radial.js';
 import {settingsNotice} from './state.js';
 import {t} from './localization.js';
 import {createSettingsPageController} from './settings-page-controller.js';
@@ -47,11 +45,8 @@ const pages=[
   {scope:'organizer',messages:['organizer-state'],render:organizerPage,sync:syncOrganizerControls,notice:organizerNotice},
   {scope:'icons',messages:['icons-state'],render:desktopIconsPage,sync:syncDesktopIconsControls,notice:desktopIconsNotice},
   {scope:'taskbar',messages:['taskbar-state'],render:taskbarPage,sync:syncTaskbarControls,notice:taskbarNotice},
-  {scope:'minimize',messages:['minimize-state'],render:minimizePage,sync:syncMinimizeControls,notice:minimizeNotice},
   {scope:'dock',messages:['dock-state'],render:dockPage,sync:syncDockControls,notice:dockNotice},
-  // Island preview and feedback remain in their dedicated app controller.
   {scope:'dynamicIsland',render:islandPage,sync:syncIslandControls},
-  {scope:'radial',messages:['radial-state'],render:radialPage,sync:syncRadialControls,notice:radialNotice},
 ];
 
 export function createComponentSettingsController(options) {

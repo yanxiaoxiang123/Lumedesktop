@@ -250,7 +250,6 @@ details[open] > summary.settings-group__head::after { transform: rotate(45deg); 
 .settings--sidebar:not(.settings--island) .settings-body > .setting-row:has(> .setting-select) { flex-direction: column; align-items: stretch; gap: 18px; }
 .settings--sidebar:not(.settings--island) .settings-body > .setting-row:has(> .setting-select) > label { flex: none; }
 .settings--sidebar:not(.settings--island) .settings-body > .setting-row > .setting-select { width: 100%; }
-.settings--sidebar:not(.settings--island) .setting-row > .radial-recorder-status { flex-basis: 100%; text-align: end; }
 .settings--sidebar:not(.settings--island) .settings-body .setting-help,
 .settings--sidebar:not(.settings--island) .settings-body .island-option small,
 .settings--sidebar:not(.settings--island) .settings-body .island-animation__hint,
@@ -259,8 +258,7 @@ details[open] > summary.settings-group__head::after { transform: rotate(45deg); 
 .settings--sidebar:not(.settings--island) .settings-body [data-expanded-limit],
 .settings--sidebar:not(.settings--island) .settings-body .in-page-head p,
 .settings--sidebar:not(.settings--island) .settings-body .in-module__head p,
-.settings--sidebar:not(.settings--island) .settings-body .in-row__text small,
-.settings--sidebar:not(.settings--island) .settings-body .island-compact-selection__hint { display: none !important; }
+.settings--sidebar:not(.settings--island) .settings-body .in-row__text small { display: none !important; }
 .settings--sidebar:not(.settings--island) .setting-row > [data-setting-range] {
   width: 100%;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
@@ -502,3 +500,4 @@ details[open] > summary.settings-group__head::after { transform: rotate(45deg); 
   color: inherit;
 }
 .organizer-title-row > [hidden] { display: none; }
+.MusicDesktopSettings { width: 100%; height: 100%; min-height: 0; }

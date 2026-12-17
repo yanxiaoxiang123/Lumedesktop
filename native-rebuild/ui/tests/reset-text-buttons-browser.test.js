@@ -7,8 +7,8 @@ import {createBrowserHarness,createFixturePage} from './component-settings-brows
 import {initialState} from '../state.js';
 import {validHostMessage} from '../bridge.js';
 
-const scopes=['clock','calendar','performance','spectrum','todayTodo','almanac','weather','organizer','icons','taskbar','minimize','radial','dock','dynamicIsland'];
-const styledScopes=new Set(['clock','calendar','spectrum','minimize','organizer','dock','dynamicIsland']);
+const scopes=['clock','calendar','performance','spectrum','todayTodo','almanac','weather','organizer','icons','taskbar','dock','dynamicIsland'];
+const styledScopes=new Set(['clock','calendar','spectrum','organizer','dock','dynamicIsland']);
 const overlaps=(a,b)=>Math.min(a.right,b.right)>Math.max(a.left,b.left)+1&&Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1;
 
 async function inspect(button,appearance=false) {

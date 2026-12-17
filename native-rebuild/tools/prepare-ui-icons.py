@@ -9,8 +9,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-NAMES = ['home', 'music', 'todo', 'quick-launch', 'clock', 'notifications', 'settings']
-LABELS = ['首页', '音乐', '待办', '快捷启动', '时钟', '通知', '设置']
+NAMES = ['music', 'todo', 'quick-launch', 'clock', 'notifications', 'settings']
+LABELS = ['音乐', '待办', '快捷启动', '时钟', '通知', '设置']
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--source', required=True)

@@ -484,7 +484,7 @@ struct DockSession::Impl {
         if (dock::MoveFromDockCollection(next, id, path, 0, pathKey) == dock::Change::Changed) Update(next);
     }
     ~Impl() { Shutdown(); }
-    // Preferences: backup-protected atomic replacement, as the radial menu does.
+    // Preferences use backup-protected atomic replacement.
     void Load() {
         if (options.preferencesPath.empty()) { load = "failed"; return; }
         std::string text;

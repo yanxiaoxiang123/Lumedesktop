@@ -14,13 +14,6 @@ export const modules = [
     toggle: true,
   },
   {
-    id: "minimize",
-    title: "macOS 最小化动画",
-    description: "窗口流畅缩小",
-    toggle: true,
-    hidden: true, // Temporarily keep the feature and preferences, but omit its entry.
-  },
-  {
     id: "dock",
     title: "Dock栏美化",
     description: "启动台与常用应用",
@@ -31,13 +24,6 @@ export const modules = [
     title: "灵动岛",
     description: "音乐播放信息与控制",
     toggle: true,
-  },
-  {
-    id: "radial",
-    title: "轮盘菜单",
-    description: "快速使用截图等桌面工具",
-    toggle: true,
-    hidden: true, // Temporarily keep the feature and preferences, but omit its entry.
   },
   {
     id: "widgets",
@@ -83,12 +69,6 @@ export const widgets = [
   { id: "moments", title: "时光", description: "把自己的照片和视频放在桌面上，多个时轮流显示。" },
   { id: "countdown", title: "倒数日", description: "倒数到一个日子，或从一个日子起正数：节日、生日、纪念日。" },
   {
-    id: "notes",
-    title: "便签",
-    description: "双击桌面便签直接编辑，在设置中统一管理笔记。",
-    hidden: true,
-  },
-  {
     id: "organizer",
     title: "图标收纳",
     description: "在桌面集中收纳快捷方式、文件与文件夹。",
@@ -99,12 +79,9 @@ const englishItems = {
   todayTodo:["Today’s tasks","Manage today’s tasks on your desktop: complete, edit or delete them."],
   taskbar: ["Taskbar appearance", "Transparent taskbar"],
   icons: ["Icon hiding", "Double-click the desktop to hide icons"],
-  minimize: ["macOS minimize animation", "Smooth window minimizing"],
   dock: ["Dock", "Launchpad and favourite apps"],
   dynamicIsland: ["Dynamic Island", "Music playback information and controls"],
-  radial: ["Radial menu", "Quick access to screenshot and desktop tools"],
   widgets: ["Desktop widgets", "Clock, calendar, weather, almanac, performance, music, audio spectrum and icon organizer"],
-  notes: ["Notes", "Show a sticky note on your desktop; open it to write and manage Markdown notes."],
   clock: ["Clock", "Display the time on your desktop in three styles: Style 1, Style 2 and Style 3."],
   calendar: ["Calendar", "Display a monthly calendar on your desktop with today highlighted."],
   weather: ["Weather", "Display current weather on your desktop."],

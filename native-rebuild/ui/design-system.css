@@ -33,15 +33,15 @@
   --choice-accent: var(--lume-accent);
   --choice-text: var(--lume-text);
   color: var(--lume-text);
-  background: var(--lume-canvas);
+  background: transparent;
   font-family: "Inter", "Noto Sans SC", sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   font-variant-numeric: tabular-nums;
   text-rendering: optimizeLegibility;
 }
 
-:root[data-ui-theme] #app,
-:root[data-ui-theme] body {
+/* Only #app paints inside the rounded WebView mask. */
+:root[data-ui-theme] #app {
   color: var(--lume-text);
   background: var(--lume-canvas);
 }
@@ -223,10 +223,6 @@ textarea:focus-visible,
   padding: 52px clamp(20px, 2.4vw, 36px) 24px;
 }
 
-.lume-stage .HomeRoot {
-  background: var(--lume-canvas);
-}
-
 /* Shared page headings, management groups and rows */
 .management-layout {
   height: 100%;
@@ -251,6 +247,7 @@ textarea:focus-visible,
   font-size: 11px;
   font-weight: 620;
   letter-spacing: 0.08em;
+  line-height: 1.4;
   text-transform: uppercase;
 }
 
@@ -515,10 +512,6 @@ textarea:focus-visible,
   gap: 16px;
 }
 
-.lume-stage .HomeModuleTabs {
-  display: none;
-}
-
 .lume-stage .ModuleSearch,
 .ModuleSearch {
   width: 100%;
@@ -596,156 +589,6 @@ textarea:focus-visible,
   background: var(--lume-control);
 }
 
-/* Home: image first, with an always-visible solid information bar */
-.lume-stage .HomeRoot {
-  padding: 14px;
-}
-
-.lume-stage .HomeHero {
-  inset: 14px;
-  border-radius: 14px;
-  background: var(--lume-panel);
-}
-
-.lume-stage .HomeHero .preview {
-  background: #131817;
-}
-
-.lume-stage .HomeHero .preview::before {
-  display: none;
-}
-
-.lume-stage .HomeHero .preview::after {
-  background-image: none;
-}
-
-.lume-stage .HomeHero .preview.current {
-  animation: none;
-}
-
-.HomeHoverOverlay {
-  inset: auto 0 0 0;
-  top: auto;
-  width: auto;
-  z-index: 4;
-  min-height: 88px;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 18px 22px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0 0 14px 14px;
-  color: var(--lume-text);
-  background: #141918;
-  opacity: 1;
-  transform: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.HomeHoverOverlay .HoverBody {
-  min-width: 0;
-  display: grid;
-  place-items: start;
-  gap: 7px;
-}
-
-.HomeHoverOverlay .HoverTitle {
-  max-height: none;
-  margin: 0;
-  overflow: hidden;
-  color: var(--lume-text);
-  font-size: 20px;
-  font-weight: 620;
-  line-height: 1.25;
-  text-align: left;
-  text-shadow: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.HomeHoverOverlay .HoverMetaRow {
-  width: auto;
-  justify-content: flex-start;
-  padding-top: 0;
-  border-top: 0;
-  color: var(--lume-muted);
-  background: transparent;
-  font-size: 12px;
-  text-shadow: none;
-}
-
-.HomeHoverOverlay .CardActions {
-  flex: 0 0 auto;
-}
-
-.card-action {
-  min-width: 76px;
-  height: 38px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  color: #111815;
-  background: var(--lume-text);
-  box-shadow: none;
-  backdrop-filter: none;
-  font-size: 13px;
-  font-weight: 620;
-}
-
-.card-action:hover {
-  color: #0a1613;
-  background: var(--lume-accent);
-}
-
-.lume-stage .home-arrow {
-  width: 42px;
-  height: 42px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  color: var(--lume-text);
-  background: #131817;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.lume-stage .home-arrow:hover {
-  border-color: var(--lume-accent);
-  background: var(--lume-control);
-}
-
-.lume-stage .home-arrow.prev {
-  left: 30px;
-}
-
-.lume-stage .home-arrow.next {
-  right: 30px;
-}
-
-.lume-stage .home-arrow svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2.5;
-}
-
-.lume-stage .HomeDots {
-  bottom: 112px;
-}
-
-.lume-stage .dot {
-  background: rgba(242, 245, 243, 0.46);
-}
-
-.lume-stage .dot.active {
-  background: var(--lume-accent);
-}
-
-.lume-stage .HomeRoot > .ModuleToolbar {
-  display: none;
-}
-
 /* Wallpaper library and search */
 .lume-stage .WallpaperLibraryLayout,
 .lume-stage .SearchResultsLayout {
@@ -784,8 +627,7 @@ textarea:focus-visible,
   color: var(--lume-muted);
 }
 
-.wallpaper-pagination button,
-.wallpaper-retry {
+.wallpaper-pagination button {
   min-height: 36px;
   border: 1px solid var(--lume-line);
   border-radius: 8px;
@@ -796,8 +638,7 @@ textarea:focus-visible,
   transform: none;
 }
 
-.wallpaper-pagination button:hover,
-.wallpaper-retry:hover {
+.wallpaper-pagination button:hover {
   border-color: var(--lume-accent);
   background: var(--lume-control);
   transform: none;
@@ -1010,10 +851,10 @@ textarea:focus-visible,
 
 .settings--sidebar .settings-body :is(.setting-help, .island-option small, .island-animation__hint,
   [data-island-component-hint], [data-expanded-empty], [data-expanded-limit], .in-page-head p,
-  .in-module__head p, .in-row__text small, .island-compact-selection__hint),
+  .in-module__head p, .in-row__text small),
 .settings--sidebar:not(.settings--island) .settings-body :is(.setting-help, .island-option small,
   .island-animation__hint, [data-island-component-hint], [data-expanded-empty], [data-expanded-limit],
-  .in-page-head p, .in-module__head p, .in-row__text small, .island-compact-selection__hint) {
+  .in-page-head p, .in-module__head p, .in-row__text small) {
   display: block !important;
   margin-top: 4px;
   color: var(--lume-muted);
@@ -1267,8 +1108,7 @@ textarea:focus-visible,
 
 .application-settings__fields,
 .application-settings :is(.application-settings__brand, .application-settings__copyright,
-  .application-settings__diagnostics-intro, .application-account__header,
-  .application-account__section, .application-account__empty) {
+  .application-settings__diagnostics-intro) {
   padding: 0 18px;
   border: 0;
   border-radius: 14px;
@@ -1305,7 +1145,6 @@ textarea:focus-visible,
 .application-settings__privacy,
 .application-settings__copyright,
 .application-settings__version,
-.application-settings [data-update-status],
 .application-settings__diagnostics-events,
 .application-settings__diagnostics-evidence-item {
   color: var(--lume-muted);
@@ -1410,9 +1249,12 @@ textarea:focus-visible,
   background: transparent;
 }
 
+.application-settings__diagnostics-actions button {
+  line-height: 20px;
+}
+
 .application-settings :is(.application-settings__path-button, .settings-choice__trigger,
-  .setting-number, .application-settings__diagnostics-actions button,
-  .application-settings__update-actions button) {
+  .setting-number, .application-settings__diagnostics-actions button) {
   min-height: 38px;
   border: 1px solid var(--lume-line);
   border-radius: 8px;
@@ -1422,13 +1264,12 @@ textarea:focus-visible,
 }
 
 .application-settings :is(.application-settings__path-button, .settings-choice__trigger,
-  .application-settings__diagnostics-actions button, .application-settings__update-actions button):hover:not(:disabled) {
+  .application-settings__diagnostics-actions button):hover:not(:disabled) {
   border-color: var(--lume-accent);
   background: var(--lume-control-hover);
 }
 
-.application-settings :is(.application-settings__diagnostics-actions button:first-child,
-  .application-settings__update-actions button, .application-account button.primary) {
+.application-settings .application-settings__diagnostics-actions button:first-child {
   border-color: var(--lume-text);
   color: #111815;
   background: var(--lume-text);
@@ -1531,21 +1372,6 @@ textarea:focus-visible,
   .management-row__copy .Description,
   .management-row__status {
     display: none;
-  }
-
-  .HomeHoverOverlay {
-    min-height: 96px;
-    align-items: flex-end;
-    gap: 12px;
-    padding: 14px 16px;
-  }
-
-  .HomeHoverOverlay .HoverTitle {
-    font-size: 17px;
-  }
-
-  .lume-stage .HomeDots {
-    bottom: 108px;
   }
 
   .ModuleToolbar {

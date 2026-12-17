@@ -1,9 +1,8 @@
 function listContext(state) {
   if (state.view==="search")
-    return {view:state.view,key:JSON.stringify([state.query,state.wallpaperSearchPage])};
-  const source={wallpaperLocal:"local",wallpaperOfficial:"official"}[state.view];
-  if (!source) return null;
-  const {kind,query,page}=state.wallpaperBrowse[source];
+    return {view:state.view,key:JSON.stringify([state.query])};
+  if (state.view!=="wallpaperLocal") return null;
+  const {kind,query,page}=state.wallpaperBrowse.local;
   return {view:state.view,key:JSON.stringify([kind,query,page])};
 }
 

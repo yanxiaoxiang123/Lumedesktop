@@ -153,13 +153,9 @@ int main(int argc,char** argv){
     options.dynamicIslandPreferencesPath=(root/L"island.json").u8string();
     options.organizerPreferencesPath=(root/L"organizer.json").u8string();
     options.desktopIconsPreferencesPath=(root/L"desktop-icons.json").u8string();
-    options.minimizePreferencesPath=(root/L"minimize.json").u8string();
     options.diagnosticsPath=(root/L"diagnostics.json").u8string();
     options.applicationSettings.preferencesPath=(root/L"application-settings.json").u8string();
     options.wallpaperOptions.root=(root/L"wallpaper").u8string();
-    options.accountOptions.storageDirectory=(root/L"account").u8string();
-    options.radial.preferencesPath=(root/L"radial.json").u8string();
-    options.radialVisible=options.notesVisible=options.minimizeVisible=false;
     options.dock.preferencesPath=probe.preferences.u8string();
     options.onMessage=[&](const auto& text){probe.Message(text);};
     options.readyScript=probe.acrylicOnly?LR"JS((()=>{

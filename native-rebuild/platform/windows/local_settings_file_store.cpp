@@ -73,7 +73,6 @@ bool Writable(const std::filesystem::path& folder);
 constexpr wchar_t DataKey[] = L"Software\\Lume";
 constexpr wchar_t DataValue[] = L"DataDirectory";
 constexpr wchar_t PendingValue[] = L"PendingDataDirectory";
-constexpr wchar_t AccountValue[] = L"AccountDirectory";
 std::wstring ModuleFolder() {
     wchar_t module[32768]{};
     const DWORD length = GetModuleFileNameW(nullptr, module, static_cast<DWORD>(std::size(module)));
@@ -168,18 +167,10 @@ std::string GetAlmanacPreferencesPath() { return PreferencesPath(L"almanac-prefe
 std::string GetTodayTodoPreferencesPath(){return PreferencesPath(L"today-todo-preferences.json");}
 std::string GetWeatherPreferencesPath() { return PreferencesPath(L"weather-preferences.json"); }
 std::string GetOrganizerPreferencesPath() { return PreferencesPath(L"organizer-preferences.json"); }
-std::string GetRadialPreferencesPath() { return PreferencesPath(L"radial-preferences.json"); }
 std::string GetDockPreferencesPath() { return PreferencesPath(L"dock-preferences.json"); }
 std::string GetDynamicIslandPreferencesPath() { return PreferencesPath(L"dynamic-island-preferences.json"); }
 std::string GetDesktopIconsPreferencesPath() { return PreferencesPath(L"desktop-icons-preferences.json"); }
 std::string GetTaskbarPreferencesPath() { return PreferencesPath(L"taskbar-state.json"); }
-std::string GetMinimizePreferencesPath() { return PreferencesPath(L"minimize-animation-preferences.json"); }
-std::string GetMusicPreferencesPath() { return PreferencesPath(L"music-preferences.json"); }
-std::string GetMusicBackgroundRootPath() { return PathUnderLume(L"MusicBackground", true); }
-std::string GetMusicBackgroundPreferencesPath() {
-    const auto root = GetMusicBackgroundRootPath();
-    return root.empty() ? std::string{} : (std::filesystem::u8path(root) / "music-background.json").u8string();
-}
 namespace {
 std::string Utf8Path(const std::filesystem::path& path) {
     const auto wide = path.wstring();
@@ -320,13 +311,6 @@ std::string TransferData(const fs::path& from, const fs::path& to) {
         }
         ++published;
     }
-    // The Windows login store is bound to its original path. Preserve that
-    // location for pre-existing custom profiles rather than copying its bytes.
-    if (error.empty() && ReadRegistry(AccountValue).empty()) {
-        const auto account = GetAccountRootPath();
-        if (account.empty() || !WriteRegistry(AccountValue, fs::u8path(account).wstring()))
-            error = "data-directory-save";
-    }
     if (error.empty() && !WriteRegistry(DataValue, to.wstring())) error = "data-directory-save";
     if (!error.empty()) {
         while (published) DeleteFileW((to / files[--published]).c_str());
@@ -387,18 +371,4 @@ bool ApplyPendingDataMoveFor(const std::wstring& programFolder, std::string& err
 }
 std::string GetApplicationSettingsPath() { return PreferencesPath(L"application-settings.json"); }
 std::string GetDiagnosticsPath() { return PreferencesPath(L"diagnostics.json"); }
-std::string GetAccountRootPath() {
-    fs::path account = ReadRegistry(AccountValue);
-    std::error_code ec;
-    if (account.empty()) {
-        const auto existing = DataRootWide() / L"Account";
-        const auto local = LegacyDataRoot();
-        account = !ReadRegistry(DataValue).empty() && fs::is_directory(existing, ec)
-                    ? existing : local.empty() ? fs::path{} : local / L"Account";
-    }
-    if (!account.is_absolute()) return {};
-    fs::create_directories(account, ec);
-    return ec ? std::string{} : Utf8Path(account);
-}
-
 }  // namespace lume::platform::windows

@@ -6,8 +6,8 @@ namespace lume::bridge {
 
 bool MessageRouter::IsAllowed(const BridgeMessage& message) {
     if (message.version != kBridgeVersion || message.requestId == 0 || message.payload.size() > 1024 * 1024) return false;
-    static constexpr std::array<const char*, 4> channels{"settings", "layout", "account", "wallpaper"};
-    static constexpr std::array<const char*, 7> methods{"getSettings", "setLayout", "openMusic", "closeMusic", "openLogin", "getAccountState", "getWallpaperState"};
+    static constexpr std::array<const char*, 3> channels{"settings", "layout", "wallpaper"};
+    static constexpr std::array<const char*, 3> methods{"getSettings", "setLayout", "getWallpaperState"};
     bool channelOk = false; for (const auto* value : channels) channelOk = channelOk || message.channel == value;
     bool methodOk = false; for (const auto* value : methods) methodOk = methodOk || message.method == value;
     return channelOk && methodOk;

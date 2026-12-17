@@ -235,10 +235,7 @@ bool Collector::RecordMessage(const Json& message) {
     const auto result = CodeField(message, "result");
     auto error = CodeField(message, "error");
     if (error.empty() && messageType == "wallpaper-state") {
-        // A cached catalog is the normal startup path, not a failure.
-        error = CodeField(message, "catalogError");
-        if (error == "WALLPAPER_CATALOG_CACHED") error.clear();
-        if (error.empty() && message.contains("displays") && message.at("displays").is_array()) {
+        if (message.contains("displays") && message.at("displays").is_array()) {
             for (const auto& display : message.at("displays")) {
                 if (!display.is_object() || CodeField(display, "state") != "failed") continue;
                 error = CodeField(display, "error");
@@ -414,7 +411,7 @@ bool Collector::UpdateHealthLocked(const Json& message) {
     if (key.empty()) return false;
     Json value = Json::object();
     for (const auto* field : {"status", "result", "error", "action", "mode", "layout", "loadStatus",
-            "catalogStatus", "catalogError", "weatherError", "materialStatus"}) {
+            "weatherError", "materialStatus"}) {
         const auto text = CodeField(message, field);
         if (!text.empty()) value[field] = text;
     }
@@ -560,7 +557,7 @@ bool Collector::LoadLocked() {
                 if (item.contains("at") && item.at("at").is_number_unsigned())
                     safe["at"] = item.at("at").get<std::uint64_t>();
                 for (const auto* field : {"status", "result", "error", "action", "mode", "layout",
-                        "loadStatus", "catalogStatus", "catalogError", "weatherError", "materialStatus"}) {
+                        "loadStatus", "weatherError", "materialStatus"}) {
                     const auto text = CodeField(item, field);
                     if (!text.empty()) safe[field] = text;
                 }

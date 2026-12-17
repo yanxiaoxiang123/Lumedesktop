@@ -20,7 +20,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 . (Join-Path $PSScriptRoot 'package-verification-cache.ps1')
 . (Join-Path $repoRoot 'native-rebuild\tools\signing\Signing-Common.ps1')
 . (Join-Path $repoRoot 'native-rebuild\tools\signing\Sign-TaskbarPayload.ps1')
-$ownedProducts = @(Get-LumeOwnedSigningFiles -WithoutMusicHost)
+$ownedProducts = @(Get-LumeOwnedSigningFiles)
 $codeSigningEnabled = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
 $codeSigningContext = $null
 if ($codeSigningEnabled) {
@@ -190,24 +190,14 @@ if (-not $WallpaperValidationOnly) {
 }
 Complete-PackagePhase 'interactive-animation-build'
 $licenseRoot = Join-Path $repoRoot 'native-rebuild\licenses'
-$licenses = @('dr-flac-LICENSE.txt', 'dr-flac-SOURCES.md', 'lunar-javascript-LICENSE.txt', 'lunar-javascript-SOURCES.md', 'nlohmann-json-LICENSE.txt', 'nlohmann-json-SOURCES.md',
+$licenses = @('lunar-javascript-LICENSE.txt', 'lunar-javascript-SOURCES.md', 'nlohmann-json-LICENSE.txt', 'nlohmann-json-SOURCES.md',
   'opencc-data-LICENSE.txt', 'opencc-data-SOURCES.md', 'opencc-js-LICENSE.txt', 'opencc-js-THIRD_PARTY_LICENSES.md')
-$musicOnlineNotices = [ordered]@{
-    'ONLINE_PROVENANCE.md' = 'native-rebuild/platform/windows/music_providers/ONLINE_PROVENANCE.md'
-    'Folia-AGPL-3.0.txt' = 'native-rebuild/ui/music-visualizers/vendor/licenses/Folia-AGPL-3.0.txt'
-    'Folia-NOTICE.md' = 'native-rebuild/ui/music-visualizers/vendor/licenses/Folia-NOTICE.md'
-    'FOLIA-PLAYBACK-SOURCES.md' = 'native-rebuild/platform/windows/music_providers/FOLIA-PLAYBACK-SOURCES.md'
-    'NETEASE-API-LICENSE.txt' = 'native-rebuild/platform/windows/music_providers/NETEASE-API-LICENSE.txt'
-    'miniz-LICENSE.txt' = 'native-rebuild/vendor/miniz/LICENSE'
-    'miniz-SOURCES.md' = 'native-rebuild/vendor/miniz/SOURCES.md'
-}
 $focusedReleaseProbes = @(
   [pscustomobject]@{name='lume-ui-integrity-test'; mode=''},
   [pscustomobject]@{name='lume-application-settings-protocol-test'; mode=''},
   [pscustomobject]@{name='lume-application-settings-file-test'; mode=''},
   [pscustomobject]@{name='lume-application-settings-session-test'; mode='data-directory-only'},
   [pscustomobject]@{name='lume-local-settings-file-store-test'; mode=''},
-  [pscustomobject]@{name='lume-desktop-settings-account-test'; mode=''},
   [pscustomobject]@{name='lume-control-center-native-test'; mode=''},
   [pscustomobject]@{name='lume-application-tray-menu-test'; mode=''},
   [pscustomobject]@{name='lume-desktop-dock-settings-test'; mode=''},
@@ -223,16 +213,10 @@ $focusedReleaseProbes = @(
   [pscustomobject]@{name='lume-taskbar-payload-test'; mode=''},
   [pscustomobject]@{name='lume-taskbar-frameworks-test'; mode=''},
   [pscustomobject]@{name='lume-installer-shutdown-test'; mode=''},
-  [pscustomobject]@{name='lume-application-settings-installer-test'; mode=''},
   [pscustomobject]@{name='lume-shell-activation-test'; mode=''}
 )
 foreach ($name in $licenses) {
     if (-not (Test-Path -LiteralPath (Join-Path $licenseRoot $name) -PathType Leaf)) { throw "Missing license: $name" }
-}
-foreach ($relative in $musicOnlineNotices.Values) {
-    if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $relative) -PathType Leaf)) {
-        throw "Missing native music online provenance or license: $relative"
-    }
 }
 $probeManifestPath = Join-Path $releaseRoot 'acceptance-probes-Release.json'
 $probeManifest = Get-Content -LiteralPath $probeManifestPath -Raw | ConvertFrom-Json
@@ -259,7 +243,7 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $packageRoot 'acceptance
     $probeHashes[$entry.target] = $entry.sha256
 }
 New-Item -ItemType Directory -Force -Path $stage, $outputRoot, $extractRoot, (Split-Path $output -Parent) | Out-Null
-$products = @('LumeLauncher.exe', 'LumeShell.exe', 'LumeIconHost.exe', 'LumeGlass.dll', 'LumeGlass.NOTICE',
+$products = @('LumeShell.exe', 'LumeIconHost.exe', 'LumeGlass.dll', 'LumeGlass.NOTICE',
   'WebView2Loader.dll', 'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt',
   'LumeMinimizeHost32.exe', 'LumeMinimizeHost64.exe', 'LumeMinimizeHook32.dll', 'LumeMinimizeHook64.dll',
   'LumeMinimize.NOTICE.md', 'LumeMinimize.SOURCES.md')
@@ -417,6 +401,9 @@ foreach ($relative in Get-Content -LiteralPath (Join-Path $releaseRoot 'ui/paylo
     if ($relative -match '(^|/)(build-artifacts|test-results|playwright-report|coverage|\.cache|verification|evidence|tests|tools|node_modules)(/|$)') {
         throw "Development artifact must not enter the installer or recovery UI: $relative"
     }
+    if ($relative -match '^(assets/music/|music[-.])' -and $relative -ne 'music-desktop.js') {
+        throw "Unexpected player UI file: $relative"
+    }
     $sourceUi = Join-Path $uiSource $relative
     $builtUi = Join-Path $releaseRoot ('ui/' + $relative)
     if (-not (Test-Path -LiteralPath $builtUi -PathType Leaf) -or (Get-FileHash -LiteralPath $builtUi).Hash -ne (Get-FileHash -LiteralPath $sourceUi).Hash) { throw "Stale Release UI: $relative" }
@@ -438,15 +425,10 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'native-rebuild\platform\windows\wid
 Copy-Item -LiteralPath (Join-Path $repoRoot 'native-rebuild\platform\windows\widget_ui\SOURCES.md') -Destination (Join-Path $stage 'WidgetUI-SOURCES.md')
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'licenses') | Out-Null
 foreach ($name in $licenses) { Copy-Item -LiteralPath (Join-Path $licenseRoot $name) -Destination (Join-Path $stage ('licenses/' + $name)) }
-$musicOnlineNoticeRoot = Join-Path $stage 'licenses/music-online'
-New-Item -ItemType Directory -Force -Path $musicOnlineNoticeRoot | Out-Null
-foreach ($entry in $musicOnlineNotices.GetEnumerator()) {
-    Copy-Item -LiteralPath (Join-Path $repoRoot $entry.Value) -Destination (Join-Path $musicOnlineNoticeRoot $entry.Key)
-}
 Copy-Item -LiteralPath (Join-Path $repoRoot 'native-rebuild\packaging\AcceptanceNotes-seven-features.txt') -Destination (Join-Path $stage 'AcceptanceNotes.txt')
 Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value ("`r`nSource: " + $sourceDescription) -Encoding utf8
 Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value ("notification-identity=" + $notificationIdentityMode) -Encoding utf8
-Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value '内置音乐播放器已停用。桌面音乐组件继续控制 Windows 系统媒体会话。安装包移除 Folia/Node 运行环境。' -Encoding utf8
+Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value '已移除内置音乐播放器和第三方音乐平台登录。桌面音乐组件使用 Windows 系统媒体会话。' -Encoding utf8
 if ($codeSigningEnabled) {
     Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value ("code-signing=selected-certificate; publisher=" + $codeSigningContext.Subject) -Encoding utf8
 }
@@ -460,7 +442,7 @@ if ($WallpaperValidationOnly) {
     Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value @"
 
 本包为本机验收模式。校验模式：$VerificationMode。每包重新检查完整解包、所有载荷哈希、壁纸播放器、WebView2 首屏/关闭及安装退出。Incremental 发布验收运行覆盖本次改动重点的精简探针，并只复用 24 小时内代码、依赖和环境完全相同且成功的记录。Quick 会跳过部分重点探针，只供本机快速检查。执行和复用项目见 probe-results.json。
-清单之外依赖当前桌面状态的组件交互、本地资料旧密文迁移以及真实账号授权不在本轮范围内，不能据此声称这些路径已完成验收。
+清单之外依赖当前桌面状态的组件交互以及本地资料旧密文迁移不在本轮范围内，不能据此声称这些路径已完成验收。
 本地图片缩略图及已授权当前目录条目的LUMEWP01到LUMEWP02转换已实现；旧库自动发现/清单导入、视频缩略图仍未完成。包内背景测试未传历史夹具，旧密文迁移专项跳过。
 "@ -Encoding utf8
 }
@@ -633,7 +615,7 @@ try {
     $stderr = $process.StandardError.ReadToEndAsync()
     if (-not $process.WaitForExit(25000)) {
         $process.Kill(); $process.WaitForExit()
-        throw 'Packaged WebView2 first-homepage and composed-corner probe timed out'
+        throw 'Packaged WebView2 desktop styles startup and composed-corner probe timed out'
     }
     $probeOutput = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
     $probeOutput | Set-Content -LiteralPath (Join-Path $packageRoot 'clean-path-page-test.txt') -Encoding utf8
@@ -684,16 +666,14 @@ foreach ($run in $acceptanceRuns) {
     $context = Get-PackageProbeContext $name $runtimeHash $uiHash
     $cacheKey = Get-PackageTextHash ($policyHash + '|' + $probeHashes[$name] + '|' + $logName + '|' + $context)
     $cachePath = Join-Path $cacheRoot ($cacheKey + '.json')
-    $alwaysRun = $run.mode -in @('acrylic-only', 'drag-diagnostics') -or $name -in @('lume-acrylic-background-test', 'lume-installer-shutdown-test', 'lume-update-presenter-test',
+    $alwaysRun = $run.mode -in @('acrylic-only', 'drag-diagnostics') -or $name -in @('lume-acrylic-background-test', 'lume-installer-shutdown-test',
         'lume-todo-sheet-native-test', 'lume-control-center-native-test',
         'lume-ui-integrity-test',
         'lume-interface-scale-window-test',
         'lume-window-layer-policy-test', 'lume-widget-display-restore-test',
         'lume-application-tray-menu-test',
         'lume-dynamic-island-test',
-        'lume-island-notification-audio-test',
-        'lume-external-lyrics-test',
-        'lume-widget-layer-stress-test', 'lume-music-system-fonts-test',
+        'lume-widget-layer-stress-test',
         'lume-taskbar-payload-test', 'lume-taskbar-frameworks-test',
         'lume-taskbar-controller-test', 'lume-taskbar-visibility-test', 'lume-taskbar-port-test',
         'lume-taskbar-store-test', 'lume-taskbar-session-test',
@@ -701,7 +681,7 @@ foreach ($run in $acceptanceRuns) {
         'lume-material-capture-compatibility-test', 'lume-material-capture-retirement-test',
         'lume-material-presentation-recovery-test', 'lume-native-material-test', 'lume-mpv-process-controller-test')
     # Quick: a build to try out. Packaging, unpack, payload hashes and the
-    # install/update probes above still run; the isolated regressions do not.
+    # installer and runtime probes above still run; the isolated regressions do not.
     if ($VerificationMode -eq 'Quick' -and -not $alwaysRun) {
         ++$skippedProbes
         $probeResults.Add([ordered]@{name=$logName; status='skipped-quick'})
@@ -715,7 +695,7 @@ foreach ($run in $acceptanceRuns) {
         # integrity and installer probes below always run.
         $cacheKey = Get-PackageTextHash ($cacheKey + '|quick|' + $uiHash)
         $cachePath = Join-Path $cacheRoot ($cacheKey + '.json')
-        if ($name -notin @('lume-installer-shutdown-test', 'lume-application-settings-installer-test', 'lume-ui-integrity-test')) {
+        if ($name -notin @('lume-installer-shutdown-test', 'lume-ui-integrity-test')) {
             $cached = Get-PackageCachedPass $cachePath $cacheKey (Join-Path $repoRoot 'build-artifacts')
         }
     } elseif ($VerificationMode -eq 'Incremental' -and -not $alwaysRun) {
@@ -730,11 +710,6 @@ foreach ($run in $acceptanceRuns) {
     # A forced run that fails must invalidate an older success for this key.
     if (Test-Path -LiteralPath $cachePath -PathType Leaf) { Remove-Item -LiteralPath $cachePath -Force }
     $acceptanceProbe = Join-Path $extractRoot ('{app}\' + $name + '.exe')
-    if ($name -eq 'lume-update-presenter-test' -and -not $run.mode) {
-        $fallbackRoot = Join-Path $packageRoot 'update-presenter-fallback'
-        New-Item -ItemType Directory -Force -Path $fallbackRoot | Out-Null
-        $acceptanceProbe = Join-Path $fallbackRoot ($name + '.exe')
-    }
     Copy-Item -LiteralPath $probeSources[$name] -Destination $acceptanceProbe
     $info.FileName = $acceptanceProbe
     $info.Arguments = if ($name -eq 'lume-native-material-test') {
@@ -751,22 +726,14 @@ foreach ($run in $acceptanceRuns) {
         '"' + (Join-Path $packageRoot 'settings-fixtures') + '"'
     } elseif ($name -eq 'lume-installer-shutdown-test') {
         '"' + $extractedShutdownHelper + '"'
-    } elseif ($name -eq 'lume-island-notification-audio-test') {
-        '"' + (Join-Path $extractRoot '{app}\ui\assets\notifications\off-work-squidward.wav') + '"'
     } elseif ($name -eq 'lume-music-desktop_controls-test') {
         '"' + (Join-Path $packageRoot 'music-desktop-artifacts') + '"'
-    } elseif ($name -eq 'lume-update-notification-session-test' -or $name -eq 'lume-desktop-update-notification-test') {
-        '"' + (Join-Path $packageRoot ($name + '-fixtures')) + '"'
     } else { '' }
-    if ($run.mode -eq 'real-material') {
-        $updateMaterialArtifacts = Join-Path $packageRoot 'update-material-artifacts'
-        New-Item -ItemType Directory -Force -Path $updateMaterialArtifacts | Out-Null
-        $info.Arguments = '--real-material "' + $updateMaterialArtifacts + '"'
-    } elseif ($run.mode -eq 'initialization-regression') {
+    if ($run.mode -eq 'initialization-regression') {
         $info.Arguments = '--initialization-regression'
     } elseif ($run.mode -eq 'shutdown-regression') {
         $info.Arguments = '--shutdown-regression ' + $info.Arguments
-    } elseif ($run.mode -in @('acrylic-only', 'drag-diagnostics') -or $run.mode -eq 'snap-system-release' -or $run.mode -eq 'editor-material' -or $run.mode -eq 'persistence-only' -or $run.mode -eq 'download-admission-only' -or $run.mode -eq 'large-collection' -or $run.mode -eq 'startup-visibility-only' -or $run.mode -eq 'data-directory-only') {
+    } elseif ($run.mode -in @('acrylic-only', 'drag-diagnostics') -or $run.mode -eq 'snap-system-release' -or $run.mode -eq 'editor-material' -or $run.mode -eq 'persistence-only' -or $run.mode -eq 'large-collection' -or $run.mode -eq 'startup-visibility-only' -or $run.mode -eq 'data-directory-only') {
         $info.Arguments = '--' + $run.mode
     }
     Set-ProbeEnvironment $info 'LUME_CALENDAR_PROBE_OUTPUT' (Join-Path $packageRoot 'calendar-artifacts')
@@ -864,17 +831,16 @@ $verificationLines = @(
     'integrity=pass',
     'all-payload-hashes=pass',
     'clean-path-webview-page-ready-and-close=pass',
-    'first-visible-homepage=pass; startup-ready-gate-and-first-composed-frame',
+    'first-visible-manager-page=pass; startup-ready-gate-and-first-composed-frame',
     'install-upgrade-uninstall-and-commercial-release-eligibility=pending',
     'defaultDir=D:\lume; existing install path reused',
     'wallpaper-runtime=validation-only; formal-release-provenance-pending',
     'clean-path-wallpaper-runtime-version-probe=pass'
-    'focused-settings-dock-taskbar-and-update-probes=see probe-results.json'
+    'focused-settings-dock-and-taskbar-probes=see probe-results.json'
     'music-runtime-delivery=removed'
     'retired-music-payload-absence=pass'
     'clean-path-installer-shutdown-and-helper-hash=pass'
     'focused-ui-browser-probes=see clean-path-focused-ui-browser-tests.txt'
-    'real-account-authorization-and-profile-upload=pending-user-verification'
 )
 if ($notificationIdentityPackageHash) { $verificationLines += "notification-identity-package-sha256=$notificationIdentityPackageHash" }
 if ($codeSigningEnabled) {

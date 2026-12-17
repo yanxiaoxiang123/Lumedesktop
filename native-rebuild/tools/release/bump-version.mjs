@@ -22,7 +22,6 @@ if (current === next) { console.error(`already ${next}`); process.exit(2); }
 const compare = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number);
   for (let i = 0; i < 3; ++i) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 if (compare(next, current) <= 0) {
-  // Installed clients only offer an update whose version is higher.
   console.error(`${next} is not higher than ${current}`); process.exit(2);
 }
 const comma = v => `${v.split('.').join(',')},0`;
@@ -35,9 +34,6 @@ const files = [
   'packaging/LumeSetup.iss',
   'packaging/AcceptanceNotes-seven-features.txt',
   'tests/scripts/package-original-pages.ps1',
-  'platform/windows/application_settings/update_transport.cpp',
-  'platform/windows/native_home_window.cpp',
-  'platform/windows/wallpaper/download.cpp',
   'platform/windows/weather/weather_http.cpp',
   'core/weather/weather_provider.cpp',
   'core/weather/weather_location.cpp',
@@ -45,10 +41,6 @@ const files = [
   'ui/application-settings.js',
   'ui/diagnostics.js',
   'ui/tests/release-version.test.js',
-  'tests/unit/application_settings_update_test.cpp',
-  'tests/unit/application_settings_service_test.cpp',
-  'tests/unit/modal_preview.cpp',
-  'tests/unit/update_presenter_test.cpp',
 ];
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Version text only where it stands alone (not inside 11.0.8 or 1.0.80).

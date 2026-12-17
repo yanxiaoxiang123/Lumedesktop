@@ -1,7 +1,6 @@
 #include "apps/shell/wallpaper_session.h"
 #include "apps/shell/wallpaper_resource_monitor.h"
 #include "platform/windows/text_util.h"
-#include "platform/windows/shell_surface.h"
 #include "core/wallpaper/library.h"
 #include "core/wallpaper/playback_preferences.h"
 #include "platform/windows/local_settings_file_store.h"
@@ -14,7 +13,6 @@
 #include "vendor/nlohmann/json.hpp"
 #include <shobjidl.h>
 #include <wtsapi32.h>
-#include <dwmapi.h>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -25,72 +23,14 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <memory>
 #include <map>
 #include <mutex>
 #include <set>
 #include <thread>
 #include <unordered_set>
+#include <unordered_map>
 namespace lume::shell {
-bool detail::WallpaperDisplayCovered(const RECT& display,const std::vector<WallpaperCoverageWindow>& windows,
-                                     bool desktopForeground) {
-    if(desktopForeground)return false;
-    for(const auto& window:windows) {
-        if(window.shellOverlay)continue;
-        const auto& bounds=window.bounds;
-        if(bounds.left>display.left+2||bounds.top>display.top+2||
-            bounds.right<display.right-2||bounds.bottom<display.bottom-2)continue;
-        // A game may remain visible and unminimized behind Show Desktop. Once
-        // the desktop above it is reached in Z order it cannot cover this screen.
-        return !window.desktop;
-    }
-    return false;
-}
-bool detail::WallpaperDisplayGridCovered(const RECT& display,
-    const std::vector<WallpaperCoverageWindow>& windows,bool desktopForeground) {
-    if(desktopForeground)return false;
-    const auto width=static_cast<std::int64_t>(display.right)-display.left;
-    const auto height=static_cast<std::int64_t>(display.bottom)-display.top;
-    if(width<=0||height<=0)return false;
-    constexpr std::int64_t tileSize=50;
-    constexpr std::int64_t coveragePercent=95;
-    const auto columns=(width+tileSize-1)/tileSize;
-    const auto rows=(height+tileSize-1)/tileSize;
-    const auto total=rows*columns;
-    std::vector<std::uint8_t> occupied(static_cast<std::size_t>(total));
-    std::int64_t covered=0;
-    for(const auto& window:windows) {
-        if(window.shellOverlay)continue;
-        if(window.desktop)break;
-        const auto left=std::max<std::int64_t>(display.left,window.bounds.left);
-        const auto top=std::max<std::int64_t>(display.top,window.bounds.top);
-        const auto right=std::min<std::int64_t>(display.right,window.bounds.right);
-        const auto bottom=std::min<std::int64_t>(display.bottom,window.bounds.bottom);
-        if(left>=right||top>=bottom)continue;
-        if(window.maximized)return true;
-        const auto intersectionWidth=right-left;
-        const auto intersectionHeight=bottom-top;
-        if(intersectionWidth*intersectionHeight*100>=width*height*coveragePercent)return true;
-        const auto firstColumn=(left-display.left)/tileSize;
-        const auto lastColumn=(right-1-display.left)/tileSize;
-        const auto firstRow=(top-display.top)/tileSize;
-        const auto lastRow=(bottom-1-display.top)/tileSize;
-        for(auto row=firstRow;row<=lastRow;++row) {
-            for(auto column=firstColumn;column<=lastColumn;++column) {
-                auto& tile=occupied[static_cast<std::size_t>(row*columns+column)];
-                if(!tile) {
-                    tile=1;
-                    ++covered;
-                    if(covered*100>=total*coveragePercent)return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-bool detail::WallpaperForegroundWindowIntersectsDisplay(const RECT& window,const RECT& display) {
-    RECT overlap{};
-    return IntersectRect(&overlap,&window,&display)!=FALSE;
-}
 namespace {
 using Json=nlohmann::json;
 using namespace platform::windows;
@@ -99,7 +39,6 @@ namespace fs=std::filesystem;
 using Action=ui::WallpaperAction;
 using PerformanceSettings=application_settings::Preferences::PerformanceSettings;
 constexpr UINT NotifyMessage=WM_APP+111;
-constexpr std::size_t MaxImportFiles=32;
 struct ImportPathLess {
     bool operator()(const std::wstring& left,const std::wstring& right)const {
         return CompareStringOrdinal(left.data(),static_cast<int>(left.size()),
@@ -160,108 +99,6 @@ std::string ChooseMedia(HWND owner) {
     dialog->Release();return result;
 }
 }
-namespace {
-struct DisplayWindowSnapshot {
-    DWORD shellPid=0;
-    std::vector<detail::WallpaperCoverageWindow> windows;
-    bool desktopForeground=false;
-};
-DisplayWindowSnapshot ReadDisplayWindowSnapshot(const RECT& display) {
-    DisplayWindowSnapshot result;
-    const auto shell=GetShellWindow();
-    if(shell)GetWindowThreadProcessId(shell,&result.shellPid);
-    struct Context {DWORD shellPid;RECT display;std::vector<detail::WallpaperCoverageWindow>* windows;};
-    Context context{result.shellPid,display,&result.windows};
-    EnumWindows([](HWND window,LPARAM data)->BOOL {
-        auto& context=*reinterpret_cast<Context*>(data);
-        if(!IsWindowVisible(window)||IsIconic(window))return TRUE;
-        DWORD pid=0;GetWindowThreadProcessId(window,&pid);
-        if(pid==GetCurrentProcessId())return TRUE;
-        wchar_t name[128]{};GetClassNameW(window,name,128);
-        const bool desktop=pid==context.shellPid&&(wcscmp(name,L"Progman")==0||wcscmp(name,L"WorkerW")==0);
-        if(wcscmp(name,L"Shell_TrayWnd")==0||wcscmp(name,L"Shell_SecondaryTrayWnd")==0)return TRUE;
-        const auto style=GetWindowLongPtrW(window,GWL_EXSTYLE);
-        if(!desktop&&((style&(WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT))||
-            (GetWindow(window,GW_OWNER)&&!(style&WS_EX_APPWINDOW))))return TRUE;
-        DWORD cloaked=0;DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloaked,sizeof(cloaked));if(cloaked)return TRUE;
-        RECT bounds{};if(!GetWindowRect(window,&bounds))return TRUE;
-        // Query process identity only for windows that can cover this display.
-        // Taskbar thumbnails, Start and search are transparent shell surfaces,
-        // so they must not pause/recreate a video playing behind them.
-        const auto& screen=context.display;
-        const bool covers=bounds.left<=screen.left+2&&bounds.top<=screen.top+2&&
-            bounds.right>=screen.right-2&&bounds.bottom>=screen.bottom-2;
-        const bool overlay=!desktop&&covers&&platform::windows::shell_surface::ShellSurface(window);
-        context.windows->push_back({bounds,desktop,overlay,IsZoomed(window)!=FALSE});
-        return TRUE;
-    },reinterpret_cast<LPARAM>(&context));
-    // The Explorer desktop in front means the user has explicitly returned to
-    // it, even when a borderless game leaves its WS_VISIBLE flag set behind it.
-    const auto foreground=GetAncestor(GetForegroundWindow(),GA_ROOT);
-    if(foreground) {
-        DWORD pid=0;GetWindowThreadProcessId(foreground,&pid);
-        wchar_t name[128]{};GetClassNameW(foreground,name,128);
-        RECT bounds{};
-        result.desktopForeground=pid==result.shellPid&&(wcscmp(name,L"Progman")==0||wcscmp(name,L"WorkerW")==0)&&
-            GetWindowRect(foreground,&bounds)&&bounds.left<=display.left+2&&bounds.top<=display.top+2&&
-            bounds.right>=display.right-2&&bounds.bottom>=display.bottom-2;
-    }
-    return result;
-}
-bool FullscreenBounds(const RECT& window,const RECT& display) {
-    return window.left<=display.left+2&&window.top<=display.top+2&&
-        window.right>=display.right-2&&window.bottom>=display.bottom-2;
-}
-bool IntersectsDisplay(const RECT& window,const RECT& display) {
-    RECT intersection{};
-    return IntersectRect(&intersection,&window,&display)!=FALSE;
-}
-}
-bool detail::WallpaperDisplayCoveredNative(const RECT& display) {
-    const auto snapshot=ReadDisplayWindowSnapshot(display);
-    return WallpaperDisplayCovered(display,snapshot.windows,snapshot.desktopForeground);
-}
-bool detail::WallpaperDisplayGridCoveredNative(const RECT& display) {
-    const auto snapshot=ReadDisplayWindowSnapshot(display);
-    return WallpaperDisplayGridCovered(display,snapshot.windows,snapshot.desktopForeground);
-}
-bool detail::WallpaperFullscreenWindowNative(const RECT& display,bool foregroundOnly) {
-    const auto snapshot=ReadDisplayWindowSnapshot(display);
-    if(snapshot.desktopForeground)return false;
-    if(foregroundOnly) {
-        const HWND active=GetForegroundWindow();
-        HWND window=active?GetAncestor(active,GA_ROOTOWNER):nullptr;
-        if(!window)window=active;
-        if(!window||!WallpaperExternalApplicationForegroundNative(active))return false;
-        RECT bounds{};
-        return GetWindowRect(window,&bounds)&&IntersectsDisplay(bounds,display)&&
-            (IsZoomed(window)||FullscreenBounds(bounds,display));
-    }
-    for(const auto& window:snapshot.windows) {
-        if(window.desktop||window.shellOverlay||!IntersectsDisplay(window.bounds,display))continue;
-        if(window.maximized||FullscreenBounds(window.bounds,display))return true;
-    }
-    return false;
-}
-bool detail::WallpaperExternalApplicationForegroundNative(HWND active) {
-    HWND window=active?GetAncestor(active,GA_ROOTOWNER):nullptr;
-    if(!window)window=active;
-    if(!window||!IsWindowVisible(window)||IsIconic(window))return false;
-    DWORD pid=0,shellPid=0;
-    GetWindowThreadProcessId(window,&pid);
-    GetWindowThreadProcessId(GetShellWindow(),&shellPid);
-    if(!pid||pid==GetCurrentProcessId())return false;
-    wchar_t name[128]{};GetClassNameW(window,name,128);
-    const bool shellSurface=(shellPid==pid&&(!wcscmp(name,L"Progman")||!wcscmp(name,L"WorkerW")))||
-        !wcscmp(name,L"Shell_TrayWnd")||!wcscmp(name,L"Shell_SecondaryTrayWnd")||
-        platform::windows::shell_surface::ShellSurface(window);
-    const auto exStyle=GetWindowLongPtrW(window,GWL_EXSTYLE);
-    return detail::WallpaperForegroundApplicationEligible(IsWindowVisible(window)!=FALSE,IsIconic(window)!=FALSE,
-        pid==GetCurrentProcessId(),shellSurface,static_cast<DWORD>(exStyle));
-}
-bool detail::WallpaperForegroundApplicationEligible(bool visible,bool iconic,bool sameProcess,bool shellSurface,DWORD exStyle) {
-    return visible&&!iconic&&!sameProcess&&!shellSurface&&!(exStyle&(WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_TRANSPARENT));
-}
 struct WallpaperSession::Impl {
     HINSTANCE instance;WallpaperSessionOptions options;Notify notify;
     HWND window=nullptr;HANDLE wake=nullptr,actorFinished=nullptr;
@@ -296,9 +133,27 @@ struct WallpaperSession::Impl {
     PerformanceSettings performanceSettings;
     bool acceptingPerformance=false,performanceConfirmed=false;
     std::uint64_t nextJob=0;
-    Json snapshot=Json::object(),pendingSnapshot=Json::object();
-    std::string librarySnapshot="[]";
-    bool notifyPending=false;
+    // Only the actor serializes state. Readers pin a consistent pair of
+    // immutable buffers, never a mutable JSON tree or individually copied rows.
+    using CardFiles=std::unordered_map<std::string,std::uint64_t>;
+    std::shared_ptr<const CardFiles> cardFiles;
+    struct Published {
+        std::shared_ptr<const std::string> metadata;
+        std::shared_ptr<const std::string> library;
+        std::wstring Encode(bool includeLibrary) const {
+            if(!metadata)return {};
+            if(!includeLibrary)return Wide(*metadata);
+            std::string text;
+            text.reserve(metadata->size()+library->size()+12);
+            text.append(*metadata,0,metadata->size()-1);
+            text+=",\"library\":";
+            text+=*library;
+            text+='}';
+            return Wide(text);
+        }
+    };
+    Published published{nullptr,std::make_shared<const std::string>("[]")};
+    bool notifyPending=false,pendingLibrary=false;
     std::unique_ptr<MpvProcessController> controller;
     WallpaperMediaServer media;
     LocalSettingsFileStore files;
@@ -475,14 +330,15 @@ struct WallpaperSession::Impl {
         }
         if(!self)return DefWindowProcW(window,message,w,l);
         if(message==NotifyMessage) {
-            std::wstring update;
+            Published ready;
+            bool includeLibrary=false;
             {
                 std::lock_guard<std::mutex> lock(self->snapshotMutex);
-                update=Wide(self->pendingSnapshot.dump());
-                self->pendingSnapshot=Json::object();
-                self->notifyPending=false;
+                ready=self->published;
+                includeLibrary=self->pendingLibrary;
+                self->pendingLibrary=self->notifyPending=false;
             }
-            if(!self->stopping&&self->notify)self->notify(update);
+            if(!self->stopping&&self->notify)self->notify(ready.Encode(includeLibrary));
             return 0;
         }
         if(message==WM_WTSSESSION_CHANGE) {
@@ -618,13 +474,12 @@ struct WallpaperSession::Impl {
         completions.push_back({++nextJob,std::move(job)});++pendingCommands;SetEvent(wake);
     }
     std::wstring Snapshot()const {
-        std::lock_guard<std::mutex> lock(snapshotMutex);
-        if(snapshot.empty())return {};
-        auto text=snapshot.dump();
-        if(text.empty()||text.back()!='}')return {};
-        text.pop_back();
-        text+=",\"library\":"+librarySnapshot+"}";
-        return Wide(text);
+        Published ready;
+        {
+            std::lock_guard<std::mutex> lock(snapshotMutex);
+            ready=published;
+        }
+        return ready.Encode(true);
     }
     bool NotificationPending()const {
         std::lock_guard<std::mutex> lock(snapshotMutex);
@@ -685,14 +540,27 @@ struct WallpaperSession::Impl {
     void Publish(bool complete=false) {
         UpdateResourceMonitor();
         if(complete)libraryDirty=true;
-        Json local=Json::array(),screens=Json::array();
+        Json screens=Json::array();
+        std::string local;
+        std::shared_ptr<CardFiles> allowed;
+        if(libraryDirty){
+            local.push_back('[');
+            allowed=std::make_shared<CardFiles>();
+        }
         if(libraryDirty)for(const auto& entry:library.Items()) {
             std::error_code ec;
             Json record={{"id",entry.item.id},{"title",entry.item.title},{"kind",Kind(entry.item.kind)},
                 {"thumbnail",""},{"url",Url(entry)},{"bytes",entry.item.sizeBytes},
                 {"width",entry.item.width},{"height",entry.item.height},
                 {"missing",!fs::is_regular_file(fs::u8path(entry.localPath),ec)}};
-            local.push_back(std::move(record));
+            if(entry.imported && !entry.protectedMedia && entry.item.kind==lume::wallpaper::MediaKind::Image &&
+               !record["missing"].get<bool>() && entry.item.sizeBytes<=32u*1024u*1024u){
+                const auto& ext=entry.item.extension;
+                if(ext==".jpg"||ext==".jpeg"||ext==".png"||ext==".bmp")
+                    allowed->emplace(fs::u8path(entry.localPath).filename().u8string(),entry.item.sizeBytes);
+            }
+            if(local.size()>1)local.push_back(',');
+            local+=record.dump();
         }
         for(const auto& display:displays) {
             const auto pref=std::find_if(preferences.displays.begin(),preferences.displays.end(),[&](const auto& p){return p.display==display.id;});
@@ -709,22 +577,27 @@ struct WallpaperSession::Impl {
         // actor to recover it later, even when no player process exists.
         const bool recoveryPending=!preferences.displays.empty();
         work=networkBusy||recoveryPending||(controller&&!controller->ActiveDisplays().empty());
-        const auto libraryText=libraryDirty?local.dump():std::string{};
+        if(libraryDirty)local.push_back(']');
         Json update={{"version",1},{"type","wallpaper-state"},{"revision",++revision},
             {"status",networkBusy?"busy":"idle"},{"error",error},{"loadStatus",loadStatus},
             {"playerAvailable",playerAvailable},
             {"displays",std::move(screens)},
             {"pauseFullscreen",preferences.pauseFullscreen}};
-        if(libraryDirty){update["library"]=std::move(local);libraryDirty=false;}
+        auto metadata=std::make_shared<const std::string>(update.dump());
+        std::shared_ptr<const std::string> libraryText;
+        if(libraryDirty)libraryText=std::make_shared<const std::string>(std::move(local));
+        std::shared_ptr<const CardFiles> nextCards=std::move(allowed);
         bool post=false;
         {
             std::lock_guard<std::mutex> lock(snapshotMutex);
-            if(!libraryText.empty())librarySnapshot=libraryText;
-            auto metadata=update;
-            metadata.erase("library");
-            snapshot.update(std::move(metadata));
-            if(notifyPending)pendingSnapshot.update(update);
-            else pendingSnapshot=update;
+            published.metadata.swap(metadata);
+            if(libraryDirty) {
+                published.library.swap(libraryText);
+                cardFiles.swap(nextCards);
+                pendingLibrary=true;
+                libraryDirty=false;
+            }
+            // An intervening display-only update must not consume an unsent library.
             if(!notifyPending){notifyPending=true;post=true;}
         }
         if(post&&window&&!stopping)PostMessageW(window,NotifyMessage,0,0);
@@ -882,25 +755,23 @@ struct WallpaperSession::Impl {
                 const auto loaded=isolated.Load();
                 if (!loaded.ok) remember(loaded.error);
                 std::set<std::wstring,ImportPathLess> seen;
-                std::size_t importedCount=0;
+                std::vector<std::string> paths;
                 for (const auto& path:imported) {
                     if (!loaded.ok||cancelled()) break;
                     try {
-                        if(path.empty()||path.find('\0')!=std::string::npos) {
-                            remember("WALLPAPER_IMPORT_PATH");continue;
+                        if(!path.empty() && path.find('\0')==std::string::npos) {
+                            const auto source=fs::absolute(fs::u8path(path)).lexically_normal().make_preferred();
+                            if(source.native().size()<=32767) {
+                                if(seen.insert(source.native()).second)paths.push_back(source.u8string());
+                                continue;
+                            }
                         }
-                        const auto source=fs::absolute(fs::u8path(path)).lexically_normal().make_preferred();
-                        if(source.native().size()>32767){remember("WALLPAPER_IMPORT_PATH");continue;}
-                        if(!seen.insert(source.native()).second)continue;
-                        if(importedCount>=MaxImportFiles){remember("WALLPAPER_IMPORT_LIMIT");break;}
-                        if(cancelled())break;
-                        const auto result=isolated.ImportLocal(source.u8string(),&cancel);
-                        if(result.ok)++importedCount;
-                        else {
-                            remember(result.error);
-                            if(result.error=="WALLPAPER_CANCELLED")break;
-                        }
-                    }catch(const std::exception&){remember("WALLPAPER_IMPORT_PATH");}
+                    }catch(...) {}
+                    paths.emplace_back(); // Preserve the first input error in order.
+                }
+                if(!paths.empty()&&!cancelled()) {
+                    const auto result=isolated.ImportLocalBatch(paths,&cancel);
+                    if(!result.ok)remember(result.error);
                 }
             }
             Complete([this,failure=std::move(failure)] {
@@ -1479,6 +1350,16 @@ void WallpaperSession::HandleDroppedFiles(std::vector<std::wstring> paths) {
     });
 }
 std::wstring WallpaperSession::State()const{return impl_->Snapshot();}
+std::uint64_t WallpaperSession::ThumbnailBytes(const std::string& name)const {
+    std::shared_ptr<const Impl::CardFiles> files;
+    {
+        std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
+        files=impl_->cardFiles;
+    }
+    if(!files)return 0;
+    const auto found=files->find(name);
+    return found==files->end()?0:found->second;
+}
 std::wstring WallpaperSession::MediaDirectory()const {
     return impl_->options.root.empty()?std::wstring{}:(fs::u8path(impl_->options.root)/"media").wstring();
 }

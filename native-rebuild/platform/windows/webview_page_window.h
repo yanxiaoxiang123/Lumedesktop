@@ -18,8 +18,9 @@ public:
     using WallpaperDropHandler = std::function<void(std::vector<std::wstring>)>;
     using ApplicationCommandHandler = std::function<void(std::wstring_view)>;
     using VisibilityHandler = std::function<void(bool)>;
-    // UI-thread, non-reentrant manifest lookup: exact filename -> expected bytes.
-    // Zero, missing callback or exception denies access. Never return a file path.
+    // UI-thread manifest lookup. Zero or a missing callback denies access.
+    using ThumbnailLookup = std::function<std::uint64_t(const std::string&)>;
+    void ConfigureThumbnails(ThumbnailLookup lookup);
     // The composition root owns the exact domain parsers. This window only
     // validates the page origin, bounds the envelope, and defers delivery.
     void ConfigureApplicationCommands(ApplicationCommandHandler handler);
@@ -39,6 +40,7 @@ public:
 private:
     struct State;
     std::shared_ptr<State> state_;
+    ThumbnailLookup thumbnailLookup_;
     WallpaperHandler wallpaperHandler_;
     WallpaperDropHandler wallpaperDropHandler_;
     std::wstring wallpaperMediaDirectory_;

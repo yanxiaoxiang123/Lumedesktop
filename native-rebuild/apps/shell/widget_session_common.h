@@ -8,9 +8,60 @@
 #include <string>
 
 // Pieces the single-window desktop widget sessions (performance, almanac,
-// today's todo) share word for word. Each session still owns its runtime,
-// rollback and error codes, which differ on purpose.
+// today's todo) share word for word. Runtime setup, per-widget data and timers
+// remain on each session.
 namespace lume::shell::widget_session {
+
+struct Applying {
+    bool& flag;
+    explicit Applying(bool& value) : flag(value) { flag = true; }
+    ~Applying() { flag = false; }
+};
+
+template<class Session>
+bool RestoreWindow(Session& session) {
+    if (session.stopped) return false;
+    {
+        Applying guard(session.applying);
+        if (session.Runtime(session.prefs)) return true;
+    }
+    const bool layer = session.window.PlacementFailed();
+    session.StopRuntime();
+    session.error = layer ? L"layer" : L"runtime";
+    return false;
+}
+
+enum class RuntimeError { ReportRollback, KeepOriginal };
+template<class Session>
+bool ApplyWindow(Session& session, widget::Preferences next, widget::Limits limits,
+                 RuntimeError failure = RuntimeError::ReportRollback) {
+    if (session.stopped || session.applying) return false;
+    Applying guard(session.applying);
+    const auto previous = session.prefs;
+    if (!session.Runtime(next)) {
+        const bool layer = session.window.PlacementFailed();
+        const bool restored = session.Runtime(previous);
+        session.error = layer ? L"layer" :
+            (restored || failure == RuntimeError::KeepOriginal) ? L"runtime" : L"rollback";
+        return false;
+    }
+    if (next.enabled) {
+        const auto bounds = widget::Clamped(session.window.PreferredBounds(), limits);
+        next.x = bounds.x;
+        next.y = bounds.y;
+        next.placed = bounds.placed;
+        next.width = bounds.width;
+        next.height = bounds.height;
+    }
+    if (!session.store.Save(session.path, next)) {
+        session.error = session.Runtime(previous) ? L"save" : L"rollback";
+        return false;
+    }
+    session.prefs = next;
+    session.loaded.state = widget::LoadState::Loaded;
+    session.error.clear();
+    return true;
+}
 
 inline const char* MaterialStatusName(platform::windows::WidgetMaterialState state) {
     using platform::windows::WidgetMaterialState;

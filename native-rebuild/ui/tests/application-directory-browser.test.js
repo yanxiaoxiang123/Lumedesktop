@@ -58,6 +58,7 @@ test('data folder cancellation, pending migration, errors and applied path in th
       assert.match(await error.textContent(),/空文件夹/);
       assert.ok((await notice.textContent()).includes(target));
       await reply({language:'zh-TW',dataDirectoryError:'data-directory-unwritable'});
+      await page.waitForFunction(()=>document.documentElement.lang==='zh-TW');
       assert.match(await error.textContent(),/無法寫入/);
       assert.ok((await notice.textContent()).includes(target),'localization must leave the path intact');
       await reply({language:'en',pendingDataDirectory:'',dataDirectoryError:'data-move'});

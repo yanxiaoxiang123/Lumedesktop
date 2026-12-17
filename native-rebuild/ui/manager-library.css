@@ -55,6 +55,9 @@
   min-height: 0;
   overflow: auto;
 }
+/* Reserve each card's intrinsic height even when the scrollport is shorter
+   than the library. Collapsed auto tracks overlap cards and defeat culling. */
+#content .wallpaper-grid { grid-auto-rows: max-content; }
 #content .wallpaper-drop-active .wallpaper-grid {
   background: #e3f0ff;
   outline: 4px dashed var(--lume-accent);

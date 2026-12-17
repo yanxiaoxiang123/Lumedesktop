@@ -99,10 +99,11 @@ void SavePreview(const lume::platform::windows::WidgetBitmap& bitmap,const wchar
     frame->Release();encoder->Release();stream->Release();factory->Release();
 }
 }
-int main(){
+int main(int argc,char** argv){
+    const bool preferencesOnly=argc==2&&std::string(argv[1])=="--preferences-only";
     using lume::ui::PageCommand;
     namespace spectrum=lume::spectrum;
-    SpectrumDragArea();
+    if(!preferencesOnly)SpectrumDragArea();
     // Protocol: per-style settings live under the style name.
     Expect(lume::ui::ParsePageCommand(L"v1|spectrum|enabled|true")==PageCommand::SpectrumEnable,"enable command");
     Expect(lume::ui::ParsePageCommand(L"v1|spectrum|reset")==PageCommand::SpectrumReset,"reset command");
@@ -162,6 +163,18 @@ int main(){
     Expect(!spectrum::DecodePreferences(bad,decoded),"out of range gap rejected");
     Expect(!spectrum::DecodePreferences("{\"style\":\"ripples\""+text.substr(text.find(',')),decoded),"unknown style rejected");
 
+    if(preferencesOnly){
+        Files files;
+        spectrum::PreferencesStore store(files);
+        Expect(store.Save("prefs",prefs)&&store.Save("prefs",prefs),"store and back up");
+        files.values["prefs"]="{";
+        Expect(store.Load("prefs").state==lume::widget::LoadState::Recovered,"backup recovery");
+        Expect(store.Save("prefs",prefs)&&files.values.at("prefs.corrupt")=="{","corrupt state preserved");
+        files.fail=true;
+        Expect(!store.Save("prefs",prefs),"save refusal");
+        std::cout<<"spectrum preferences passed\n";
+        return 0;
+    }
     // Analysis: a 1 kHz sine lights the band holding 1 kHz, not the bass.
     std::vector<float> frame(spectrum::FrameSize);
     for(std::size_t i=0;i<frame.size();++i)frame[i]=.5f*std::sin(2*3.14159265f*1000.f*static_cast<float>(i)/48000.f);

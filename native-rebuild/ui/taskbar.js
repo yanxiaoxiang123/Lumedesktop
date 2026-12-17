@@ -1,5 +1,5 @@
 import {toggle} from './dom.js';
-import {settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,syncSettingsControlBusy,settingsReset} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset} from './settings-frame.js';
 import {taskbarDisplayedPreferences} from './state.js';
 import {t} from './localization.js';
 
@@ -87,9 +87,8 @@ export function syncTaskbarControls(root,state) {
   const busy=['saving','loading'].includes(state.taskbarStatus),p=taskbarDisplayedPreferences(state);
   for(const [action,value] of [['toggle',p.enabled],['transparent',p.transparentTaskbar],['autoHide',p.autoHideTaskbar]]) {
     root.querySelectorAll(`[data-action="taskbar-${action}"]`).forEach(button=>{
-      button.classList.toggle('checked',value);button.setAttribute('aria-checked',String(value));
+      syncSettingsSwitch(button,value,busy);
       button.setAttribute('aria-busy',String(state.taskbarStatus==='saving'));
-      syncSettingsControlBusy(button,busy);
     });
   }
   const behaviorRow=root.querySelector('[data-taskbar-hide-behavior]');
@@ -97,11 +96,5 @@ export function syncTaskbarControls(root,state) {
     behaviorRow.hidden=!p.autoHideTaskbar;
     syncSettingsSelect(root,'taskbar-hide-behavior',p.hideBehavior,hideBehaviorOptions(),busy || !p.autoHideTaskbar,true);
   }
-  const reset=root.querySelector('[data-action="taskbar-reset"]');if(reset)syncSettingsControlBusy(reset,busy);
-  const status=root.querySelector('[data-settings-scope="taskbar"] .status');
-  if(status) {
-    status.textContent=taskbarStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.taskbarStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.taskbarStatus==='error');
-  }
+  syncSettingsFeedback(root,'taskbar',state,busy,taskbarStatus);
 }

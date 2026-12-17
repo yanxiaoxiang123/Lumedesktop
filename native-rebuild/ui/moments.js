@@ -1,5 +1,5 @@
 import {escapeHTML as h,toggle} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsGroup} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsGroup} from './settings-frame.js';
 import {settingsRange,syncSettingsRange,settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -71,10 +71,10 @@ export function momentsPage(state,tab='settings'){
 export function syncMomentsControls(root,state){
   const disabled=state.momentsStatus==='saving',p=state.moments;
   root.querySelectorAll('[data-action="moments-toggle"]').forEach(control=>{
-    control.classList.toggle('checked',p.enabled);control.setAttribute('aria-checked',String(p.enabled));control.disabled=disabled;
+    syncSettingsSwitch(control,p.enabled,disabled);
   });
   root.querySelectorAll('[data-action="moments-shuffle"]').forEach(control=>{
-    control.classList.toggle('checked',p.shuffle);control.setAttribute('aria-checked',String(p.shuffle));control.disabled=disabled;
+    syncSettingsSwitch(control,p.shuffle,disabled);
   });
   const summary=root.querySelector('[data-moments-summary]');if(summary)summary.textContent=momentsSummary(p);
   const add=root.querySelector('[data-action="moments-add"]');if(add)add.disabled=disabled||p.items.length>=momentsLimit;
@@ -91,8 +91,5 @@ export function syncMomentsControls(root,state){
   const defaultWidth=momentsDefaultWidth(p.style||'1');
   syncWidgetSize(root,'moments-size',p.width??defaultWidth,defaultWidth,disabled);
   syncSettingsSelect(root,'moments-material',p.material,materials(),disabled);
-  const reset=root.querySelector('[data-action="moments-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="moments"] .status');
-  if(status){status.textContent=momentsStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.momentsStatus==='error'?'alert':'status');status.classList.toggle('error',state.momentsStatus==='error');}
+  syncSettingsFeedback(root,'moments',state,disabled,momentsStatus);
 }

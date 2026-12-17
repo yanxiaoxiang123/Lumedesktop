@@ -57,6 +57,7 @@ struct WidgetCanvas::State {
     struct ResourceVariant {
         unsigned width=0,height=0;
         std::unique_ptr<Com<ID2D1Bitmap>> bitmap;
+        bool used = true;
     };
     struct ResourceImage {
         unsigned width=0,height=0;
@@ -139,6 +140,7 @@ bool WidgetCanvas::Begin(float width,float height,unsigned dpi){
     }
     s.scale=1;s.offsetX=s.offsetY=0;
     s.target->BeginDraw();s.target->SetTransform(D2D1::Matrix3x2F::Identity());s.target->Clear(D2D1::ColorF(0,0,0,0));
+    for(auto& entry:s.images)for(auto& variant:entry.second.variants)variant.used=false;
     for(auto& image:s.preparedImages)image.used=false;
     for(auto& image:s.frameImages)image.used=false;
     s.target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);s.drawing=true;
@@ -149,6 +151,12 @@ bool WidgetCanvas::Finish(WidgetBitmap& out){
     while(s.clips)PopClip();
     s.drawing=false;
     if(FAILED(s.target->EndDraw())){s.images.clear();s.preparedImages.clear();s.frameImages.clear();s.target.Reset();s.brush.Reset();return false;}
+    // Retain only physical sizes used this frame, after D2D consumes all draws.
+    for(auto it=s.images.begin();it!=s.images.end();){
+        auto& sizes=it->second.variants;
+        sizes.erase(std::remove_if(sizes.begin(),sizes.end(),[](const auto& v){return !v.used;}),sizes.end());
+        if(sizes.empty())it=s.images.erase(it);else ++it;
+    }
     s.preparedImages.erase(std::remove_if(s.preparedImages.begin(),s.preparedImages.end(),
         [](const auto& image){return !image.used;}),s.preparedImages.end());
     s.frameImages.erase(std::remove_if(s.frameImages.begin(),s.frameImages.end(),
@@ -456,8 +464,8 @@ bool WidgetCanvas::ImageResource(unsigned id,WidgetRect bounds){
     ID2D1Bitmap* image=nullptr;
     if(found!=s.images.end()){
         fit();
-        for(const auto& variant:found->second.variants)
-            if(variant.width==rasterWidth&&variant.height==rasterHeight){image=variant.bitmap->value;break;}
+        for(auto& variant:found->second.variants)
+            if(variant.width==rasterWidth&&variant.height==rasterHeight){variant.used=true;image=variant.bitmap->value;break;}
     }
     if(!image){
         const auto module=GetModuleHandleW(nullptr);

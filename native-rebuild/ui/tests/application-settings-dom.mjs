@@ -87,6 +87,7 @@ try {
   assert.deepEqual(languages.slice(-3),['en','zh-CN','en']);
   change('[data-setting="language"]','zh-TW');
   controller.handleMessage(snapshot(13,{language:'zh-TW'}));
+  await (await import('../localization.js')).prepareLanguage('zh-TW');
   assert.equal(find('[data-settings-heading]').textContent,'通用');
   assert.equal(find('[data-settings-text="language"]').textContent,'語言');
   controller.handleMessage(snapshot(14,{language:'zh-CN',uiTheme:'light-blue'}));

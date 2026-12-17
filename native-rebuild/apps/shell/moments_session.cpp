@@ -3,7 +3,7 @@
 #include "platform/windows/moments/moments_player.h"
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
 #include "platform/windows/widget_ui/widget_corner.h"
-#include "vendor/nlohmann/json.hpp"
+#include "apps/shell/widget_options.h"
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <windowsx.h>
@@ -44,16 +44,12 @@ bool SamePath(const std::wstring& a,const std::wstring& b){
     return CompareStringOrdinal(a.c_str(),static_cast<int>(a.size()),b.c_str(),static_cast<int>(b.size()),TRUE)==CSTR_EQUAL;
 }
 Stored Load(settings::IFileStore& files,const std::string& path){
-    Stored stored;std::string text;
-    if(path.empty()||!files.ReadBounded(path,256*1024,text))return stored;
-    const auto json=nlohmann::json::parse(text,nullptr,false);
+    Stored stored;
+    const auto json=widget_options::Read(files,path,256*1024);
     if(!json.is_object())return stored;
-    const auto number=[&](const char* key,int low,int high,int& out){
-        const auto found=json.find(key);
-        if(found!=json.end()&&found->is_number_integer()&&*found>=low&&*found<=high)out=found->get<int>();
-    };
-    number("style",1,kStyles,stored.style);number("interval",kShortestInterval,kLongestInterval,stored.interval);
-    if(const auto found=json.find("shuffle");found!=json.end()&&found->is_boolean())stored.shuffle=found->get<bool>();
+    widget_options::Integer(json,"style",1,kStyles,stored.style);
+    widget_options::Integer(json,"interval",kShortestInterval,kLongestInterval,stored.interval);
+    widget_options::Boolean(json,"shuffle",stored.shuffle);
     if(const auto found=json.find("items");found!=json.end()&&found->is_array())for(const auto& item:*found){
         if(!item.is_string()||stored.items.size()>=MomentsSession::Limit)continue;
         auto file=Wide(item.get<std::string>());
@@ -66,19 +62,7 @@ bool Save(settings::IFileStore& files,const std::string& path,const Stored& stor
     auto items=nlohmann::json::array();
     for(const auto& item:stored.items)items.push_back(Utf8(item));
     const nlohmann::json json{{"version",1},{"style",stored.style},{"interval",stored.interval},{"shuffle",stored.shuffle},{"items",std::move(items)}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
-}
-// A JSON string literal of UTF-16 text.
-std::wstring Quoted(const std::wstring& text){
-    std::wstring out=L"\"";
-    for(const wchar_t ch:text){
-        if(ch==L'"'||ch==L'\\'){out+=L'\\';out+=ch;}
-        else if(ch<0x20){wchar_t code[8]{};swprintf_s(code,L"\\u%04x",static_cast<unsigned>(ch));out+=code;}
-        else out+=ch;
-    }
-    return out+L"\"";
+    return widget_options::Save(files,path,json);
 }
 std::wstring FileName(const std::wstring& path){
     const auto slash=path.find_last_of(L"\\/");
@@ -276,7 +260,7 @@ struct MomentsSession::Impl{
         std::wstring items=L"[";
         for(std::size_t i=0;i<stored.items.size();++i){
             if(i)items+=L',';
-            items+=L"{\"name\":"+Quoted(FileName(stored.items[i]))+L",\"video\":"+(MomentsIsVideo(stored.items[i])?L"true":L"false")+L"}";
+            items+=L"{\"name\":"+widget_options::Quoted(FileName(stored.items[i]))+L",\"video\":"+(MomentsIsVideo(stored.items[i])?L"true":L"false")+L"}";
         }
         return L",\"style\":\""+std::to_wstring(stored.style)+L"\",\"interval\":"+std::to_wstring(stored.interval)+
             L",\"shuffle\":"+(stored.shuffle?L"true":L"false")+L",\"items\":"+items+L"]";

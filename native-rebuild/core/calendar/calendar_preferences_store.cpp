@@ -1,3 +1,4 @@
+#include "core/settings/recoverable_store.h"
 #include "core/calendar/calendar_preferences_store.h"
 namespace lume::calendar {
 PreferencesLoadResult CalendarPreferencesStore::Load(const std::string& path) const {
@@ -15,7 +16,7 @@ PreferencesLoadResult CalendarPreferencesStore::Load(const std::string& path) co
             result.status = LoadStatus::Loaded;
             return result;
         } else {
-            result.error = Isolate(path) ? LoadError::MainInvalid : LoadError::Isolation;
+            result.error = settings::IsolateCorrupt(files_, path) ? LoadError::MainInvalid : LoadError::Isolation;
         }
     }
     const auto backup = path + ".bak";
@@ -35,41 +36,11 @@ PreferencesLoadResult CalendarPreferencesStore::Load(const std::string& path) co
     return result;
 }
 bool CalendarPreferencesStore::Save(const std::string& path, const Preferences& value) {
-    std::string encoded;
-    if (path.empty() || !codec_.Encode(value,encoded)) return false;
-    std::string original;
-    bool validOriginal = false;
-    if (files_.Exists(path)) {
-        if (!files_.ReadBounded(path,8192,original)) return false;
-        Preferences previous;
-        validOriginal = codec_.Decode(original,previous);
-        if (!validOriginal && !Isolate(path)) return false;
-    }
-    const auto temporary = path + ".tmp";
-    const auto backupTemporary = path + ".bak.tmp";
-    bool ownsBackupTemporary = false;
-    const auto fail = [&]() {
-        files_.Remove(temporary);
-        if (ownsBackupTemporary) files_.Remove(backupTemporary);
-        return false;
-    };
-    if (!files_.Write(temporary,encoded)) return fail();
-    if (validOriginal) {
-        ownsBackupTemporary = true;
-        if (!files_.Write(backupTemporary,original)) return fail();
-        if (!files_.Rename(backupTemporary,path + ".bak")) return fail();
-        ownsBackupTemporary = false;
-    }
-    // The main file stays in place until the final replacing rename succeeds.
-    if (!files_.Rename(temporary,path)) return fail();
-    return true;
-}
-bool CalendarPreferencesStore::Isolate(const std::string& path) const {
-    constexpr unsigned maxAttempts = 1024;
-    for (unsigned suffix = 0; suffix < maxAttempts; ++suffix) {
-        const auto candidate = path + ".corrupt" + (suffix == 0 ? "" : "." + std::to_string(suffix));
-        if (!files_.Exists(candidate)) return files_.Rename(path,candidate);
-    }
-    return false;
+    std::string text;
+    return !path.empty() && codec_.Encode(value, text) &&
+        settings::SaveWithBackup(files_, path, 8192, text, [this](const std::string& original) {
+            Preferences previous;
+            return codec_.Decode(original, previous);
+        });
 }
 }

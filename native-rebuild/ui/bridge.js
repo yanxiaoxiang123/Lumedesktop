@@ -2,13 +2,13 @@ import {islandStyleWidgets} from './island-styles.js';
 import {isGeoWeatherCity} from './weather-location.js';
 import {validIslandToolsCommand,validIslandToolsState} from './island-tools-protocol.js';
 import {validGlassSettingsCommand,validGlassSettingsState} from './glass-settings-protocol.js';
-import {validTodoBoardCommand,validTodoBoardState} from "./todo-board.js";
+import {validTodoBoardCommand,validTodoBoardState} from "./todo-board-protocol.js";
 import {
   validApplicationSettingsCommand, validApplicationSettingsState,
 } from "./application-settings-protocol.js";
 import {validMusicDesktopCommand,validMusicDesktopMessage} from './music-desktop.js';
 import {validDockState,validDockSummonMode,validDockSummonShortcut} from './dock.js';
-import {validIslandState} from './dynamic-island.js';
+import {validIslandState} from './island-protocol.js';
 import {validIslandNotificationCommand,validIslandNotificationState} from './island-notifications-protocol.js';
 import {validExpandedLayout} from './expanded-widgets.js';
 // "sevenSegment" and "pixel" are retired: the host shows "simple" for them.
@@ -380,6 +380,24 @@ export function validHostMessage(m) {
     typeof m.saved === "boolean"
   );
 }
+// Mirrors DesktopApplication::PostCurrentState. Batched payloads cannot
+// trigger window commands, navigation, visibility or preview side effects.
+const snapshotTypes=new Set([
+  "settings","calendar-settings","performance-state","spectrum-state","pomodoro-state",
+  "countdown-state","moments-state","almanac-state","todayTodo-state","weather-state",
+  "organizer-state","dock-state","dynamicIsland-state","island-notifications-state",
+  "glass-settings-state","icons-state","taskbar-state","app-settings-state","music-desktop-state",
+]);
+const cardFile = name => typeof name==="string" && name.length<=100 &&
+  /^custom-[0-9]+-[0-9]+\.(?:jpeg|jpg|png|bmp)$/.test(name);
+const cardToken = token => integerIn(token,1,0x7fffffff);
+export function nativeCardFile(item,webview=globalThis.window?.chrome?.webview) {
+  if (typeof webview?.releaseBuffer!=="function" || item.kind!=="image" || item.thumbnail ||
+      item.missing || !item.bytes || item.bytes>32*1024*1024) return "";
+  const prefix="https://lume-wallpaper.local/";
+  const file=item.url?.startsWith(prefix) && item.url.slice(prefix.length);
+  return cardFile(file) && file.startsWith(item.id+".") ? file : "";
+}
 export function createBridge(webview = globalThis.window?.chrome?.webview) {
   const postScoped = (scope, action, fields, validate) => {
     if (!validate(action, fields) || typeof webview?.postMessage !== "function") return false;
@@ -391,6 +409,37 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     }
   };
   return {
+    card(action,fields) {
+      return postScoped("wallpaper-card",action,fields,(operation,values)=>
+        cardToken(values?.token) && (operation==="cancel" ? exactKeys(values,["token"]) :
+          operation==="load" && exactKeys(values,["token","width","height","file"]) &&
+          cardFile(values.file) && integerIn(values.width,1,1536) && integerIn(values.height,1,1536)));
+    },
+    onCard(receive) {
+      const fallback=({data})=>{
+        if (data?.type==="card-fallback" && data.version===1 && cardToken(data.token) &&
+            exactKeys(data,["version","type","token"])) receive(data.token,null);
+      };
+      const shared=event=>{
+        const meta=event.additionalData;
+        if (meta?.type!=="wallpaper-card")return;
+        const buffer=event.getBuffer();
+        try {
+          if (!cardToken(meta.token))return;
+          const {width,height}=meta;
+          const valid=exactKeys(meta,["type","token","width","height"]) &&
+            integerIn(width,1,1536) && integerIn(height,1,1536) && width*height<=1280*1024 &&
+            buffer.byteLength===width*height*4;
+          receive(meta.token,valid?{width,height,buffer}:null);
+        } finally { webview.releaseBuffer(buffer); }
+      };
+      webview.addEventListener("sharedbufferreceived",shared);
+      webview.addEventListener("message",fallback);
+      return ()=>{
+        webview.removeEventListener("sharedbufferreceived",shared);
+        webview.removeEventListener("message",fallback);
+      };
+    },
     applicationSettings(action, fields = {}) {
       return postScoped("app-settings", action, fields, validApplicationSettingsCommand);
     },
@@ -575,9 +624,18 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
         return false;
       }
     },
-    subscribe(callback) {
-      const listener = (event) => {
-        if (validHostMessage(event.data)) callback(event.data);
+    subscribe(callback, batch=deliver=>deliver()) {
+      const listener = ({data}) => {
+        if (data?.type==="state-batch") {
+          if (!exactKeys(data,["type","version","items"]) || data.version!==1 ||
+              !Array.isArray(data.items) || data.items.length<1 || data.items.length>32) return;
+          // The envelope never bypasses the per-module validators. Keep valid
+          // siblings even when a future host adds an unknown state.
+          batch(()=>{
+            for (const message of data.items)
+              if (snapshotTypes.has(message?.type) && validHostMessage(message)) callback(message);
+          });
+        } else if (validHostMessage(data)) callback(data);
       };
       webview?.addEventListener?.("message", listener);
       return () => webview?.removeEventListener?.("message", listener);

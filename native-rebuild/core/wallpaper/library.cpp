@@ -1,17 +1,20 @@
 #include "core/wallpaper/library.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
-#include "vendor/nlohmann/json.hpp"
+#include "core/settings/strict_json.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <io.h>
 #endif
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <memory>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +25,40 @@ namespace lume::wallpaper {
 namespace {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
+constexpr std::size_t kMaxImportFiles = 32;
+constexpr auto kPendingImports = "library.import.pending";
+constexpr auto kPendingType = "lume-local-import";
+
+// A second reader may inspect the last committed library during a batch.
+// It must never replay the active writer's journal. Windows removes this
+// exclusive lease even when the importing process terminates unexpectedly.
+struct JournalLease {
+    bool busy = false;
+#ifdef _WIN32
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    bool Acquire(const fs::path& directory) {
+        const auto file = directory/"library.import.lock";
+        handle = CreateFileW(file.c_str(), GENERIC_WRITE|DELETE, 0, nullptr, CREATE_NEW,
+            FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (handle != INVALID_HANDLE_VALUE) return true;
+        // Distinguish a live owner from an unrelated, readable sidecar.
+        // Never truncate, delete or take ownership of an existing file.
+        const auto probe = CreateFileW(file.c_str(), GENERIC_READ,
+            FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (probe != INVALID_HANDLE_VALUE) CloseHandle(probe);
+        else {
+            const auto reason = GetLastError();
+            busy = reason==ERROR_SHARING_VIOLATION || reason==ERROR_ACCESS_DENIED ||
+                   reason==ERROR_LOCK_VIOLATION;
+        }
+        return false;
+    }
+    ~JournalLease() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+#else
+    bool Acquire(const fs::path&) const { return true; }
+#endif
+};
 constexpr std::size_t kMaxLibraryBytes = 32u * 1024u * 1024u;
 std::atomic<std::uint64_t> sequence{0};
 LibraryResult Error(const char* error) { return {false, {}, {}, error}; }
@@ -55,11 +92,15 @@ bool WriteFlushed(const fs::path& path, const std::string& value) {
         WriteFile(file, value.data(), static_cast<DWORD>(value.size()), &written, nullptr) &&
         written == value.size() && FlushFileBuffers(file);
     CloseHandle(file);
+    if (!ok) DeleteFileW(path.c_str());
     return ok;
 #else
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    file.write(value.data(), static_cast<std::streamsize>(value.size())); file.flush();
-    return static_cast<bool>(file);
+    auto file = std::fopen(path.c_str(),"wbx");
+    if (!file) return false;
+    const bool ok = std::fwrite(value.data(),1,value.size(),file) == value.size();
+    if (std::fclose(file)==0 && ok) return true;
+    std::remove(path.c_str());
+    return false;
 #endif
 }
 std::string Lower(std::string value) {
@@ -101,6 +142,10 @@ Json ItemJson(const LibraryEntry& entry) {
     return {{"id", item.id}, {"title", item.title},
         {"kind", item.kind == MediaKind::Video ? "video" : "image"},
         {"width", item.width}, {"height", item.height}, {"sizeBytes", item.sizeBytes}};
+}
+Json ManifestRecord(const LibraryEntry& entry) {
+    return {{"item", ItemJson(entry)}, {"file", fs::u8path(entry.localPath).filename().u8string()},
+        {"imported", entry.imported}, {"protectedMedia", entry.protectedMedia}};
 }
 bool ReadItem(const Json& metadata, const fs::path& path, LibraryEntry& entry) {
     auto& item = entry.item;
@@ -162,7 +207,7 @@ struct ManifestData {
     std::string text;
     std::vector<LibraryEntry> items;
 };
-ManifestData ReadManifest(const std::string& root, const fs::path& path) noexcept {
+ManifestData ReadManifest(const std::string& root, const fs::path& path, bool journal=false) noexcept {
     ManifestData result;
     const auto fail = [&](const char* error) {
         result.error = error;
@@ -174,7 +219,7 @@ ManifestData ReadManifest(const std::string& root, const fs::path& path) noexcep
         }
         if (!Read(path, result.text)) return fail("WALLPAPER_LIBRARY_READ");
         result.readable = true;
-        auto json = Json::parse(result.text, [](int depth, Json::parse_event_t, Json&) {
+        auto json = journal ? settings::ParseStrictJson<8>(result.text) : Json::parse(result.text, [](int depth, Json::parse_event_t, Json&) {
             if (depth > 24) throw std::invalid_argument("library depth");
             return true;
         });
@@ -184,6 +229,9 @@ ManifestData ReadManifest(const std::string& root, const fs::path& path) noexcep
             return fail("WALLPAPER_LIBRARY_SCHEMA");
         }
         if (!ManifestShape(json)) return fail("WALLPAPER_LIBRARY_SCHEMA");
+        if (journal && (json.size()!=3 || json.at("type")!=kPendingType ||
+            json["items"].empty() || json["items"].size()>kMaxImportFiles))
+            return fail("WALLPAPER_LIBRARY_INVALID");
         std::vector<LibraryEntry> next;
         std::set<std::string> ids;
         std::set<std::string> paths;
@@ -206,6 +254,8 @@ ManifestData ReadManifest(const std::string& root, const fs::path& path) noexcep
             if (!ReadItem(record.at("item"), mediaPath, entry)) return fail("WALLPAPER_LIBRARY_MEDIA");
             if (!IsSafeWallpaperId(entry.item.id) || !ids.insert(Lower(entry.item.id)).second)
                 return fail("WALLPAPER_LIBRARY_ID");
+            if (journal && (!entry.imported || entry.protectedMedia || !IsLocalImportId(entry.item.id) ||
+                name!=entry.item.id+entry.item.extension)) return fail("WALLPAPER_LIBRARY_INVALID");
             next.push_back(std::move(entry));
         }
         result.items = std::move(next);
@@ -219,25 +269,34 @@ LibraryResult Library::Load() noexcept {
     try {
         if (root_.empty()) return Error("WALLPAPER_LIBRARY_ROOT");
         const auto directory = fs::u8path(root_);
+        byId_.clear();
         auto primary = ReadManifest(root_, directory / "library.json");
         if (primary.state == ManifestState::Valid) {
             items_ = std::move(primary.items); recovered_ = false;
-            return {true, {}, {}, {}};
+            return RecoverImports();
         }
         if (primary.state == ManifestState::Unsupported) return Error(primary.error.c_str());
         auto backup = ReadManifest(root_, directory / "library.json.bak");
         if (backup.state == ManifestState::Valid) {
             items_ = std::move(backup.items); recovered_ = true;
-            return {true, {}, {}, {}};
+            return RecoverImports();
         }
         if (primary.state != ManifestState::Missing) return Error(primary.error.c_str());
         if (backup.state != ManifestState::Missing) return Error("WALLPAPER_LIBRARY_BACKUP_INVALID");
         items_.clear(); recovered_ = false;
-        return {true, {}, {}, {}};
+        return RecoverImports();
     } catch (...) { return Error("WALLPAPER_LIBRARY_INVALID"); }
 }
 
 LibraryResult Library::Save() noexcept {
+    try {
+        JournalLease lease;
+        if (!root_.empty() && !lease.Acquire(fs::u8path(root_)) && lease.busy) return Error("WALLPAPER_BUSY");
+        return SaveManifest(false);
+    } catch (...) { return Error("WALLPAPER_LIBRARY_SAVE"); }
+}
+
+LibraryResult Library::SaveManifest(bool initialBatch) noexcept {
     fs::path staging, backupStaging;
     const auto cleanup = [&] {
         std::error_code error;
@@ -253,10 +312,11 @@ LibraryResult Library::Save() noexcept {
         for (const auto& entry : items_) {
             const auto path = fs::u8path(entry.localPath);
             if (!Owned(root_, path, false)) return Error("WALLPAPER_LIBRARY_PATH");
-            records.push_back({{"item", ItemJson(entry)}, {"file", path.filename().u8string()},
-                {"imported", entry.imported}, {"protectedMedia", entry.protectedMedia}});
+            records.push_back(ManifestRecord(entry));
         }
-        const auto text = Json{{"version", 1}, {"items", records}}.dump(2);
+        Json manifest = {{"version", 1}};
+        manifest["items"] = std::move(records);
+        const auto text = manifest.dump(2);
         if (text.size() > kMaxLibraryBytes) return Error("WALLPAPER_LIBRARY_SIZE");
         const auto primary = ReadManifest(root_, target);
         if (primary.state == ManifestState::Unsupported)
@@ -273,14 +333,12 @@ LibraryResult Library::Save() noexcept {
             }
         }
         staging = directory / ("library.json." + Unique() + ".tmp");
-        if (!WriteFlushed(staging, text)) {
-            cleanup();
-            return Error("WALLPAPER_LIBRARY_WRITE");
-        }
+        if (!WriteFlushed(staging, text)) return Error("WALLPAPER_LIBRARY_WRITE");
         if (primary.state == ManifestState::Valid) {
             backupStaging = directory / ("library.json.bak." + Unique() + ".tmp");
-            if (!WriteFlushed(backupStaging, primary.text) ||
-                !AtomicReplace(backupStaging, directory / "library.json.bak")) {
+            const bool created = WriteFlushed(backupStaging, primary.text);
+            if (!created) backupStaging.clear();
+            if (!created || !AtomicReplace(backupStaging, directory / "library.json.bak")) {
                 cleanup();
                 return Error("WALLPAPER_LIBRARY_BACKUP");
             }
@@ -289,7 +347,7 @@ LibraryResult Library::Save() noexcept {
             // validated backup used for recovery.
             const auto preserved = directory / ("library.json.corrupt." + Unique());
             if (!WriteFlushed(preserved, primary.text)) {
-                std::error_code error; fs::remove(preserved, error); cleanup();
+                cleanup();
                 return Error("WALLPAPER_LIBRARY_RECOVERY_PRESERVE");
             }
         }
@@ -298,6 +356,19 @@ LibraryResult Library::Save() noexcept {
             return Error("WALLPAPER_LIBRARY_REPLACE");
         }
         recovered_ = false;
+        if (initialBatch && primary.state==ManifestState::Missing) {
+            // An empty library has no prior primary to back up. Keep a valid
+            // recovery copy after the very first multi-file commit as well.
+            // Once the primary is installed no failure may roll back its media.
+            try {
+                const auto backup = directory / "library.json.bak";
+                if (!fs::exists(backup)) {
+                    backupStaging = directory / ("library.json.bak." + Unique() + ".tmp");
+                    if (WriteFlushed(backupStaging,text) && !AtomicReplace(backupStaging,backup))
+                        cleanup();
+                }
+            } catch (...) {}
+        }
         return {true, {}, {}, {}};
     } catch (...) {
         cleanup();
@@ -305,7 +376,7 @@ LibraryResult Library::Save() noexcept {
     }
 }
 
-LibraryResult Library::ImportLocal(const std::string& value, const std::atomic<bool>* cancel) noexcept {
+LibraryResult Library::CopyLocal(const std::string& value, const std::atomic<bool>* cancel) noexcept {
     fs::path copied;
     try {
         const auto cancelled = [&] { return cancel && cancel->load(); };
@@ -327,22 +398,39 @@ LibraryResult Library::ImportLocal(const std::string& value, const std::atomic<b
         item.kind = IsVideo(ext) ? MediaKind::Video : MediaKind::Image;
         const auto media = fs::u8path(root_) / "media";
         fs::create_directories(media);
-        copied = media / fs::u8path(item.id + ext);
+        const auto destination = media / fs::u8path(item.id + ext);
         bool copiedOk = true;
         {
             std::ifstream input(source, std::ios::binary);
-            std::ofstream output(copied, std::ios::binary);
+            // Exclusive creation prevents a collision from truncating (or
+            // cleaning up) a file that belongs to another import.
+#ifdef _WIN32
+            std::FILE* stream = nullptr;
+            _wfopen_s(&stream,destination.c_str(),L"wbx");
+#else
+            auto* stream = std::fopen(destination.c_str(),"wbx");
+#endif
+            if (!stream) return Error("WALLPAPER_IMPORT_COPY");
+            std::unique_ptr<std::FILE,decltype(&std::fclose)> output(stream,&std::fclose);
+            copied = destination;
             std::array<char, 64u * 1024u> buffer{};
             std::uint64_t copiedBytes = 0;
-            while (input && output && !cancelled()) {
+            while (input && !cancelled()) {
                 input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
                 const auto count = input.gcount();
                 if (!count) break;
                 if (static_cast<std::uint64_t>(count) > size - copiedBytes) { copiedOk = false; break; }
-                output.write(buffer.data(), count); copiedBytes += static_cast<std::uint64_t>(count);
+                const auto length = static_cast<std::size_t>(count);
+                if (std::fwrite(buffer.data(),1,length,stream)!=length) { copiedOk=false; break; }
+                copiedBytes += length;
             }
-            output.flush();
-            copiedOk = copiedOk && input.eof() && bool(output) && copiedBytes == size && !cancelled();
+#ifdef _WIN32
+            // Make copied media durable before a write-through recovery record
+            // can advertise it as a complete import.
+            if (copiedOk && !cancelled() && (std::fflush(stream) || _commit(_fileno(stream)))) copiedOk=false;
+#endif
+            const bool closed = std::fclose(output.release())==0;
+            copiedOk = copiedOk && input.eof() && closed && copiedBytes == size && !cancelled();
         }
         if (!copiedOk || fs::file_size(copied) != size) {
             std::error_code error; fs::remove(copied, error);
@@ -351,23 +439,169 @@ LibraryResult Library::ImportLocal(const std::string& value, const std::atomic<b
         if (cancelled()) {
             std::error_code error; fs::remove(copied, error); return Error("WALLPAPER_CANCELLED");
         }
-        items_.push_back({item, copied.u8string(), true, false});
-        auto saved = Save();
-        if (!saved.ok) {
-            items_.pop_back(); std::error_code error; fs::remove(copied, error); return saved;
-        }
-        return {true, item.id, copied.u8string(), {}};
+        LibraryResult result{true, item.id, copied.u8string(), {}};
+        items_.push_back({std::move(item), result.path, true, false});
+        return result;
     } catch (...) {
         if (!copied.empty()) { std::error_code error; fs::remove(copied, error); }
         return Error("WALLPAPER_IMPORT_FAILED");
     }
 }
 
+LibraryResult Library::CommitCopies(std::size_t start) noexcept {
+    if (items_.size()==start) return {true,{},{},{}};
+    const auto saved=SaveManifest(!start && items_.size()>1);
+    if (saved.ok) return saved;
+    // When the group cannot be persisted, retry in source order. This keeps
+    // successes if a short-lived lock or a manifest limit affects only part
+    // of the batch. Never reread sources that might have changed in the meantime.
+    if (items_.size()-start>1) {
+        try {
+            std::vector<LibraryEntry> copies;
+            copies.reserve(items_.size()-start);
+            for (auto i=start;i<items_.size();++i) copies.push_back(std::move(items_[i]));
+            items_.resize(start);
+            LibraryResult first{true,{},{},{}};
+            for (auto& copy:copies) {
+                items_.push_back(std::move(copy));
+                auto one=CommitCopies(items_.size()-1);
+                if (!one.ok && first.ok) first=std::move(one);
+            }
+            return first;
+        } catch (...) {} // Allocation failure falls through to owned cleanup.
+    }
+    while(items_.size()>start) {
+        try {
+            std::error_code ignored;
+            const auto path=fs::u8path(items_.back().localPath);
+            if(Owned(root_,path)) fs::remove(path,ignored);
+        } catch(...) {}
+        items_.pop_back();
+    }
+    return saved;
+}
+
+LibraryResult Library::ImportLocal(const std::string& path, const std::atomic<bool>* cancel) noexcept {
+    try { return ImportLocalBatch({path},cancel); }
+    catch (...) { return Error("WALLPAPER_IMPORT_FAILED"); }
+}
+
+LibraryResult Library::ImportOne(const std::string& path, const std::atomic<bool>* cancel) noexcept {
+    const auto start=items_.size();
+    auto result=CopyLocal(path,cancel);
+    if (!result.ok) return result;
+    auto saved=CommitCopies(start);
+    return saved.ok ? result : saved;
+}
+
+// A tiny sidecar contains only *completed* copies, never source paths or
+// protected media. Replaying after a successful primary replace is idempotent.
+LibraryResult Library::RecoverImports() noexcept {
+    const auto start=items_.size();
+    try {
+        const auto journal=fs::u8path(root_)/kPendingImports;
+        std::error_code ec;
+        if(!fs::is_regular_file(fs::symlink_status(journal,ec)) || ec ||
+           fs::file_size(journal,ec)>128*1024 || ec) return {true,{},{},{}};
+        JournalLease lease;
+        if(!lease.Acquire(journal.parent_path())) return {true,{},{},{}};
+        auto pending=ReadManifest(root_,journal,true);
+        if(pending.state!=ManifestState::Valid) return {true,{},{},{}};
+        std::set<std::string> ids,files;
+        for(const auto& entry:items_) {
+            ids.insert(Lower(entry.item.id));
+            files.insert(Lower(entry.localPath));
+        }
+        for(const auto& entry:pending.items) {
+            const auto& item=entry.item;
+            const auto path=fs::u8path(entry.localPath);
+            if(ids.count(Lower(item.id)) || files.count(Lower(entry.localPath)))continue;
+            if(items_.size()>=kMaxLibraryItems || !Owned(root_,path) ||
+               fs::file_size(path,ec)!=item.sizeBytes || ec)continue;
+            items_.push_back(entry);
+        }
+        if(items_.size()!=start) {
+            const auto saved=SaveManifest(!start && items_.size()>1);
+            if(!saved.ok) { items_.resize(start); return saved; }
+        }
+        fs::remove(journal,ec);
+        return {true,{},{},{}};
+    } catch(...) {
+        items_.resize(start);
+        return Error("WALLPAPER_LIBRARY_RECOVERY");
+    }
+}
+
+LibraryResult Library::ImportLocalBatch(const std::vector<std::string>& paths,
+                                         const std::atomic<bool>* cancel) noexcept {
+    if(paths.empty())return {true,{},{},{}};
+    std::size_t start=items_.size();
+    LibraryResult first{true,{},{},{}};
+    fs::path journal,staging;
+    bool journalOwned=false;
+    JournalLease lease;
+    std::error_code ignored;
+    try {
+        journal=fs::u8path(root_)/kPendingImports;
+        if(!root_.empty())fs::create_directories(journal.parent_path(),ignored);
+        const bool exclusive=!root_.empty() && lease.Acquire(journal.parent_path());
+        if(lease.busy)return Error("WALLPAPER_BUSY");
+        if(paths.size()==1)return ImportOne(paths.front(),cancel);
+        bool batch=exclusive && fs::symlink_status(journal,ignored).type()==fs::file_type::not_found;
+        Json pending={{"version",1},{"type",kPendingType},{"items",Json::array()}};
+        std::size_t added=0;
+        for(const auto& path:paths) {
+            if(added>=kMaxImportFiles) {
+                if(first.ok)first=Error("WALLPAPER_IMPORT_LIMIT");
+                break;
+            }
+            const auto result=batch?CopyLocal(path,cancel):ImportOne(path,cancel);
+            if(!result.ok) {
+                if(first.ok)first=result;
+                if(result.error=="WALLPAPER_CANCELLED")break;
+                continue;
+            }
+            ++added;
+            if(!batch) { start=items_.size(); continue; }
+            pending["items"].push_back(ManifestRecord(items_.back()));
+            auto temporary=journal;
+            temporary+="."+Unique()+".tmp";
+            if(WriteFlushed(temporary,pending.dump())) {
+                staging=std::move(temporary);
+                if(AtomicReplace(staging,journal)) {
+                    staging.clear();
+                    journalOwned=true;
+                    continue;
+                }
+                fs::remove(staging,ignored);
+                staging.clear();
+            }
+            // If the sidecar cannot be written, commit current work before
+            // proceeding with the original per-file durability policy.
+            const auto saved=CommitCopies(start);
+            if(!saved.ok) { if(first.ok)first=saved; break; }
+            start=items_.size();
+            batch=false;
+        }
+    } catch(...) {
+        if(!staging.empty())fs::remove(staging,ignored);
+        if(first.ok)first=Error("WALLPAPER_IMPORT_FAILED");
+    }
+    const auto saved=CommitCopies(start);
+    if(journalOwned)fs::remove(journal,ignored);
+    return first.ok?saved:first;
+}
+
 std::optional<LibraryEntry> Library::Find(const std::string& id) const noexcept {
     try {
-        const auto found = std::find_if(items_.begin(), items_.end(),
-            [&id](const auto& entry) { return entry.item.id == id; });
-        return found == items_.end() ? std::optional<LibraryEntry>{} : *found;
+        if (byId_.size() != items_.size()) {
+            byId_.clear();
+            byId_.reserve(items_.size());
+            for (std::size_t i=0; i<items_.size(); ++i) byId_.emplace(items_[i].item.id,i);
+        }
+        const auto found = byId_.find(id);
+        if (found == byId_.end()) return {};
+        return items_[found->second];
     } catch (...) { return {}; }
 }
 
@@ -390,16 +624,19 @@ LibraryResult Library::Remove(const std::string& id) noexcept {
         const auto entry = Find(id);
         if (!entry) return Error("WALLPAPER_NOT_FOUND");
         if (!Owned(root_, fs::u8path(entry->localPath), false)) return Error("WALLPAPER_LIBRARY_PATH");
-        auto previous = items_;
-        items_.erase(std::remove_if(items_.begin(), items_.end(),
-            [&id](const auto& row) { return row.item.id == id; }), items_.end());
-        auto saved = Save();
-        if (!saved.ok) { items_ = std::move(previous); return saved; }
+        JournalLease lease;
+        if (!lease.Acquire(fs::u8path(root_)) && lease.busy) return Error("WALLPAPER_BUSY");
+        const auto position = byId_.at(id);
+        items_.erase(items_.begin()+static_cast<std::ptrdiff_t>(position));
+        byId_.clear();
+        const auto restore=[&] { items_.insert(items_.begin()+static_cast<std::ptrdiff_t>(position), *entry); };
+        const auto saved = SaveManifest(false);
+        if (!saved.ok) { restore(); return saved; }
         std::error_code error;
         fs::remove(fs::u8path(entry->localPath), error);
         if (error) {
-            items_ = std::move(previous);
-            const auto rollback = Save();
+            restore();
+            const auto rollback = SaveManifest(false);
             return Error(rollback.ok ? "WALLPAPER_FILE_BUSY" : "WALLPAPER_LIBRARY_ROLLBACK");
         }
         return {true, id, {}, {}};

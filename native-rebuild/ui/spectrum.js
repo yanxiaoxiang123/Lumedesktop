@@ -1,5 +1,5 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsControlBusy,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
 import {settingsRange,syncSettingsRange} from './settings-range.js';
 import {t} from './localization.js';
 
@@ -47,8 +47,7 @@ export function spectrumPage(state,tab='settings') {
 export function syncSpectrumControls(root,state) {
   const disabled=state.spectrumStatus==='saving';
   root.querySelectorAll('[data-action="spectrum-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',state.spectrum.enabled);
-    button.setAttribute('aria-checked',String(state.spectrum.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,state.spectrum.enabled,disabled);
   });
   syncSettingsSelect(root,'spectrum-style',state.spectrum.style,styles(),disabled);
   const color=root.querySelector('[data-spectrum-color]');if(color)color.hidden=state.spectrum.style!=='blocks';
@@ -58,11 +57,5 @@ export function syncSpectrumControls(root,state) {
     const slider=root.querySelector(`#${id}`);if(slider)slider.dataset.numericKey=key;
     syncSettingsRange(root,id,value,min,max,unit,disabled);
   }
-  const reset=root.querySelector('[data-action="spectrum-reset"]');if(reset)syncSettingsControlBusy(reset,disabled);
-  const status=root.querySelector('[data-settings-scope="spectrum"] .status');
-  if(status) {
-    status.textContent=spectrumStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.spectrumStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.spectrumStatus==='error');
-  }
+  syncSettingsFeedback(root,'spectrum',state,disabled,spectrumStatus);
 }

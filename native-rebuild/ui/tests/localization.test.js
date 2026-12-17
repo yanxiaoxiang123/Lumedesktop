@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { setLanguage, getLanguage } from "../localization.js";
+import { prepareLanguage, setLanguage, getLanguage } from "../localization.js";
 import { initialState, searchCatalog } from "../state.js";
 import * as catalogData from "../catalog.js";
 import * as pages from "../pages.js";
@@ -117,6 +117,7 @@ test("localization exposes Simplified, Traditional, and English UI text", async 
   assert.equal(getLanguage(), "en");
   assert.equal(t("设置", "Settings"), "Settings");
   assert.equal(t("用户原文"), "用户原文");
+  await prepareLanguage("zh-TW");
   assert.equal(setLanguage("zh-TW"), "zh-TW");
   assert.equal(t("设置", "Settings"), "設置");
   assert.equal(t("开机启动"), "開機啟動");
@@ -150,7 +151,7 @@ test("English navigation, search and wallpaper type controls keep their original
   assert.match(back(), /aria-label="Back"/);
 });
 
-test("titlebar localizes search without parsing or translating user input", {skip: !jsdomPath}, () => {
+test("titlebar localizes search without parsing or translating user input", {skip: !jsdomPath}, async () => {
   const { JSDOM } = createRequire(import.meta.url)(jsdomPath);
   const dom = new JSDOM("<header></header>", {url: "https://lume.local/"});
   const host = dom.window.document.querySelector("header");
@@ -166,6 +167,7 @@ test("titlebar localizes search without parsing or translating user input", {ski
     assert.equal(host.querySelector("img"), null);
     titlebar.setPage("search", query);
     assert.equal(input.placeholder, "Search Lume");
+    await prepareLanguage("zh-TW");
     titlebar.setLanguage("zh-TW");
     assert.equal(input.placeholder, "搜索壁紙和功能");
     assert.equal(input.value, query);

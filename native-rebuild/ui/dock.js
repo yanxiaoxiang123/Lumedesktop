@@ -1,5 +1,5 @@
 import {escapeHTML as h,toggle} from './dom.js';
-import {settingsFrame,settingsGroup,syncSettingsControlBusy,settingsReset,validScreenNames,settingsScreenName,settingsScreenButtons,syncSettingsScreens} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsGroup,syncSettingsControlBusy,settingsReset,validScreenNames,settingsScreenName,settingsScreenButtons,syncSettingsScreens} from './settings-frame.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 import {settingsRange,syncSettingsRange} from './settings-range.js';
@@ -302,8 +302,7 @@ export function dockPage(state,tab='dock') {
 export function syncDockControls(root,state) {
   const disabled=busy(state);
   root.querySelectorAll('[data-action="dock-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',state.dock.enabled);
-    button.setAttribute('aria-checked',String(state.dock.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,state.dock.enabled,disabled);
     button.title=t('Dock栏美化','Dock');
   });
   root.querySelectorAll('[data-dock-material]').forEach(button=>{
@@ -390,19 +389,13 @@ export function syncDockControls(root,state) {
     button.classList.toggle('checked',shown);
     button.setAttribute('aria-checked',String(shown));syncSettingsControlBusy(button,disabled);
   });
-  const reset=root.querySelector('[data-action="dock-reset"]');if(reset)syncSettingsControlBusy(reset,disabled);
   root.querySelectorAll('[data-action="dock-summon-enabled"]').forEach(button=>{
     button.classList.toggle('checked',state.dock.summonEnabled);
     button.setAttribute('aria-checked',String(state.dock.summonEnabled));syncSettingsControlBusy(button,disabled);
   });
   const shortcutRow=root.querySelector('.dock-summon-shortcut-row');
   if(shortcutRow)shortcutRow.hidden=!usesSummonShortcut(state.dock);
-  const status=root.querySelector('[data-settings-scope="dock"] .status');
-  if(status) {
-    status.textContent=dockStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.dockStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.dockStatus==='error');
-  }
+  syncSettingsFeedback(root,'dock',state,disabled,dockStatus);
   root.querySelectorAll('[data-settings-scope="dock"] button').forEach(button=>{
     if(!button.title)button.title=button.getAttribute('aria-label')||button.textContent.trim();
   });

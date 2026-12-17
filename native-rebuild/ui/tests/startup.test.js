@@ -71,3 +71,19 @@ test("ordinary inline images also finish decoding before first show", async () =
   state.frames.shift()(32);
   await preparation;
 });
+
+test("delayed styles keep their original position and a failed link can load again",async()=>{
+  const {ensurePageStyles}=await import("../startup.js");
+  const links=["one.css","two.css"].map(url=>({dataset:{url},removeAttribute(name){delete this[name];}}));
+  const doc={querySelectorAll:selector=>selector.includes("components")?links:[]};
+  const first=ensurePageStyles(doc,"components"),other=ensurePageStyles(doc,"components");
+  const errors=Promise.all([assert.rejects(first,/two.css/),assert.rejects(other,/two.css/)]);
+  links[0].onload();links[1].onerror();
+  await errors;
+  assert.equal(links[1].href,undefined);
+  const retry=ensurePageStyles(doc,"components");
+  assert.equal(links[0].onload,null);
+  assert.equal(links[1].href,"two.css");
+  links[1].onload();
+  await retry;
+});

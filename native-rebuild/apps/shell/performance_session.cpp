@@ -9,7 +9,7 @@
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
 #include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
 #include "platform/windows/widget_ui/resource.h"
-#include "vendor/nlohmann/json.hpp"
+#include "apps/shell/widget_options.h"
 #include <atomic>
 #include <utility>
 namespace lume::shell {
@@ -32,23 +32,18 @@ widget::LoadedPreferences Unified(widget::LoadedPreferences loaded){
 // The style and its colour live beside the window preferences, in their own
 // small file: the shared widget format has no room for them.
 PerformanceLook LoadLook(settings::IFileStore& files,const std::string& path){
-    PerformanceLook look;std::string text;
-    if(path.empty()||!files.ReadBounded(path,4096,text))return look;
-    const auto json=nlohmann::json::parse(text,nullptr,false);
+    PerformanceLook look;
+    const auto json=widget_options::Read(files,path,4096);
     if(!json.is_object())return look;
-    const auto number=[&](const char* key,int low,int high,int& out){
-        const auto found=json.find(key);
-        if(found!=json.end()&&found->is_number_integer()&&*found>=low&&*found<=high)out=found->get<int>();
-    };
-    number("style",1,kPerformanceStyles,look.style);number("color",0,0xffffff,look.color);number("alpha",0,255,look.alpha);
+    widget_options::Integer(json,"style",1,kPerformanceStyles,look.style);
+    widget_options::Integer(json,"color",0,0xffffff,look.color);
+    widget_options::Integer(json,"alpha",0,255,look.alpha);
     return look;
 }
 bool SaveLook(settings::IFileStore& files,const std::string& path,const PerformanceLook& look){
     if(path.empty())return true;
     const nlohmann::json json{{"version",1},{"style",look.style},{"color",look.color},{"alpha",look.alpha}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
+    return widget_options::Save(files,path,json);
 }
 }
 struct PerformanceSession::Impl{
@@ -110,21 +105,9 @@ struct PerformanceSession::Impl{
         if(!monitor.Start()){StopRuntime();return false;}
         return true;
     }
-    bool Restore(){
-        if(stopped)return false;
-        applying=true;const bool ok=Runtime(prefs);applying=false;
-        if(!ok){const bool layer=window.PlacementFailed();StopRuntime();error=layer?L"layer":L"runtime";}
-        return ok;
-    }
+    bool Restore(){return widget_session::RestoreWindow(*this);}
     bool Apply(widget::Preferences next){
-        if(stopped||applying)return false;
-        applying=true;const auto previous=prefs;
-        if(!Runtime(next)){const bool layer=window.PlacementFailed();Runtime(previous);error=layer?L"layer":L"runtime";applying=false;return false;}
-        if(next.enabled){const auto bounds=widget::Clamped(window.PreferredBounds(),Limits);next.x=bounds.x;next.y=bounds.y;next.placed=bounds.placed;next.width=bounds.width;next.height=bounds.height;}
-        if(!store.Save(path,next)){
-            const bool rollback=Runtime(previous);error=rollback?L"save":L"rollback";applying=false;return false;
-        }
-        prefs=next;loaded.state=widget::LoadState::Loaded;error.clear();applying=false;return true;
+        return widget_session::ApplyWindow(*this, next, Limits, widget_session::RuntimeError::KeepOriginal);
     }
     std::optional<std::wstring> HandlePage(ui::PageCommand command){
         if(stopped||applying)return {};

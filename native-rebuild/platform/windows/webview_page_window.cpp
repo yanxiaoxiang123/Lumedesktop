@@ -1,3 +1,4 @@
+#include "platform/windows/webview_thumbnails.h"
 #include "platform/windows/webview_page_window.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
@@ -177,6 +178,8 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     WallpaperDropHandler wallpaperDropHandler;
     ApplicationCommandHandler applicationHandler;
     VisibilityHandler visibilityHandler;
+    WebViewThumbnails thumbnails;
+    ThumbnailLookup thumbnailLookup;
     std::wstring wallpaperMediaDirectory;
     std::deque<ui::WallpaperPageCommand> wallpaperCommands;
     std::deque<std::vector<std::wstring>> wallpaperDrops;
@@ -195,6 +198,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     void UpdateVisibility(bool minimized) {
         if (closing) return;
         const bool show=!gameCovered && !minimized;
+        if (!show) thumbnails.Cancel();
         if (controller) controller->put_IsVisible(show);
         const auto actions=show ? lifecycle.OnVisible() : lifecycle.OnHidden();
         ApplyLifecycleActions(actions);
@@ -211,6 +215,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         wallpaperDrops.clear();
         applicationCommands.clear();
         closing = true;
+        thumbnails.Stop();
         if (hwnd) KillTimer(hwnd, kStartupTimeout);
         if (hwnd) KillTimer(hwnd, kCleanupTimeout);
         if (hwnd) KillTimer(hwnd, kIntegrityPoll);
@@ -575,6 +580,10 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
                 LPWSTR source = nullptr, data = nullptr;
                 const bool trusted = SUCCEEDED(args->get_Source(&source)) && IsPageUrl(source);
                 if (trusted && SUCCEEDED(args->get_WebMessageAsJson(&data)) && data) {
+                    if(self->ready && self->thumbnails.Handle(data,self->hwnd,self->wallpaperMediaDirectory,
+                            self->thumbnailLookup,self->view.Get())) {
+                        CoTaskMemFree(source); CoTaskMemFree(data); return S_OK;
+                    }
                     const auto command=ui::ParsePageJson(data);
                     // WebView2 forbids modal loops inside an event callback.
                     // Finish the COM event before dispatching any native command.
@@ -716,6 +725,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     }
     void RestartController() {
         if(closing)return;
+        thumbnails.Stop();
         if(view){
             if(messageRegistered)view->remove_WebMessageReceived(messageToken);
             if(navigationRegistered)view->remove_NavigationStarting(navigationToken);
@@ -799,6 +809,9 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
     case WM_MOVE: if (state->controller) state->controller->NotifyParentWindowPositionChanged(); return 0;
     case kFullscreenMessage: state->ToggleFullscreen(); return 0;
     case kPageCommandMessage: state->Command(static_cast<ui::PageCommand>(wparam)); return 0;
+    case WebViewThumbnails::Ready:
+        if (!state->closing) state->thumbnails.Deliver(state->environment.Get(),state->view.Get());
+        return 0;
     case kWallpaperCommandMessage:
         if(!state->closing&&state->wallpaperHandler&&!state->wallpaperCommands.empty()) {
             auto command=std::move(state->wallpaperCommands.front());state->wallpaperCommands.pop_front();
@@ -869,6 +882,7 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
     const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(initialized)) return 1;
     state_ = std::make_shared<State>(); state_->handler = std::move(handler); state_->verification = verification;
+    state_->thumbnailLookup=thumbnailLookup_;
     state_->wallpaperHandler=wallpaperHandler_;
     state_->wallpaperDropHandler=wallpaperDropHandler_;
     state_->wallpaperMediaDirectory=wallpaperMediaDirectory_;
@@ -943,6 +957,9 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
 void WebViewPageWindow::ConfigureThreadWake(UINT message,std::function<void()> handler) {
     wakeMessage_=message;
     wakeHandler_=std::move(handler);
+}
+void WebViewPageWindow::ConfigureThumbnails(ThumbnailLookup lookup) {
+    thumbnailLookup_=std::move(lookup);
 }
 void WebViewPageWindow::ConfigureWallpaper(WallpaperHandler handler,std::wstring mediaDirectory,
     WallpaperDropHandler dropHandler) {

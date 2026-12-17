@@ -1,5 +1,5 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
 import {settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -43,17 +43,10 @@ export function todayTodoPage(state,tab='settings') {
 export function syncTodayTodoControls(root,state) {
   const disabled=state.todayTodoStatus==='saving';
   root.querySelectorAll('[data-action="todayTodo-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',state.todayTodo.enabled);
-    button.setAttribute('aria-checked',String(state.todayTodo.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,state.todayTodo.enabled,disabled);
   });
   syncSettingsSelect(root,'todayTodo-material',state.todayTodo.material,materials(),disabled);
   syncWidgetSize(root,'todayTodo-size',state.todayTodo.width??400,400,disabled);
   syncSettingsColor(root,'todayTodo-color',state.todayTodo.color??'#2c2c2e',disabled);
-  const reset=root.querySelector('[data-action="todayTodo-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="todayTodo"] .status');
-  if(status) {
-    status.textContent=todayTodoStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.todayTodoStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.todayTodoStatus==='error');
-  }
+  syncSettingsFeedback(root,'todayTodo',state,disabled,todayTodoStatus);
 }

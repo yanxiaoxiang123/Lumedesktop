@@ -20,6 +20,7 @@ add_library(lume-core STATIC
   core/weather/weather_preferences.cpp
   core/almanac/almanac.cpp
   core/widget/widget_preferences.cpp
+  core/settings/recoverable_store.cpp
   core/widget/widget_preferences_store.cpp
   core/performance/performance_metrics.cpp
   core/spectrum/spectrum.cpp

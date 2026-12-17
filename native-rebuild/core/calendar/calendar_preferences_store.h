@@ -20,7 +20,6 @@ public:
     PreferencesLoadResult Load(const std::string& path) const;
     bool Save(const std::string& path, const Preferences& value);
 private:
-    bool Isolate(const std::string& path) const;
     settings::IFileStore& files_;
     CalendarPreferencesCodec codec_;
 };

@@ -5,7 +5,7 @@
 #include "platform/windows/pomodoro/pomodoro_view.h"
 #include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "vendor/nlohmann/json.hpp"
+#include "apps/shell/widget_options.h"
 #include <windowsx.h>
 #include <utility>
 namespace lume::shell {
@@ -28,26 +28,25 @@ int Today(){
     return era*146097+static_cast<int>(doe)-719468;
 }
 Stored Load(settings::IFileStore& files,const std::string& path){
-    Stored stored;std::string text;
-    if(path.empty()||!files.ReadBounded(path,4096,text))return stored;
-    const auto json=nlohmann::json::parse(text,nullptr,false);
+    Stored stored;
+    const auto json=widget_options::Read(files,path,4096);
     if(!json.is_object())return stored;
-    const auto number=[&](const char* key,int low,int high,int& out){
-        const auto found=json.find(key);
-        if(found!=json.end()&&found->is_number_integer()&&*found>=low&&*found<=high)out=found->get<int>();
-    };
-    const auto flag=[&](const char* key,bool& out){
-        const auto found=json.find(key);if(found!=json.end()&&found->is_boolean())out=found->get<bool>();
-    };
-    number("focus",1,120,stored.settings.focusMinutes);number("shortBreak",1,60,stored.settings.shortBreakMinutes);
-    number("longBreak",1,60,stored.settings.longBreakMinutes);number("rounds",2,8,stored.settings.rounds);
-    flag("autoStart",stored.settings.autoStart);flag("sound",stored.settings.sound);
+    widget_options::Integer(json,"focus",1,120,stored.settings.focusMinutes);
+    widget_options::Integer(json,"shortBreak",1,60,stored.settings.shortBreakMinutes);
+    widget_options::Integer(json,"longBreak",1,60,stored.settings.longBreakMinutes);
+    widget_options::Integer(json,"rounds",2,8,stored.settings.rounds);
+    widget_options::Boolean(json,"autoStart",stored.settings.autoStart);
+    widget_options::Boolean(json,"sound",stored.settings.sound);
     // Version 1 had a flip clock as style 2 and the square as style 3.
-    int version=1,style=stored.look.style;number("version",1,2,version);number("style",1,3,style);
+    int version=1,style=stored.look.style;
+    widget_options::Integer(json,"version",1,2,version);
+    widget_options::Integer(json,"style",1,3,style);
     if(version<2)style=style==3?2:1;
     if(style<=kPomodoroStyles)stored.look.style=style;
-    number("color",0,0xffffff,stored.look.color);number("alpha",0,255,stored.look.alpha);
-    number("completed",0,10000,stored.completed);number("day",0,3000000,stored.day);
+    widget_options::Integer(json,"color",0,0xffffff,stored.look.color);
+    widget_options::Integer(json,"alpha",0,255,stored.look.alpha);
+    widget_options::Integer(json,"completed",0,10000,stored.completed);
+    widget_options::Integer(json,"day",0,3000000,stored.day);
     return stored;
 }
 bool Save(settings::IFileStore& files,const std::string& path,const Stored& stored){
@@ -56,9 +55,7 @@ bool Save(settings::IFileStore& files,const std::string& path,const Stored& stor
         {"longBreak",stored.settings.longBreakMinutes},{"rounds",stored.settings.rounds},{"autoStart",stored.settings.autoStart},
         {"sound",stored.settings.sound},{"style",stored.look.style},{"color",stored.look.color},{"alpha",stored.look.alpha},
         {"completed",stored.completed},{"day",stored.day}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
+    return widget_options::Save(files,path,json);
 }
 const std::vector<std::wstring> kStyleNames{L"样式一",L"样式二"};
 }

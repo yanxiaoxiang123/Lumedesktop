@@ -1,5 +1,5 @@
 import { createBridge } from "./bridge.js";
-import { prepareInitialView } from "./startup.js";
+import { prepareInitialView, ensurePageStyles } from "./startup.js";
 import {mountSettingsSelect} from './settings-frame.js';
 import {mountSettingsChoice} from './settings-choice.js';
 import {mountSettingsRanges} from './settings-range.js';
@@ -15,7 +15,7 @@ import {
   catalog,
   syncMusicDesktopControls,
   syncManagementRows,
-  library,
+  renderWallpaperLibrary,
   search,
   wallpaperDetail,
   syncWallpaperControls,
@@ -23,16 +23,12 @@ import {
   updateWallpaperDetailLayout,
   unavailablePage,
 } from "./pages.js";
-import {updateClockPreview} from './clock.js';
 import {mountDockSummonShortcut,syncDockControls} from './dock.js';
-import {islandStatus,syncIslandControls,validIslandHoverDelay,previewIslandHoverDelay} from './dynamic-island.js';
+import {islandStatus,validIslandHoverDelay} from './island-protocol.js';
 import {createComponentSettingsCommands} from './component-settings-commands.js';
 import {mountOrganizerTitleEditor} from './organizer.js';
 import {islandStyleWidgets} from './island-styles.js';
 import {mountExpandedWidgetPicker} from './expanded-widgets.js';
-import {mountTodoBoards} from './todo-board.js';
-import {mountIslandNotifications,syncIslandNotifications} from './island-notifications.js';
-import {mountIslandTools} from './island-tools.js';
 import {mountGlassSettings} from './glass-settings.js';
 import {
   selectedWallpaper,
@@ -46,32 +42,14 @@ import {mountWallpaperImages} from "./wallpaper-images.js";
 import {createWallpaperPreloader} from './wallpaper-preloader.js';
 import { mountWallpaperDrop } from "./wallpaper-drop.js";
 import {createMusicDesktop,musicDesktopPage,syncMusicDesktopSettings} from './music-desktop.js';
+import {mountSearchGrid} from "./search-grid.js";
 import { createWallpaperScrollMemory } from "./wallpaper-navigation.js";
 import { createNoticeController } from "./notice.js";
-import { setLanguage, t } from "./localization.js";
-import { DIAGNOSTICS_ENABLED, createDiagnosticsRecorder, buildDiagnosticReport, diagnosticReportText } from "./diagnostics.js";
-import { desktopVersion } from "./management.js";
+import { getLanguage, setLanguage, languageReady, prepareLanguage, t } from "./localization.js";
+import {DIAGNOSTICS_ENABLED} from "./management.js";
 const bridge = createBridge();
-const diagnosticsRecorder = createDiagnosticsRecorder({enabled:DIAGNOSTICS_ENABLED});
-const announcedDiagnosticMismatches=new Set();
-const announcedDiagnosticFaults=new Set();
-const diagnostics = {
-  ...diagnosticsRecorder,
-  clear() {
-    announcedDiagnosticMismatches.clear();
-    announcedDiagnosticFaults.clear();
-    diagnosticsRecorder.clear();
-  },
-  buildReport: options => buildDiagnosticReport({
-    ...options,
-    version: desktopVersion,
-    events: diagnosticsRecorder.list(),
-    health: diagnosticsRecorder.health(),
-    native: diagnosticsRecorder.native(),
-    mismatches: diagnosticsRecorder.mismatches(),
-  }),
-  text: diagnosticReportText,
-};
+const diagnostics = DIAGNOSTICS_ENABLED
+  ? (await import("./diagnostic-controller.js")).createDiagnosticController(showNotice) : null;
 let state = initialState(),
   musicDesktopState = {enabled:false,pending:false},
   unavailableTitle = "",
@@ -87,12 +65,15 @@ const content = document.querySelector("#content"),
 const componentViews = new Set(["clock","calendar","performance","spectrum","todayTodo","almanac",
   "pomodoro","countdown","moments","weather","organizer","icons","taskbar","dock","dynamicIsland"]);
 let componentSettings = null, componentSettingsLoading = null;
+let editors, todoBoards, islandTools, unmountIslandNotifications, pendingTodoState, pendingToolsState;
+let disposed=false;
 const interactionMotion=mountInteractionMotion(app);
 const notices = createNoticeController(notice);
 let wallpaperPreviewLease=null,wallpaperPreviewIntent=null,wallpaperPendingRemove=null;
 const wallpaperPreloader=createWallpaperPreloader();
 const wallpaperScroll=createWallpaperScrollMemory();
-const unmountWallpaperImages=mountWallpaperImages(content);
+let searchGrid;
+const unmountWallpaperImages=mountWallpaperImages(content,{bridge});
 const unmountWallpaperDrop=mountWallpaperDrop(document,{
   isEnabled:()=>state.view==="wallpaperLocal" && state.wallpaper.status!=="busy" &&
     ["idle","error"].includes(state.wallpaperStatus),
@@ -144,8 +125,17 @@ const dockSummonShortcut=mountDockSummonShortcut(content,{
 function ensureComponentSettings() {
   if (componentSettings) return Promise.resolve(componentSettings);
   if (!componentSettingsLoading) {
-    componentSettingsLoading = import("./component-settings.js").then(({ createComponentSettingsController }) => {
-      componentSettings = createComponentSettingsController({
+    componentSettingsLoading = Promise.all([
+      import("./component-settings.js"), ensurePageStyles(document,"components"),
+    ]).then(([bundle]) => {
+      if (disposed) return;
+      editors=bundle;
+      todoBoards=editors.mountTodoBoards(content,{bridge});
+      if (pendingTodoState) { todoBoards.receive(pendingTodoState); pendingTodoState=null; }
+      unmountIslandNotifications=editors.mountIslandNotifications(content,{getState:()=>state,send:sendIslandNotificationCommand});
+      islandTools=editors.mountIslandTools(content,{send:({version,scope,action,...fields})=>bridge.islandTools(action,fields)});
+      if (pendingToolsState) { islandTools.receive(pendingToolsState); pendingToolsState=null; }
+      componentSettings = editors.createComponentSettingsController({
         root: content,
         showNotice,
         afterSync: (scope, nextState) => {
@@ -163,15 +153,19 @@ function ensureComponentSettings() {
   }
   return componentSettingsLoading;
 }
+let pendingComponentRender;
 function showComponentSettingsLoading() {
   content.innerHTML = `<div class="settings settings--sidebar"><div class="settings-card"><div class="settings-body"><p class="status">${t("正在打开设置…","Opening settings…")}</p></div></div></div>`;
-  ensureComponentSettings().then(() => {
-    if (initialized && componentViews.has(state.view)) render();
-  }).catch(() => showNotice(t("组件设置暂时无法打开，请重试","Widget settings could not be opened. Please try again.")));
+  if (pendingComponentRender) return;
+  pendingComponentRender=ensureComponentSettings().then(() => {
+    if (!disposed && initialized && componentViews.has(state.view)) render();
+  }).catch(() => {
+    if (!disposed && componentViews.has(state.view))
+      showNotice(t("组件设置暂时无法打开，请重试","Widget settings could not be opened. Please try again."));
+  }).finally(()=>{pendingComponentRender=null;});
 }
 // A per-style key such as "pulse.barWidth" becomes v1|spectrum|pulse|barWidth|N.
 const unmountRanges=mountSettingsRanges(content,(scope,key,value)=>request(scope,...key.split('.'),value));
-const todoBoards=mountTodoBoards(content,{bridge});
 let islandNotificationTimeout=null;
 function sendIslandNotificationCommand(command){
   const {action,...fields}=command;
@@ -187,8 +181,6 @@ function sendIslandNotificationCommand(command){
   },5000);
   return true;
 }
-const unmountIslandNotifications=mountIslandNotifications(content,{getState:()=>state,send:sendIslandNotificationCommand});
-const islandTools=mountIslandTools(content,{send:({version,scope,action,...fields})=>bridge.islandTools(action,fields)});
 const unmountExpandedWidgets=mountExpandedWidgetPicker(content,{
   getState:()=>state,
   onChange:code=>request('dynamicIsland','expandedLayout',code),
@@ -209,12 +201,13 @@ const titlebar = mountTitlebar(
       if (state.view !== "applicationSettings") showApplicationSettings();
     },
     onNavigate(view) {
-      if (state.view === view) return;
+      if (state.view === view) { ++settingsVisit; return; }
       notices.dismiss();
       tab = "settings";
       dispatch({ type: "navigate", view });
     },
     onSearch(query) {
+      ++settingsVisit;
       notices.dismiss();
       if (state.view === "wallpaperLocal") dispatch({ type: "wallpaper-filter", query });
       else if (state.view === "search") dispatch({ type: "search", query });
@@ -222,17 +215,42 @@ const titlebar = mountTitlebar(
     },
   },
 );
+let languageRequest=0,settingsSnapshot,busySnapshot,languageFailure;
 function applyLanguage(language) {
   const next = ["zh-CN", "zh-TW", "en"].includes(language) ? language : "zh-CN";
+  const ticket=++languageRequest;
+  if (!languageReady(next)) {
+    prepareLanguage(next).then(() => {
+      if (ticket===languageRequest) applyLanguage(next);
+    }, () => {
+      if (ticket===languageRequest) {
+        languageFailure=t("语言资源加载失败，请重试","Could not load language resources. Try again.");
+        showNotice(languageFailure);
+      }
+    });
+    return;
+  }
+  if (languageFailure && notice.textContent===languageFailure) notices.dismiss();
+  languageFailure=null;
+  if (next===getLanguage() && document.documentElement.lang===next) return;
   setLanguage(next);
   document.documentElement.lang = next;
   titlebar.setLanguage(next);
   if (initialized && state.view !== "applicationSettings") render();
 }
-function ensureApplicationSettings() {
-  if (applicationSettings) return Promise.resolve(applicationSettings);
-  if (!applicationSettingsLoading) {
-    applicationSettingsLoading = import("./application-settings.js").then(({ mountApplicationSettings }) => {
+let settingsVisit=0;
+async function showApplicationSettings(section="general") {
+  const visit=++settingsVisit;
+  applicationSettingsSection=["general","performance","diagnostics","support","about"].includes(section)?section:"general";
+  if (!applicationSettings) {
+    try {
+      applicationSettingsLoading??=Promise.all([
+        import("./application-settings.js"),ensurePageStyles(document,"application"),
+      ]);
+      const [{mountApplicationSettings}]=await applicationSettingsLoading;
+      // Mounting replaces the page. Ignore an earlier load if the user has
+      // already left or requested another section while styles were pending.
+      if (disposed || visit!==settingsVisit) return;
       applicationSettings = mountApplicationSettings(content, {
         bridge,
         diagnostics,
@@ -243,20 +261,22 @@ function ensureApplicationSettings() {
         onBack: () => dispatch({ type: "back" }),
         onLanguage: applyLanguage,
       });
-      return applicationSettings;
-    }).catch(error => {
-      applicationSettingsLoading = null;
-      throw error;
-    });
+      // Carry the last confirmed revision across the lazy mount. A delayed
+      // earlier snapshot must not roll back the language or enable controls.
+      // The mounted controller now owns any in-flight language request.
+      ++languageRequest;
+      if (settingsSnapshot) applicationSettings.handleMessage(settingsSnapshot);
+      if (busySnapshot) applicationSettings.handleMessage(busySnapshot);
+      settingsSnapshot=busySnapshot=null;
+    } catch {
+      applicationSettingsLoading=null;
+      if (!disposed && visit===settingsVisit)
+        showNotice(t("应用设置暂时无法打开，请重试","App settings could not be opened. Please try again."));
+      return;
+    }
   }
-  return applicationSettingsLoading;
-}
-function showApplicationSettings(section = "general") {
-  applicationSettingsSection = ["general", "performance", "diagnostics", "support", "about"].includes(section) ? section : "general";
-  return ensureApplicationSettings().then(controller => {
-    if (state.view === "applicationSettings") controller.show(applicationSettingsSection);
-    else dispatch({ type: "navigate", view: "applicationSettings" });
-  }).catch(() => showNotice(t("应用设置暂时无法打开，请重试","App settings could not be opened. Please try again.")));
+  if (state.view==="applicationSettings") applicationSettings.show(applicationSettingsSection);
+  else dispatch({type:"navigate",view:"applicationSettings"});
 }
 function openMusicDesktopSettings() {
   tab='settings';
@@ -264,21 +284,50 @@ function openMusicDesktopSettings() {
   else dispatch({type:'navigate',view:'musicDesktop'});
   if(!musicDesktopState.pending)musicDesktopController.load();
 }
+// Until an editor is needed, update only the switches backed by host data.
+// A full snapshot is reduced in order, then reconciled once without replacing focus.
+let catalogBatch=false;
+function refreshCatalog(scope) {
+  if (catalogBatch || (scope!=="all" && !componentViews.has(scope) && scope!=="music")) return;
+  if (["desktopBeauty","widgets","search"].includes(state.view))
+    syncManagementRows(content,{...state,musicDesktop:musicDesktopState},scope,true);
+}
+// Catalog switches work before any settings page has been opened. Reuse the
+// page's translated feedback policy only when there is something to announce.
+function catalogFeedback(scope,previous,next) {
+  if (!componentViews.has(scope)) return;
+  const key=scope==="clock"?"status":scope+"Status";
+  const failure=["error","unavailable","recovered"].includes(next[key]);
+  if (!failure && !(previous[key]==="saving" && ["applied","saved"].includes(next[key]))) return;
+  const current=()=>!disposed && state[key]===next[key] && state[scope]===next[scope];
+  import("./component-settings.js").then(({showCatalogNotice})=>{
+    if (current()) showCatalogNotice(scope,content,showNotice,previous,next);
+  },()=>{
+    if (current() && failure) showNotice(t("操作失败，请重试","The operation failed. Please try again."));
+  });
+}
+function withHostBatch(deliver) {
+  interactionMotion.capture();
+  catalogBatch=true;
+  try { deliver(); }
+  finally { catalogBatch=false; glass.sync(); refreshCatalog("all"); }
+}
 function dispatch(event) {
   if (event.type==="wallpaper-filter" || event.type==="wallpaper-page") wallpaperScroll.reset();
   const previousState=state;
   const previousWallpaper=state.wallpaper;
   state = reduce(state, event);
-  glass.sync();  // The glass controls follow the component's material.
+  if (state.view!==previousState.view || event.type==="navigate") ++settingsVisit;
+  if (!catalogBatch) glass.sync();
   if((event.type==='host'&&event.message.type==='island-notifications-state')||
      (['request','unavailable'].includes(event.type)&&event.scope==='island-notifications')){
     if(event.type==='host'&&state.islandNotificationsStatus!=='saving'){clearTimeout(islandNotificationTimeout);islandNotificationTimeout=null;}
-    syncIslandNotifications(content,state);unmountChoice.refresh();return;
+    editors?.syncIslandNotifications(content,state);unmountChoice.refresh();return;
   }
   if((event.type==='host'&&event.message.type==='dynamicIsland-state') ||
      (['request','unavailable'].includes(event.type)&&event.scope==='dynamicIsland')) {
-    syncIslandControls(content,state);
-    syncManagementRows(content, state, "dynamicIsland");
+    editors?.syncIslandControls(content,state);
+    refreshCatalog("dynamicIsland");
     if(['error','unavailable','recovered'].includes(state.dynamicIslandStatus) &&
       !content.querySelector('[data-settings-scope="dynamicIsland"]'))showNotice(islandStatus(state));
     return;
@@ -309,7 +358,7 @@ function dispatch(event) {
   if ((event.type==="host" && event.message.type==="wallpaper-state") ||
     (["request","unavailable"].includes(event.type) && event.scope==="wallpaper") ||
     ["wallpaper-display","wallpaper-panel","wallpaper-apply-target"].includes(event.type)) {
-    if (state.view==="dynamicIsland") syncIslandControls(content,state);
+    if (state.view==="dynamicIsland") editors?.syncIslandControls(content,state);
     if (state.view==="search" && previousWallpaper.library!==state.wallpaper.library) render();
     else syncWallpaperControls(content,state,wallpaperPreview.playing);
     const feedback=wallpaperNotice(state);
@@ -321,12 +370,22 @@ function dispatch(event) {
   } else if (event.type === "host" && event.message.type === "window") {
     app.classList.toggle("fullscreen", state.fullscreen);
     titlebar.update(state.fullscreen);
-  } else if(state!==previousState) render();
+  } else if(state!==previousState) {
+    if (["host","request","unavailable"].includes(event.type)) {
+      const type=event.message?.type;
+      const scope=event.scope || (type==="settings"?"clock":type==="calendar-settings"?"calendar":
+        type?.endsWith("-state")?type.slice(0,-6):"all");
+      refreshCatalog(scope);
+      if (!componentSettings) catalogFeedback(scope,previousState,state);
+    } else render();
+  }
 }
 function render() {
   interactionMotion.capture();
   dockSummonShortcut.cancel();
   wallpaperScroll.capture(content);
+  searchGrid?.dispose();
+  searchGrid=null;
   if (state.view !== "applicationSettings") applicationSettings?.hide();
   stopWallpaperPreview();
   const previewItem=state.view==="wallpaperDetail" ? selectedWallpaper(state) : null;
@@ -355,10 +414,11 @@ function render() {
       content.innerHTML = musicDesktopPage(musicDesktopState,tab);
       break;
     case "wallpaperLocal":
-      content.innerHTML = library(state);
+      renderWallpaperLibrary(content,state);
       break;
     case "search":
       content.innerHTML = search({...state,musicDesktop:musicDesktopState});
+      searchGrid=mountSearchGrid(content,state);
       break;
     case "wallpaperDetail":
       content.innerHTML = wallpaperDetail(state);
@@ -376,7 +436,7 @@ function render() {
         : unavailableTitle === "此功能" ? t("此功能","This feature") : unavailableTitle);
     }
   }
-  wallpaperScroll.restore(content,state);
+  wallpaperScroll.restore(content,state,searchGrid);
   componentSettings?.syncScopes(['dock','dynamicIsland',...(state.view==='weather'?['weather']:[])],state);
   glass.sync();
   unmountChoice.refresh();
@@ -390,7 +450,7 @@ function syncDropZone() {
   if (bridge.send("window",action)) activeDropZone=next;
 }
 function updateClock() {
-  updateClockPreview(
+  editors?.updateClockPreview(
     content.querySelector(".clock-preview"),
     state.clock.style,
     new Date(),
@@ -403,7 +463,7 @@ function preloadWallpaperAssets() {
   wallpaperPreloader.warm(wallpaperPreloadTargets(state));
 }
 function updateVisibility() {
-  islandTools.setVisible(state.view==='dynamicIsland'&&tab==='tools'&&state.visible&&!document.hidden);
+  islandTools?.setVisible(state.view==='dynamicIsland'&&tab==='tools'&&state.visible&&!document.hidden);
   const visible = document.visibilityState === "visible" && state.visible;
   unmountWallpaperImages.setVisible(visible);
   wallpaperPreloader.setVisible(visible);
@@ -603,7 +663,7 @@ content.addEventListener("click", (event) => {
     }
   } else if(button.dataset.islandStyleWidget){
     if(islandStyleWidgets.includes(button.dataset.islandStyleWidget)){
-      state={...state,islandStyleWidget:button.dataset.islandStyleWidget};syncIslandControls(content,state);
+      state={...state,islandStyleWidget:button.dataset.islandStyleWidget};editors?.syncIslandControls(content,state);
     }
   } else if(button.dataset.islandClockStyle){
     const style=button.dataset.islandClockStyle;
@@ -683,8 +743,8 @@ document.addEventListener("keydown",event=>{
 });
 content.addEventListener("input", (event) => {
   if(event.target.matches('[data-island-hover-delay]')){
-    if(event.target.disabled||event.target.getAttribute('aria-disabled')==='true')syncIslandControls(content,state);
-    else previewIslandHoverDelay(event.target,event.target.valueAsNumber);
+    if(event.target.disabled||event.target.getAttribute('aria-disabled')==='true')editors?.syncIslandControls(content,state);
+    else editors?.previewIslandHoverDelay(event.target,event.target.valueAsNumber);
     return;
   }
   if(componentCommands.input(event.target))return;
@@ -698,7 +758,7 @@ content.addEventListener("change", (event) => {
   }
   if(event.target.matches('[data-island-hover-delay]')){
     const slider=event.target,value=slider.valueAsNumber;
-    if(slider.disabled||slider.getAttribute('aria-disabled')==='true'||!validIslandHoverDelay(value)){syncIslandControls(content,state);return;}
+    if(slider.disabled||slider.getAttribute('aria-disabled')==='true'||!validIslandHoverDelay(value)){editors?.syncIslandControls(content,state);return;}
     if(value!==(state.dynamicIsland.hoverDelayMs??300)){
       slider.dataset.submitted=String(value);request('dynamicIsland','hoverDelayMs',value);
     }
@@ -729,84 +789,32 @@ content.addEventListener(
 );
 document.addEventListener("visibilitychange", updateVisibility);
 const unsubscribe = bridge.subscribe((message) => {
-  interactionMotion.capture();
+  if (!catalogBatch) interactionMotion.capture();
   if(message.type==='island-tools-state') {
-    state={...state,islandTools:message,islandToolsStatus:message.error?'error':'ready'};
-    islandTools.receive(message);return;
+    if (islandTools) islandTools.receive(message);
+    else if (message.revision>=(pendingToolsState?.revision??-1)) pendingToolsState=message;
+    return;
   }
   if(message.type==='glass-settings-state'){glass.receive(message);return;}
-  if(message.type==='todo-board-state'){todoBoards.receive(message);return;}
-  if (DIAGNOSTICS_ENABLED) {
-  const previousEvents=new Set(diagnosticsRecorder.list().map(event=>
-    `${event.type}|${event.firstAt}|${JSON.stringify(event.details)}`));
-  const previousNativeEvents=new Set(diagnosticsRecorder.native().events.map(event=>
-    `${event.module||''}|${event.kind}|${event.firstAt||event.at}|${event.error||''}|${event.expected||''}|${event.actual||''}`));
-  diagnosticsRecorder.record(message);
-  const newLocalIssue=diagnosticsRecorder.list().find(event=>{
-    const key=`${event.type}|${event.firstAt}|${JSON.stringify(event.details)}`;
-    return !previousEvents.has(key) &&
-      (event.details?.error||event.details?.kind==='effect-mismatch');
-  });
-  const newNativeIssue=diagnosticsRecorder.native().events.find(event=>{
-    if(event.kind!=='error'&&event.kind!=='effect-mismatch')return false;
-    const key=`${event.module||''}|${event.kind}|${event.firstAt||event.at}|${event.error||''}|${event.expected||''}|${event.actual||''}`;
-    return !previousNativeEvents.has(key);
-  });
-  let showedMismatchNotice=false;
-  if(message.type==='diagnostics-state'||message.type?.endsWith('-state')) {
-    const current=diagnosticsRecorder.mismatches();
-    const currentKeys=new Set(current.map(item=>JSON.stringify([item.component,item.expected,item.actual])));
-    const newlyDetected=[];
-    for(const mismatch of current) {
-      const key=JSON.stringify([mismatch.component,mismatch.expected,mismatch.actual]);
-      if(!announcedDiagnosticMismatches.has(key)) {
-        announcedDiagnosticFaults.add([mismatch.component,'effect-mismatch',mismatch.expected,mismatch.actual].join('|'));
-        newlyDetected.push(mismatch);
-      }
-      announcedDiagnosticMismatches.add(key);
-    }
-    if(newlyDetected.length) {
-      showedMismatchNotice=true;
-      const mismatch=newlyDetected[0];
-      const component=({dock:'Dock',taskbar:t('任务栏','Taskbar'),wallpaper:t('壁纸','Wallpaper')})[mismatch.component]||mismatch.component;
-      showNotice(newlyDetected.length>1
-        ? t(`诊断发现 ${newlyDetected.length} 个效果不一致，包括 ${component}（当前状态：${mismatch.actual}）`,
-          `Diagnostics found ${newlyDetected.length} effect mismatches, including ${component} (observed: ${mismatch.actual}).`)
-        : t(`诊断发现 ${component} 已启用，但当前状态与预期不符（${mismatch.actual}）`,
-          `Diagnostics found ${component} enabled, but its observed state differs from the expected effect (${mismatch.actual}).`));
-    }
-    for(const key of [...announcedDiagnosticMismatches])if(!currentKeys.has(key))announcedDiagnosticMismatches.delete(key);
-    for(const key of [...announcedDiagnosticFaults]) {
-      const parts=key.split('|');
-      if(parts[1]==='effect-mismatch'&&!currentKeys.has(JSON.stringify([parts[0],parts[2],parts[3]])))
-        announcedDiagnosticFaults.delete(key);
-    }
-  }
-  const issue=newLocalIssue ? {
-    module:newLocalIssue.type.replace(/-state$/,''),kind:newLocalIssue.details?.kind||'error',
-    expected:newLocalIssue.details?.expected||'',actual:newLocalIssue.details?.actual||'',
-    error:newLocalIssue.details?.error||newLocalIssue.details?.status||'',
-  } : newNativeIssue;
-  const issueKey=issue?(issue.kind==='effect-mismatch'
-    ? [issue.module||'',issue.kind||'',issue.expected||'',issue.actual||''].join('|')
-    : [issue.module||'',issue.kind||'',issue.expected||'',issue.actual||'',issue.error||''].join('|')):'';
-  if(issue&&!showedMismatchNotice&&!announcedDiagnosticFaults.has(issueKey)) {
-    announcedDiagnosticFaults.add(issueKey);
-    showNotice(t('Lume 发现组件运行异常，诊断记录已保存。打开“诊断与维护”查看详情。',
-      'Lume detected a component fault and saved diagnostic details. Open Diagnostics & maintenance to review them.'));
-  }
-  if(message.type==='diagnostics-state'&&diagnosticsRecorder.native().events.length===0&&
-      diagnosticsRecorder.native().mismatches.length===0)announcedDiagnosticFaults.clear();
-  }
+  if(message.type==='todo-board-state'){if(todoBoards)todoBoards.receive(message);else pendingTodoState=message;return;}
+  diagnostics?.receive(message);
   if (!applicationSettings && message.type==="app-settings-state") {
-    applyLanguage(message.language);
+    if (message.revision<=(busySnapshot?.revision??settingsSnapshot?.revision??-1)) return;
+    if (message.busy) busySnapshot=message;
+    else {
+      busySnapshot=null;
+      settingsSnapshot=message;
+      applyLanguage(message.language);
+    }
+    return;
   }
-  if (applicationSettings?.handleMessage(message)) {
-  } else if (message.type === "navigate") {
+  if (applicationSettings?.handleMessage(message)) return;
+  if (message.type === "navigate") {
     if (message.page === "applicationSettings") {
       showApplicationSettings(message.section);
       return;
     }
+    ++settingsVisit;
     if(message.page==="musicDesktop") {
       openMusicDesktopSettings();
       return;
@@ -821,7 +829,14 @@ const unsubscribe = bridge.subscribe((message) => {
     }
     render();
     if(showIslandNotifications)sendIslandNotificationCommand({version:1,scope:'island-notifications',action:'snapshot'});
-    if(showIslandStyle)content.querySelector('[data-island-styles]')?.scrollIntoView({block:'nearest'});
+    if(showIslandStyle) {
+      const reveal=()=>{
+        if(!disposed && state.view==="dynamicIsland" && state.islandStyleWidget===message.section)
+          content.querySelector('[data-island-styles]')?.scrollIntoView({block:'nearest'});
+      };
+      if(pendingComponentRender)pendingComponentRender.then(reveal);
+      else reveal();
+    }
   } else if (message.type === "visibility") {
     state = reduce(state, { type: "host", message });
     updateVisibility();
@@ -829,14 +844,17 @@ const unsubscribe = bridge.subscribe((message) => {
       state.visibilityGeneration === message.generation)
       visibilityCleanup.acknowledge(message.generation);
   } else dispatch({ type: "host", message });
-});
+},withHostBatch);
 window.addEventListener("beforeunload", () => {
-  islandTools.dispose();glass.dispose();
-  clearTimeout(islandNotificationTimeout);unmountIslandNotifications();
+  ++languageRequest;
+  disposed=true;
+  islandTools?.dispose();glass.dispose();
+  clearTimeout(islandNotificationTimeout);unmountIslandNotifications?.();
   interactionMotion.dispose();
+  searchGrid?.dispose();
   wallpaperPreloader.dispose();
   unmountExpandedWidgets();
-  todoBoards.dispose();
+  todoBoards?.dispose();
   notices.dispose();
   wallpaperPreviewIntent=null;
   unmountWallpaperImages();

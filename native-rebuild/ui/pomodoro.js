@@ -1,5 +1,5 @@
 import {escapeHTML as h,toggle} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor,settingsGroup} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor,settingsGroup} from './settings-frame.js';
 import {settingsRange,syncSettingsRange,settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -72,11 +72,11 @@ export function pomodoroPage(state,tab='settings'){
 export function syncPomodoroControls(root,state){
   const disabled=state.pomodoroStatus==='saving',p=state.pomodoro,idle=disabled||!p.running;
   root.querySelectorAll('[data-action="pomodoro-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',p.enabled);button.setAttribute('aria-checked',String(p.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,p.enabled,disabled);
   });
   for(const [action,value] of [['pomodoro-autoStart',p.autoStart],['pomodoro-sound',p.sound]])
     root.querySelectorAll(`[data-action="${action}"]`).forEach(button=>{
-      button.classList.toggle('checked',value);button.setAttribute('aria-checked',String(value));button.disabled=disabled;
+      syncSettingsSwitch(button,value,disabled);
     });
   const summary=root.querySelector('[data-pomodoro-summary]');if(summary)summary.textContent=pomodoroSummary(p);
   for(const action of ['pomodoro-timer-toggle','pomodoro-timer-skip','pomodoro-timer-restart']){
@@ -90,8 +90,5 @@ export function syncPomodoroControls(root,state){
   syncWidgetSize(root,'pomodoro-size',p.width??defaultWidth,defaultWidth,disabled);
   syncSettingsSelect(root,'pomodoro-material',p.material,materials(),disabled);
   syncSettingsColor(root,'pomodoro-color',p.color,disabled);
-  const reset=root.querySelector('[data-action="pomodoro-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="pomodoro"] .status');
-  if(status){status.textContent=pomodoroStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.pomodoroStatus==='error'?'alert':'status');status.classList.toggle('error',state.pomodoroStatus==='error');}
+  syncSettingsFeedback(root,'pomodoro',state,disabled,pomodoroStatus);
 }

@@ -1,12 +1,11 @@
 import {titlebarBackIcon} from './dom.js';
 import {syncSettingsControlBusy,syncSettingsPending} from './settings-frame.js';
-import {desktopVersion,pageBanner} from './management.js';
+import {desktopVersion,pageBanner,DIAGNOSTICS_ENABLED} from './management.js';
 import {LUME_LOGO} from './lume-brand.js';
 import {validApplicationSettingsState} from './application-settings-protocol.js';
-import {DIAGNOSTICS_ENABLED} from './diagnostics.js';
 import {settingsRange} from './settings-range.js';
 import {mountInterfaceScaleControl} from './interface-scale-control.js';
-import {localizeChinese} from './localization.js';
+import {localizeChinese,languageReady,prepareLanguage} from './localization.js';
 
 export {validApplicationSettingsState as isApplicationSettingsSnapshot};
 
@@ -23,7 +22,7 @@ const text={
     supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
     supportDone:'报告已保存到桌面，文件名为 {file}。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
-    language:'语言',languageDescription:'选择 Lume 的显示语言。',
+    language:'语言',languageLoadError:'繁体中文资源加载失败，请重新选择繁体中文。',languageDescription:'选择 Lume 的显示语言。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
     interfaceScaleDescription:'等比例调整管理界面的窗口、文字和控件大小，默认 75%。',
     pauseWhenFullscreen:'其他应用全屏时',pauseWhenFocused:'其他应用获得焦点时',pauseOnBattery:'使用电池供电时',
@@ -73,7 +72,7 @@ const text={
     supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
     supportDone:'Saved {file} to your desktop.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
-    language:'Language',languageDescription:'Choose the display language for Lume.',
+    language:'Language',languageLoadError:'Could not load Traditional Chinese. Select it again to retry.',languageDescription:'Choose the display language for Lume.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
     interfaceScaleDescription:'Scale the manager window, text and controls together. Default: 75%.',
     pauseWhenFullscreen:'When another app is fullscreen',pauseWhenFocused:'When another app is in focus',pauseOnBattery:'When running on battery',
@@ -119,9 +118,12 @@ const text={
 };
 Object.assign(text['zh-CN'],{preferences:'启动与偏好',storage:'存储位置',scaleHint:'调整 Lume 窗口、文字和控件的大小。'});
 Object.assign(text.en,{preferences:'Startup and preferences',storage:'Storage locations',scaleHint:'Resize the Lume window, text and controls.'});
-text['zh-TW']=Object.fromEntries(Object.entries(text['zh-CN']).map(([key,value])=>[
-  key,typeof value==='string'?localizeChinese(value,'zh-TW'):value,
-]));
+// The settings copy remains untouched in Simplified Chinese and English.
+function traditionalCopy() {
+  if (!text['zh-TW']) text['zh-TW']=Object.fromEntries(Object.entries(text['zh-CN']).map(([key,value])=>[
+    key,typeof value==='string'?localizeChinese(value,'zh-TW'):value,
+  ]));
+}
 const errorKeys={
   save:'save',storage:'save',language:'save','balanced-mode':'save','preferences-save':'save',
   'preferences-read':'readError','preferences-load':'readError','preferences-invalid':'readError','preferences-version':'readError','not-restored':'readError',
@@ -245,7 +247,14 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(!root.isConnected || root.hidden)return;
     panels.forEach(panel=>{if(!panel.hidden)scroll.set(panel.dataset.settingsPanel,panel.scrollTop);});
   };
-  const effective=key=>pending?.action===key?pending.fields.value:confirmed[key];
+  let languageLoading=false,languageFailed=false;
+  const effective=key=>{
+    const value=pending?.action===key?pending.fields.value:confirmed[key];
+    if(key!=='language')return value;
+    if(!languageReady(value))return displayLanguage;
+    if(value==='zh-TW')traditionalCopy();
+    return value;
+  };
   const interfaceScale=mountInterfaceScaleControl($('[data-interface-scale-control]'),{
     onPreview:value=>{
       try{return bridge?.applicationSettings?.('previewInterfaceScale',{value})===true;}catch{return false;}
@@ -254,6 +263,22 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   });
   function sync() {
     if(disposed) return;
+    const requestedLanguage=pending?.action==='language'?pending.fields.value:confirmed.language;
+    if(languageReady(requestedLanguage))languageFailed=false;
+    else if(!languageLoading && !languageFailed) {
+      languageLoading=true;
+      prepareLanguage(requestedLanguage).then(()=>{
+        languageLoading=false;
+        // Consult current state again. A newer host revision may have rolled back.
+        if(!disposed)sync();
+      },()=>{
+        languageLoading=false;
+        if(!disposed && !languageReady(pending?.action==='language'?pending.fields.value:confirmed.language)) {
+          languageFailed=true;
+          sync();
+        }
+      });
+    }
     syncSettingsPending(root,state.revision>=0&&(state.busy||!!pending));
     const language=effective('language'),t=text[language]||text['zh-CN'];
     root.lang=language;root.dataset.settingsSection=section;
@@ -297,9 +322,9 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
       } else control.value=value;
       syncSettingsControlBusy(control,busy);
     });
-    const error=localError || state.error,message=$('[data-settings-message]');
+    const error=localError || state.error || (languageFailed?'language-load':''),message=$('[data-settings-message]');
     const code=error.toLowerCase().replaceAll('_','-');
-    const errorKey=errorKeys[code] || 'failure';
+    const errorKey=code==='language-load'?'languageLoadError':errorKeys[code] || 'failure';
     message.textContent=localNotice || (error?t[errorKey]:state.revision<0?t.loading:'');
     message.hidden=!message.textContent;message.classList.toggle('error',!!error && !localNotice);
     message.setAttribute('role',error?'alert':'status');
@@ -547,6 +572,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(event.target.getAttribute('aria-disabled')==='true') {sync();return;}
     const value=key==='language'?event.target.value:event.target.checked;
     if(key==='language' && !['zh-CN','zh-TW','en'].includes(value)) {sync();return;}
+    if(key==='language')languageFailed=false;
     request(key,{value});
   };
   const onInput=event=>{

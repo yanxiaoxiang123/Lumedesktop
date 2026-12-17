@@ -1,5 +1,5 @@
 import {escapeHTML as h,toggle} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor,settingsGroup} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor,settingsGroup} from './settings-frame.js';
 import {settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -78,10 +78,10 @@ export function countdownPage(state,tab='settings'){
 export function syncCountdownControls(root,state){
   const disabled=state.countdownStatus==='saving',p=state.countdown;
   root.querySelectorAll('[data-action="countdown-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',p.enabled);button.setAttribute('aria-checked',String(p.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,p.enabled,disabled);
   });
   root.querySelectorAll('[data-action="countdown-yearly"]').forEach(button=>{
-    button.classList.toggle('checked',p.yearly);button.setAttribute('aria-checked',String(p.yearly));button.disabled=disabled;
+    syncSettingsSwitch(button,p.yearly,disabled);
   });
   const summary=root.querySelector('[data-countdown-summary]');if(summary)summary.textContent=countdownSummary(p);
   const edit=root.querySelector('[data-action="countdown-edit"]');if(edit)edit.disabled=disabled;
@@ -97,8 +97,5 @@ export function syncCountdownControls(root,state){
   syncSettingsSelect(root,'countdown-material',p.material,materials(),disabled);
   syncSettingsColor(root,'countdown-color',p.color,disabled);
   syncSettingsColor(root,'countdown-accent',p.accent,disabled);
-  const reset=root.querySelector('[data-action="countdown-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="countdown"] .status');
-  if(status){status.textContent=countdownStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.countdownStatus==='error'?'alert':'status');status.classList.toggle('error',state.countdownStatus==='error');}
+  syncSettingsFeedback(root,'countdown',state,disabled,countdownStatus);
 }

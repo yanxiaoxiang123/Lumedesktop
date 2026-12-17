@@ -1,4 +1,4 @@
-import {validWallpaperMediaUrl} from "./bridge.js";
+import {nativeCardFile,validWallpaperMediaUrl} from "./bridge.js";
 import {t} from "./localization.js";
 
 export const wallpaperPageSize = 36;
@@ -18,7 +18,7 @@ export function wallpaperPreloadTargets(state) {
     const collection=wallpaperCollection(state);
     for (const item of collection.items.slice(0,WALLPAPER_INITIAL_PRELOAD_COUNT)) {
       const url=wallpaperThumbnailUrl(item);
-      if (!url || seen.has(url) || item.missing) continue;
+      if (!url || seen.has(url) || item.missing || nativeCardFile(item)) continue;
       seen.add(url);
       targets.push({kind:"thumbnail",url,source:url});
     }
@@ -26,22 +26,50 @@ export function wallpaperPreloadTargets(state) {
   return targets;
 }
 
+// A full host revision replaces the array. Display-only updates reuse it.
+// Keep only the last query per surface and never pin a previous library.
+const indexes=new WeakMap();
+function indexFor(items) {
+  let index=indexes.get(items);
+  if(!index) {index={};indexes.set(items,index);}
+  return index;
+}
+function matches(items,query,kind,global) {
+  const q=query.trim().toLocaleLowerCase();
+  if(!q && kind==="all")return items;
+  const cache=indexFor(items),slot=global?"global":"local";
+  const previous=cache[slot];
+  if(previous?.q===q && previous.kind===kind)return previous.matches;
+  if(q && !cache.titles)cache.titles=items.map(item=>item.title.toLocaleLowerCase());
+  const filtered=items.filter((item,i)=>(kind==="all"||item.kind===kind) &&
+    (!q || cache.titles[i].includes(q) || (global && item.description &&
+      (item.title+" "+item.description).toLocaleLowerCase().includes(q))));
+  cache[slot]={q,kind,matches:filtered};
+  return filtered;
+}
+export function searchWallpapers(state) {
+  return matches(state.wallpaper.library,state.query,"all",true);
+}
 export function wallpaperCollection(state) {
   const filter=state.wallpaperBrowse.local;
-  const all=state.wallpaper.library;
-  const query=filter.query.trim().toLocaleLowerCase();
-  const filtered=all.filter(item=>(filter.kind === "all" || item.kind === filter.kind) &&
-    item.title.toLocaleLowerCase().includes(query));
+  const all=state.wallpaper.library, cache=indexFor(all);
+  const previous=cache.page;
+  if(previous && previous.kind===filter.kind && previous.query===filter.query &&
+    previous.page===filter.page)return previous;
+  const filtered=matches(all,filter.query,filter.kind,false);
   const pages=Math.max(1,Math.ceil(filtered.length/wallpaperPageSize));
   const page=Math.min(filter.page,pages);
-  return {source:"local",...filter,page,pages,total:filtered.length,
+  return cache.page={source:"local",...filter,page,pages,total:filtered.length,
     items:filtered.slice((page-1)*wallpaperPageSize,page*wallpaperPageSize)};
 }
 
 export function selectedWallpaper(state) {
   const selection=state.wallpaperSelection;
   if (!selection || selection.source !== "local") return null;
-  const item=state.wallpaper.library.find(entry=>entry.id === selection.id);
+  const items=state.wallpaper.library;
+  const index=indexFor(items);
+  if(!index.ids)index.ids=new Map(items.map(item=>[item.id,item]));
+  const item=index.ids.get(selection.id);
   if (!item) return null;
   return {...item,source:"local",libraryItem:item,
     width:item.width || 0,height:item.height || 0,

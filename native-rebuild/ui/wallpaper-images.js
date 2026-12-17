@@ -1,7 +1,29 @@
 // Timers start on intersection, so lazy offscreen cards cannot time out.
-export function mountWallpaperImages(root,{timeoutMs=6000}={}) {
+export function mountWallpaperImages(root,{timeoutMs=6000,bridge}={}) {
   const view=root.ownerDocument.defaultView, records=new Map();
-  let visible=true;
+  let visible=true,cards,loading=false,disposed=false;
+  function original(canvas) {
+    if(!root.contains(canvas))return;
+    const image=root.ownerDocument.createElement("img");
+    image.dataset.wallpaperPreview="";
+    image.alt="";
+    image.loading="lazy";
+    image.decoding="async";
+    image.src="https://lume-wallpaper.local/"+canvas.dataset.cardFile;
+    canvas.replaceWith(image);
+  }
+  function loadCards(){
+    if(cards){cards.scan();return;}
+    if(loading||!root.querySelector("canvas[data-card-file]"))return;
+    loading=true;
+    import("./wallpaper-card-images.js").then(({mountCardImages})=>{
+      if(disposed)return;
+      cards=mountCardImages(root,bridge,original,visible);
+      cards.scan();
+    }).catch(()=>{
+      if(!disposed)root.querySelectorAll("canvas[data-card-file]").forEach(original);
+    }).finally(()=>{loading=false;});
+  }
   const selector='img[data-wallpaper-preview]';
   const placeholder=image=>image.closest('.wallpaper-card,.wallpaper-detail-media,.wallpaper-info-thumbnail')
     ?.querySelector('[data-wallpaper-poster-fallback],[data-wallpaper-info-fallback]');
@@ -33,6 +55,7 @@ export function mountWallpaperImages(root,{timeoutMs=6000}={}) {
       record.visible=entry.isIntersecting;if(record.visible)arm(entry.target,record);else clear(record);}
   },{rootMargin:'160px'}):null;
   function scan(){
+    loadCards();
     for(const [image,record] of records)if(!root.contains(image)){
       clear(record);intersection?.unobserve(image);records.delete(image);
     }
@@ -48,8 +71,8 @@ export function mountWallpaperImages(root,{timeoutMs=6000}={}) {
   const observer=new view.MutationObserver(scan);
   observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['src']});
   root.addEventListener('load',loaded,true);root.addEventListener('error',errored,true);scan();
-  const dispose=()=>{observer.disconnect();intersection?.disconnect();for(const record of records.values())clear(record);
+  const dispose=()=>{disposed=true;cards?.dispose();observer.disconnect();intersection?.disconnect();for(const record of records.values())clear(record);
     records.clear();root.removeEventListener('load',loaded,true);root.removeEventListener('error',errored,true);};
-  dispose.setVisible=value=>{visible=value;for(const [image,record] of records)arm(image,record);};
+  dispose.setVisible=value=>{visible=value;cards?.setVisible(value);for(const [image,record] of records)arm(image,record);};
   return dispose;
 }

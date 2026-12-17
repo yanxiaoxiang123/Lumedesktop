@@ -76,6 +76,10 @@ void CheckCloudMinification(){
         Expect(canvas.CachedImages()==1&&canvas.CachedImageVariants()<=2,"at most two physical-size variants per PNG");
     }
     Expect(canvas.Finish(frame)&&canvas.SurfaceGeneration()==generation,"resource sizes reuse the canvas surface");
+    Expect(canvas.Begin(160,160,120)&&canvas.ImageResource(6204,{0,0,99,99})&&canvas.Finish(frame)
+        &&canvas.CachedImageVariants()==1,"old raster sizes released after the last draw");
+    Expect(canvas.Begin(160,160,120)&&canvas.Finish(frame)&&!canvas.CachedImages()
+        &&canvas.SurfaceGeneration()==generation,"unused icons released without recreating the surface");
 }
 void CheckLongLocation(){
     WidgetCanvas canvas;WidgetBitmap first,extended;
@@ -248,6 +252,12 @@ void WriteStyleSheets(const std::filesystem::path& directory,unsigned width,unsi
 }
 }
 int main(int argc,char** argv){
+    if(argc==2&&std::string(argv[1])=="--images-only"){
+        Expect(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"COM");
+        CheckCloudMinification();
+        CoUninitialize();
+        return 0;
+    }
     {
         const auto base=WeatherTipRects(320,152,1),wide=WeatherTipRects(720,152,1),large=WeatherTipRects(640,304,1);
         Expect(base[2].x==16&&base[2].y==82&&base[2].width==48&&base[2].height==56,"reference hour grid");

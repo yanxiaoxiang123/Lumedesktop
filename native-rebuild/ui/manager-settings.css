@@ -184,14 +184,6 @@
   font-size: var(--label-size);
   font-weight: 650;
 }
-#content .settings-body .setting-help:not([hidden]) {
-  display: block !important;
-  flex: 1 0 100%;
-  margin: 2px 0;
-  color: var(--lume-muted);
-  font-size: var(--detail-size);
-  line-height: 1.45;
-}
 #content .settings-body :is(.settings-details p,.settings-screen-name,.glass-settings__note:not(.glass-settings__note--error),
   .weather-city-search__hint,.setting-range-entry,.setting-range-head output,.setting-range-scale),
 #content .application-settings :is(.application-settings__description,.setting-range-entry,.setting-range-head output,

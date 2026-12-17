@@ -1,5 +1,5 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsGroup,settingsSelect,syncSettingsControlBusy,syncSettingsSelect,settingsReset} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset} from './settings-frame.js';
 import {settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -53,8 +53,7 @@ export function syncCalendarControls(root,state) {
   root.querySelectorAll('.calendar-stage-note').forEach(note=>{note.textContent=stageNote(state);});
   const disabled=state.calendarStatus==='saving';
   root.querySelectorAll('[data-action="calendar-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',state.calendar.enabled);
-    button.setAttribute('aria-checked',String(state.calendar.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,state.calendar.enabled,disabled);
   });
   syncSettingsSelect(root,'calendar-theme',state.calendar.theme,themes(),disabled);
   syncSettingsSelect(root,'calendar-material',state.calendar.material,materials(),disabled);
@@ -68,11 +67,5 @@ export function syncCalendarControls(root,state) {
     button.querySelector('.calendar-color-value').textContent=color.toUpperCase();
     button.querySelector('.calendar-color-swatch').style.backgroundColor=color;
   }
-  const reset=root.querySelector('[data-action="calendar-reset"]');if(reset)syncSettingsControlBusy(reset,disabled);
-  const status=root.querySelector('[data-settings-scope="calendar"] .status');
-  if(status) {
-    status.textContent=calendarStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.calendarStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.calendarStatus==='error');
-  }
+  syncSettingsFeedback(root,'calendar',state,disabled,calendarStatus);
 }

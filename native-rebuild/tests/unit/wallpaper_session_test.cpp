@@ -102,19 +102,29 @@ std::string Read(const fs::path& path) {
 struct ReadGate {
     HANDLE file=INVALID_HANDLE_VALUE;
     OVERLAPPED operation{};
+    bool outstanding=false;
     explicit ReadGate(const fs::path& path) {
-        operation.hEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-        Expect(operation.hEvent!=nullptr,"create isolated file-read gate event");
-        file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-            nullptr,OPEN_EXISTING,FILE_FLAG_OVERLAPPED,nullptr);
-        if(file==INVALID_HANDLE_VALUE){Release();Expect(false,"open isolated file-read gate");}
-        DWORD returned=0;
-        // A real oplock holds the next file open until the test releases it.
-        // This observes the production I/O boundary without sleeps or mocks.
-        const auto ok=DeviceIoControl(file,FSCTL_REQUEST_OPLOCK_LEVEL_1,nullptr,0,nullptr,0,
-            &returned,&operation);
-        const auto error=GetLastError();
-        if(ok||error!=ERROR_IO_PENDING){Release();Expect(false,"request isolated file-read oplock");}
+        // A virus scanner may briefly own the newly created fixture. A
+        // synchronous denial has NO completion event, so never drain it.
+        DWORD error=ERROR_SUCCESS;
+        for(int attempt=0;attempt<20;++attempt) {
+            operation={};
+            operation.hEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+            Expect(operation.hEvent!=nullptr,"create isolated file-read gate event");
+            file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                nullptr,OPEN_EXISTING,FILE_FLAG_OVERLAPPED,nullptr);
+            if(file!=INVALID_HANDLE_VALUE) {
+                DWORD returned=0;
+                const auto ok=DeviceIoControl(file,FSCTL_REQUEST_OPLOCK_LEVEL_1,nullptr,0,nullptr,0,
+                    &returned,&operation);
+                error=ok?ERROR_SUCCESS:GetLastError();
+                if(error==ERROR_IO_PENDING){outstanding=true;return;}
+            } else error=GetLastError();
+            Release();
+            if(error!=ERROR_OPLOCK_NOT_GRANTED && error!=ERROR_SHARING_VIOLATION)break;
+            Sleep(20);
+        }
+        throw std::runtime_error("request isolated file-read oplock: "+std::to_string(error));
     }
     ~ReadGate(){Release();}
     ReadGate(const ReadGate&)=delete;
@@ -122,8 +132,11 @@ struct ReadGate {
     bool Blocked()const{return WaitForSingleObject(operation.hEvent,0)==WAIT_OBJECT_0;}
     void Release() {
         if(file!=INVALID_HANDLE_VALUE) {
-            CancelIoEx(file,&operation);
-            DWORD ignored=0;GetOverlappedResult(file,&operation,&ignored,TRUE);
+            if(outstanding) {
+                CancelIoEx(file,&operation);
+                DWORD ignored=0;GetOverlappedResult(file,&operation,&ignored,TRUE);
+                outstanding=false;
+            }
             CloseHandle(file);file=INVALID_HANDLE_VALUE;
         }
         if(operation.hEvent){CloseHandle(operation.hEvent);operation.hEvent=nullptr;}
@@ -255,6 +268,10 @@ void MultiFileImport(const fs::path& base) {
         stored[0].item.kind==lume::wallpaper::MediaKind::Image&&
         stored[1].item.kind==lume::wallpaper::MediaKind::Video,
         "real import preserves local media kinds and input order");
+    Expect(fixture.session.ThumbnailBytes(fs::u8path(stored[0].localPath).filename().u8string())==fs::file_size(image) &&
+        !fixture.session.ThumbnailBytes(fs::u8path(stored[1].localPath).filename().u8string()) &&
+        !fixture.session.ThumbnailBytes("../photo.jpg") && !fixture.session.ThumbnailBytes("custom-0-0.jpg"),
+        "only imported still images from the published library may request thumbnails");
     Expect(Read(fs::u8path(stored[0].localPath))==Read(image)&&
         Read(fs::u8path(stored[1].localPath))==Read(video),
         "imported copies match untouched original source bytes");
@@ -346,6 +363,21 @@ void ImportClearsError(const fs::path& base) {
     gate.Release();fixture.Idle();
     Expect(fixture.Persisted().size()==1&&State(fixture.session)["error"]=="",
         "successful completion clears the busy rejection without importing the rejected batch");
+}
+void ObserveBatch(const fs::path& base) {
+    ImportFixture fixture(base);
+    const auto first=fixture.Source("first.png");
+    const auto second=fixture.Source("second.jpg");
+    ReadGate gate(second);
+    fixture.session.HandleDroppedFiles({first.wstring(),second.wstring()});
+    Expect(Wait([&]{return gate.Blocked();}),"second import is blocked after first journaled copy");
+    const auto journal=fixture.root/"library.import.pending";
+    const auto pending=Read(journal);
+    Expect(Json::parse(pending).at("type")=="lume-local-import" && fixture.Persisted().empty() &&
+        Read(journal)==pending && State(fixture.session)["library"].empty(),
+        "concurrent reads see the last committed library without taking over the active journal");
+    gate.Release();fixture.Idle();
+    Expect(fixture.Persisted().size()==2 && !fs::exists(journal),"writer completes despite concurrent observation");
 }
 void CompletionKeepsFirstError(const fs::path& base) {
     ImportFixture fixture(base);
@@ -927,9 +959,14 @@ int main(int argc,char** argv) {
     fs::create_directories(base);
     unsigned failures=0;
     const auto run=[&](const char* name,const std::function<void(const fs::path&)>& test) {
-        try {test(base/name);std::cout<<"PASS: "<<name<<'\n';}
+        try {test(base/name);std::cout<<"PASS: "<<name<<std::endl;}
         catch(const std::exception& error){++failures;std::cerr<<"FAIL: "<<name<<": "<<error.what()<<'\n';}
     };
+    if(argc==2&&std::string_view(argv[1])=="--coverage-only") {
+        run("desktop-coverage",DesktopCoverage);
+        fs::remove_all(base);
+        return failures?1:0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--sign-in-frame-cleanup-only") {
         run("sign-in-frame-cleanup",SignInFrameCleanup);
         Expect(fs::weakly_canonical(base).parent_path()==fs::weakly_canonical(fixtureRoot),
@@ -943,16 +980,25 @@ int main(int argc,char** argv) {
         run("import-limit-observation",[](const auto& root){ImportLimit(root,45000);});
         fs::remove_all(base);return failures?1:0;
     }
-    run("session-lifecycle",SessionLifecycle);
-    run("desktop-coverage",DesktopCoverage);
-    run("sign-in-frame-cleanup",SignInFrameCleanup);
+    if(!(argc==2&&std::string_view(argv[1])=="--imports-only")) {
+        run("session-lifecycle",SessionLifecycle);
+        run("desktop-coverage",DesktopCoverage);
+        run("sign-in-frame-cleanup",SignInFrameCleanup);
+    }
     run("multi-file-import",MultiFileImport);
     run("duplicate-paths",DuplicatePaths);
     run("invalid-files",InvalidFiles);
     run("import-limit",[](const auto& root){ImportLimit(root);});
     run("import-clears-error",ImportClearsError);
+    run("observe-batch",ObserveBatch);
     run("completion-keeps-first-error",CompletionKeepsFirstError);
     run("shutdown-import",ShutdownImport);
+    if(argc==2&&std::string_view(argv[1])=="--imports-only") {
+        Expect(fs::weakly_canonical(base).parent_path()==fs::weakly_canonical(fixtureRoot),
+            "isolated import fixtures stay in their owned root");
+        fs::remove_all(base);
+        return failures?1:0;
+    }
     run("balanced-preferences",BalancedPreferences);
     run("balanced-during-restore",BalancedDuringRestore);
     run("balanced-confirmed-restore",BalancedConfirmedRestore);

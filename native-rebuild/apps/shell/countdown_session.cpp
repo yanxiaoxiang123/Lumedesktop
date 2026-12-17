@@ -4,7 +4,7 @@
 #include "platform/windows/countdown/countdown_view.h"
 #include "platform/windows/widget_ui/LumeWidgetColorPicker.h"
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
-#include "vendor/nlohmann/json.hpp"
+#include "apps/shell/widget_options.h"
 #include <utility>
 namespace lume::shell {
 using namespace platform::windows;
@@ -12,24 +12,22 @@ namespace {
 constexpr UINT_PTR kTick=0x7102;
 struct Stored { countdown::Event event; CountdownLook look; };
 Stored Load(settings::IFileStore& files,const std::string& path){
-    Stored stored;std::string text;
-    if(path.empty()||!files.ReadBounded(path,8192,text))return stored;
-    const auto json=nlohmann::json::parse(text,nullptr,false);
+    Stored stored;
+    const auto json=widget_options::Read(files,path,8192);
     if(!json.is_object())return stored;
-    const auto number=[&](const char* key,int low,int high,int& out){
-        const auto found=json.find(key);
-        if(found!=json.end()&&found->is_number_integer()&&*found>=low&&*found<=high)out=found->get<int>();
-    };
     if(const auto found=json.find("preset");found!=json.end()&&found->is_string())
         if(const auto preset=countdown::ParsePreset(found->get<std::string>()))stored.event.preset=*preset;
     if(const auto found=json.find("title");found!=json.end()&&found->is_string()){
         auto title=found->get<std::string>();if(title.size()<=countdown::kTitleLimit)stored.event.title=std::move(title);
     }
-    number("date",0,countdown::kLatestDate,stored.event.date);
-    if(const auto found=json.find("yearly");found!=json.end()&&found->is_boolean())stored.event.yearly=found->get<bool>();
-    if(const auto found=json.find("countUp");found!=json.end()&&found->is_boolean())stored.event.countUp=found->get<bool>();
-    number("style",1,kCountdownStyles,stored.look.style);number("color",0,0xffffff,stored.look.color);number("alpha",0,255,stored.look.alpha);
-    number("accent",0,0xffffff,stored.look.accent);number("accentAlpha",0,255,stored.look.accentAlpha);
+    widget_options::Integer(json,"date",0,countdown::kLatestDate,stored.event.date);
+    widget_options::Boolean(json,"yearly",stored.event.yearly);
+    widget_options::Boolean(json,"countUp",stored.event.countUp);
+    widget_options::Integer(json,"style",1,kCountdownStyles,stored.look.style);
+    widget_options::Integer(json,"color",0,0xffffff,stored.look.color);
+    widget_options::Integer(json,"alpha",0,255,stored.look.alpha);
+    widget_options::Integer(json,"accent",0,0xffffff,stored.look.accent);
+    widget_options::Integer(json,"accentAlpha",0,255,stored.look.accentAlpha);
     return stored;
 }
 bool Save(settings::IFileStore& files,const std::string& path,const Stored& stored){
@@ -37,9 +35,7 @@ bool Save(settings::IFileStore& files,const std::string& path,const Stored& stor
     const nlohmann::json json{{"version",1},{"preset",std::string(countdown::PresetName(stored.event.preset))},{"title",stored.event.title},
         {"date",stored.event.date},{"yearly",stored.event.yearly},{"countUp",stored.event.countUp},{"style",stored.look.style},{"color",stored.look.color},
         {"alpha",stored.look.alpha},{"accent",stored.look.accent},{"accentAlpha",stored.look.accentAlpha}};
-    const auto pending=path+".tmp";
-    if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
-    files.Remove(pending);return false;
+    return widget_options::Save(files,path,json);
 }
 calendar::Date LocalToday(){SYSTEMTIME now{};GetLocalTime(&now);return {now.wYear,now.wMonth,now.wDay};}
 std::wstring Wide(const std::string& text){
@@ -48,16 +44,6 @@ std::wstring Wide(const std::string& text){
     std::wstring wide(static_cast<std::size_t>(std::max(0,size)),L'\0');
     if(size>0)MultiByteToWideChar(CP_UTF8,0,text.data(),static_cast<int>(text.size()),wide.data(),size);
     return wide;
-}
-// A JSON string literal of UTF-16 text.
-std::wstring Quoted(const std::wstring& text){
-    std::wstring out=L"\"";
-    for(const wchar_t ch:text){
-        if(ch==L'"'||ch==L'\\'){out+=L'\\';out+=ch;}
-        else if(ch<0x20){wchar_t code[8]{};swprintf_s(code,L"\\u%04x",static_cast<unsigned>(ch));out+=code;}
-        else out+=ch;
-    }
-    return out+L"\"";
 }
 const std::vector<std::wstring> kStyleNames{L"样式一",L"样式二",L"样式三"};
 }
@@ -109,7 +95,7 @@ struct CountdownSession::Impl{
         const auto reading=countdown::Read(stored.event,today());
         return L",\"style\":\""+std::to_wstring(stored.look.style)+L"\",\"color\":\""+widget_session::ColorText(stored.look.color)+
             L"\",\"accent\":\""+widget_session::ColorText(stored.look.accent)+L"\",\"preset\":\""+
-            Wide(std::string(countdown::PresetName(stored.event.preset)))+L"\",\"title\":"+Quoted(Wide(reading.title))+
+            Wide(std::string(countdown::PresetName(stored.event.preset)))+L"\",\"title\":"+widget_options::Quoted(Wide(reading.title))+
             L",\"date\":"+std::to_wstring(reading.set?calendar::DaysSinceUnixEpoch(reading.target):0)+
             L",\"yearly\":"+(stored.event.yearly?L"true":L"false")+L",\"mode\":\""+(stored.event.countUp?L"up":L"down")+L"\""+L",\"days\":"+std::to_wstring(reading.set?reading.days:0)+
             L",\"set\":"+(reading.set?L"true":L"false");

@@ -1,4 +1,4 @@
-import {settingsFrame, settingsSelect, syncSettingsControlBusy, syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor,settingsGroup} from "./settings-frame.js";
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame, settingsSelect, syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor,settingsGroup} from "./settings-frame.js";
 import {settingsRange,syncSettingsRange} from "./settings-range.js";
 import { t } from "./localization.js";
 import {glassSettingsSection} from "./glass-settings.js";
@@ -66,9 +66,7 @@ export function updateClockPreview(host, style, now = new Date(), appearance = {
 
 export function syncClockControls(root, state) {
   root.querySelectorAll('[data-action="toggle"]').forEach((button) => {
-    button.classList.toggle("checked", state.clock.enabled);
-    button.setAttribute("aria-checked", String(state.clock.enabled));
-    button.disabled = state.status === "saving";
+    syncSettingsSwitch(button,state.clock.enabled,state.status === "saving");
   });
   syncSettingsSelect(root,"clock-style",state.clock.style,styles(),state.status === "saving");
   syncSettingsSelect(root,"clock-material",state.clock.material??"none",materials(),state.status === "saving");
@@ -86,14 +84,6 @@ export function syncClockControls(root, state) {
     if (control) control.disabled = busy || (action !== "clock-position" && !state.clock.running);
   }
   syncSettingsColor(root,"clock-color",clockColor(state.clock),busy);
-  const reset = root.querySelector('[data-action="reset"]');
-  if (reset) syncSettingsControlBusy(reset,state.status === "saving");
-  const status = root.querySelector('[data-settings-scope="clock"] .status');
-  if (status) {
-    status.textContent = clockStatus(state);
-    status.hidden = !status.textContent;
-    status.setAttribute('role',state.status === 'error'?'alert':'status');
-    status.classList.toggle("error", state.status === "error");
-  }
+  syncSettingsFeedback(root,'clock',state,busy,clockStatus);
   updateClockPreview(root.querySelector(".clock-preview"), state.clock.style, new Date(), state.clock);
 }

@@ -1,5 +1,5 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
 import {settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -49,8 +49,7 @@ export function performancePage(state,tab='settings') {
 export function syncPerformanceControls(root,state) {
   const disabled=state.performanceStatus==='saving';
   root.querySelectorAll('[data-action="performance-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',state.performance.enabled);
-    button.setAttribute('aria-checked',String(state.performance.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,state.performance.enabled,disabled);
   });
   syncSettingsSelect(root,'performance-material',state.performance.material,materials(),disabled);
   syncSettingsSelect(root,'performance-style',state.performance.style||'1',styles(),disabled);
@@ -58,11 +57,5 @@ export function syncPerformanceControls(root,state) {
   syncWidgetSize(root,'performance-size',state.performance.width??defaultWidth,defaultWidth,disabled);
   const color=root.querySelector('[data-performance-color]');if(color)color.hidden=state.performance.style==='1';
   syncSettingsColor(root,'performance-color',state.performance.color,disabled);
-  const reset=root.querySelector('[data-action="performance-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="performance"] .status');
-  if(status) {
-    status.textContent=performanceStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.performanceStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.performanceStatus==='error');
-  }
+  syncSettingsFeedback(root,'performance',state,disabled,performanceStatus);
 }

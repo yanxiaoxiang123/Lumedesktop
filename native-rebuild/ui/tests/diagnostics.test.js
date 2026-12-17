@@ -199,3 +199,21 @@ test("用户描述和环境字段在导出时移除凭据、URL 与本机路径"
   assert.doesNotMatch(exported,/abcdefghijkl|private\.invalid|Users\\admin|private-value/i);
   assert.match(exported,/\[redacted\]/);
 });
+
+test("controller deduplicates fault notices, resets them on clear and stays disabled by default",async()=>{
+  const {createDiagnosticController}=await import("../diagnostic-controller.js");
+  const messages=[],show=text=>messages.push(text);
+  const fault={type:"dock-state",enabled:true,running:false,error:"fault"};
+  const disabled=createDiagnosticController(show,{storage:storage()});
+  disabled.receive(fault);
+  assert.deepEqual(disabled.list(),[]);
+  assert.equal(messages.length,0);
+  const enabled=createDiagnosticController(show,{enabled:true,storage:storage()});
+  enabled.receive(fault);enabled.receive(fault);
+  assert.equal(messages.length,1);
+  assert.ok(enabled.list().length>0);
+  enabled.clear();
+  assert.equal(enabled.list().length,0);
+  enabled.receive(fault);
+  assert.equal(messages.length,2);
+});

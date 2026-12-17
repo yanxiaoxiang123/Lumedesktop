@@ -1,11 +1,10 @@
+#include "core/settings/recoverable_store.h"
 #include "core/spectrum/spectrum.h"
-#include "vendor/nlohmann/json.hpp"
+#include "core/settings/strict_json.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
-#include <set>
-#include <stdexcept>
 namespace lume::spectrum {
 namespace {
 bool ValidBar(const BarStyle& b){
@@ -50,15 +49,7 @@ widget::Preferences Scaled(widget::Preferences window,int percent){
 bool DecodePreferences(const std::string& text,Preferences& out){
     if(text.empty()||text.size()>8192)return false;
     try{
-        using Json=nlohmann::json;
-        std::array<std::set<std::string>,4> keys;
-        const auto value=Json::parse(text,[&](int depth,Json::parse_event_t event,Json& parsed){
-            if(depth<0||depth>=static_cast<int>(keys.size()))throw std::runtime_error("settings depth");
-            if(event==Json::parse_event_t::object_start)keys[static_cast<std::size_t>(depth)].clear();
-            if(event==Json::parse_event_t::key&&!keys[static_cast<std::size_t>(depth-1)].insert(parsed.get<std::string>()).second)
-                throw std::runtime_error("duplicate key");
-            return true;
-        });
+        const auto value = settings::ParseStrictJson<4>(text);
         Preferences p;
         // A file from before 样式一 existed has only "blocks": that was the only look, not a
         // choice, so it opens on the new default 样式一 and keeps its blocks settings.
@@ -92,41 +83,17 @@ bool EncodePreferences(const Preferences& p,std::string& out){
         ",\"blocks\":"+WriteBar(p.blocks,true)+",\"waves\":"+WriteBar(p.waves,false)+",\"window\":"+window+"}";
     return true;
 }
-LoadedPreferences PreferencesStore::Load(const std::string& path)const{
-    LoadedPreferences loaded;
-    if(path.empty()){loaded.state=widget::LoadState::Failed;return loaded;}
-    std::string text;
-    if(files_.Exists(path)){
-        if(files_.ReadBounded(path,8192,text)&&DecodePreferences(text,loaded.value)){loaded.state=widget::LoadState::Loaded;return loaded;}
-        loaded.state=widget::LoadState::Failed;
-    }
-    if(files_.Exists(path+".bak"))
-        loaded.state=files_.ReadBounded(path+".bak",8192,text)&&DecodePreferences(text,loaded.value)?
-            widget::LoadState::Recovered:widget::LoadState::Failed;
-    return loaded;
+LoadedPreferences PreferencesStore::Load(const std::string& path) const {
+    return settings::LoadWithBackup(files_, path, 8192, LoadedPreferences{},
+        DecodePreferences);
 }
-bool PreferencesStore::Save(const std::string& path,const Preferences& p){
-    std::string text;if(path.empty()||!EncodePreferences(p,text))return false;
-    std::string original;bool validOriginal=false;
-    if(files_.Exists(path)){
-        Preferences previous;
-        if(!files_.ReadBounded(path,8192,original))return false;
-        validOriginal=DecodePreferences(original,previous);
-        if(!validOriginal){
-            bool isolated=false;
-            for(unsigned i=0;i<1024;++i){
-                const auto destination=path+".corrupt"+(i?"."+std::to_string(i):"");
-                if(!files_.Exists(destination)){isolated=files_.Rename(path,destination);break;}
-            }
-            if(!isolated)return false;
-        }
-    }
-    const auto temporary=path+".tmp",backup=path+".bak.tmp";
-    const auto fail=[&]{files_.Remove(temporary);files_.Remove(backup);return false;};
-    if(!files_.Write(temporary,text))return fail();
-    if(validOriginal&&(!files_.Write(backup,original)||!files_.Rename(backup,path+".bak")))return fail();
-    if(!files_.Rename(temporary,path))return fail();
-    return true;
+bool PreferencesStore::Save(const std::string& path, const Preferences& value) {
+    std::string text;
+    return !path.empty() && EncodePreferences(value, text) &&
+        settings::SaveWithBackup(files_, path, 8192, text, [](const std::string& original) {
+            Preferences previous;
+            return DecodePreferences(original, previous);
+        });
 }
 
 std::size_t BarCount(float width,int barWidth,int barGap){

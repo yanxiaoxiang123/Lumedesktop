@@ -123,7 +123,6 @@
 .island-animation__delay input[type="range"]::-moz-range-thumb { width: 10px; height: 24px; border: 0; border-radius: 6px; background: var(--beauty-accent); }
 .island-animation__delay input[type="range"]:focus-visible { outline: none; }
 .island-animation__delay:focus-within { outline: 2px solid var(--beauty-accent); outline-offset: 2px; }
-.island-animation__hint { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .island-display__screens { flex-wrap: wrap; gap: 4px; }
 .island-display__screens button { flex: 1 1 64px; }
 .island-display__hint { margin: 8px 0 0; color: #a1a8b4; font-size: 12px; line-height: 1.5; }
@@ -168,7 +167,6 @@
 .island-expanded-chip__order button:disabled { color: #5b7087; }
 .island-expanded-chip.is-dragging { z-index: 3; opacity: 1; pointer-events: none; box-shadow: 0 0 0 2px #188eff,0 8px 20px #0008; }
 .is-drag-active .island-expanded-picker__widgets::before { content: ''; position: absolute; left: var(--island-drag-slot-x); top: var(--island-drag-slot-y); width: var(--island-drag-slot-width); height: var(--island-drag-slot-height); box-sizing: border-box; border: 1px dashed #5cb8ff80; border-radius: 20px; background: #188eff12; pointer-events: none; }
-.island-expanded-picker__hint { margin: 14px 3px 0; color: #8ba0b7; font-size: 11px; line-height: 1.5; }
 .island-styles { margin-top: 24px; padding-top: 24px; border-top: 1px solid #ffffff12; }
 .island-styles > h2 { margin: 0 0 18px; color: #f4f6fa; font-size: 18px; font-weight: 700; }
 .island-styles__body { display: grid; grid-template-columns: 68px minmax(0,1fr); align-items: start; gap: 24px; }
@@ -181,7 +179,6 @@
 .island-styles__categories button:hover { background: #292f3c; }
 .island-styles__categories button[aria-pressed="true"] { border-color: var(--beauty-accent); background: color-mix(in srgb,var(--beauty-accent) 20%,var(--beauty-panel)); }
 .island-styles__content { min-width: 0; }
-.island-styles__empty { margin: 0; color: #a5abb6; font-size: 13px; }
 .island-countdown-preview { display: grid; grid-template-rows: 19.2% 1fr 18.3%; width: 100%; height: 100%; min-height: 0; overflow: hidden; border-radius: inherit; background: #f4f3f1; color: #262626; container-type: inline-size; }
 .island-countdown-preview__title { overflow: hidden; padding: 0 6px; background: #2183c0; color: white; font-size: 6cqw; font-weight: 600; text-align: center; align-content: center; text-overflow: ellipsis; white-space: nowrap; }
 .island-countdown-preview__number { display: flex; align-items: center; justify-content: center; background: #fafafa; text-align: center; font-family: "Segoe UI", sans-serif; font-size: 38cqw; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; line-height: 1; }

@@ -4,6 +4,9 @@ import { t } from "./localization.js";
 import { GEAR_ICON_PATH } from "./icons.js";
 
 export const desktopVersion = "1.1.7";
+// Keep recording opt-in at build time. The support page and its native
+// self-check are independent of the event recorder.
+export const DIAGNOSTICS_ENABLED = false;
 
 // Centres in the two transparent atlases. Reserve a square viewport per icon
 // so decoding an image can never shift the row's hit targets.

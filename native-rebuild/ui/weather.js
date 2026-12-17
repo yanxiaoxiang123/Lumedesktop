@@ -1,5 +1,5 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset,syncSettingsControlBusy} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset,syncSettingsControlBusy} from './settings-frame.js';
 import {settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -249,8 +249,7 @@ export function weatherPage(state,tab='settings') {
 export function syncWeatherControls(root,state) {
   const disabled=state.weatherStatus==='saving';
   root.querySelectorAll('[data-action="weather-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',state.weather.enabled);
-    button.setAttribute('aria-checked',String(state.weather.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,state.weather.enabled,disabled);
   });
   syncSettingsSelect(root,'weather-style',state.weather.style||'1',weatherStyles(),disabled);
   syncWidgetSize(root,'weather-size',state.weather.width??400,400,disabled);
@@ -279,11 +278,5 @@ export function syncWeatherControls(root,state) {
     const retry=recovery.querySelector('[data-action="weather-location-retry"]');
     if(retry)retry.disabled=disabled||state.weatherData.loading;
   }
-  const reset=root.querySelector('[data-action="weather-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="weather"] .status');
-  if(status) {
-    status.textContent=weatherStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.weatherStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.weatherStatus==='error');
-  }
+  syncSettingsFeedback(root,'weather',state,disabled,weatherStatus);
 }

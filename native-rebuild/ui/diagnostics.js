@@ -1,5 +1,5 @@
 const STORAGE_KEY = "lume-diagnostics-v1";
-export const DIAGNOSTICS_ENABLED = false;
+export {DIAGNOSTICS_ENABLED} from "./management.js";
 const NOTE_KEY = "lume-diagnostic-note-v1";
 const HEALTH_KEY = "lume-diagnostic-health-v1";
 const NATIVE_KEY = "lume-diagnostic-native-v1";

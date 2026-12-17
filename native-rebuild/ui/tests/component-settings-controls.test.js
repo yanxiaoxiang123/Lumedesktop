@@ -63,6 +63,7 @@ for(const [scope,page,controls] of components) {
 
 function hostMessage(scope,enabled,{error='',revision=0,applied=false}={}) {
   const preferences={...initialState()[scope],enabled};
+  if(['weather','almanac','performance'].includes(scope))Object.assign(preferences,{instance:1,instances:1});
   if(scope!=='clock')preferences.running=enabled&&!error;
   const common={version:1,error,loadStatus:'loaded',result:applied?'applied':'snapshot',saved:applied&&!error};
   if(scope==='clock')return {version:1,type:'settings',clock:preferences,error,saved:!error};
@@ -82,11 +83,18 @@ async function withApp(scope,id,exercise) {
     virtualConsole.on('jsdomError',error=>errors.push(error.message));
     const dom=new JSDOM('<div id="app"><header id="titlebar"></header><main id="content"></main><div id="notice" hidden></div></div>',
       {url:'https://lume.local/',pretendToBeVisual:true,virtualConsole});
-    const originals=Object.fromEntries(['window','document','matchMedia'].map(key=>
+    const originals=Object.fromEntries(['window','document','matchMedia','fetch'].map(key=>
       [key,Object.getOwnPropertyDescriptor(globalThis,key)]));
     globalThis.window=dom.window;
     globalThis.document=dom.window.document;
     globalThis.matchMedia=()=>({matches:true});
+    // Node's fetch does not implement file: URLs. Serve the same packaged
+    // catalog used by the native script and deny all unrelated requests.
+    if(scope==='weather')globalThis.fetch=async url=>{
+      const catalog=new URL('../assets/weather/locations.json',import.meta.url);
+      assert.equal(String(url),catalog.href);
+      return {ok:true,json:async()=>JSON.parse(readFileSync(catalog,'utf8'))};
+    };
     const finishStartup=installStartupBrowserApis(dom.window);
     const callbacks=new Set(),commands=[];
     dom.window.chrome={webview:{
@@ -103,11 +111,25 @@ async function withApp(scope,id,exercise) {
       assert.ok(element,`${scope} 缺少 ${query}`);return element;
     };
     const click=query=>find(query).click();
+    const open=async()=>{
+      const target=`[data-settings-scope="${scope}"]`;
+      receive({version:1,type:'navigate',page:scope});
+      if(!dom.window.document.querySelector(target))await new Promise((resolve,reject)=>{
+        const observer=new dom.window.MutationObserver(()=>{
+          if(!dom.window.document.querySelector(target))return;
+          clearTimeout(timer);
+          observer.disconnect();
+          resolve();
+        });
+        const timer=setTimeout(()=>{observer.disconnect();reject(new Error("Timed out opening "+scope));},3000);
+        observer.observe(dom.window.document.getElementById("content"),{childList:true,subtree:true});
+      });
+    };
     const cardToggle=()=>find(`.Card [data-action="${action(scope)}"]`);
     try {
       await import(`../app.js?component-settings-controls=${scope}-${id}`);
       await finishStartup(commands);
-      await exercise({dom,receive,commands,find,click,cardToggle});
+      await exercise({dom,receive,commands,find,click,cardToggle,open});
       assert.deepEqual(errors,[]);
     } finally {
       dom.window.dispatchEvent(new dom.window.Event('beforeunload'));
@@ -121,10 +143,10 @@ async function withApp(scope,id,exercise) {
 }
 
 test('taskbar hiding behavior follows the switch, sends exact commands and preserves confirmation and focus',{skip:!jsdomPath},async()=>{
-  await withApp('taskbar','hide-behavior',async({dom,receive,commands,find,click})=>{
+  await withApp('taskbar','hide-behavior',async({dom,receive,commands,open,find,click})=>{
     const message=(fields={})=>({...hostMessage('taskbar',true,{revision:1}),autoHideTaskbar:true,...fields});
     receive(message({autoHideTaskbar:false}));
-    receive({version:1,type:'navigate',page:'taskbar'});
+    await open();
     const row=find('[data-taskbar-hide-behavior]');
     assert.equal(row.hidden,true);
     click('[data-action="taskbar-autoHide"]');
@@ -167,14 +189,14 @@ test('taskbar hiding behavior follows the switch, sends exact commands and prese
 
 for(const [scope,,controls] of components) {
   test(`${scope}：外部卡片经应用事件链启停、失败重试并返回详情`,{skip:!jsdomPath},async()=>{
-    await withApp(scope,'card',async({dom,receive,commands,find,click,cardToggle})=>{
+    await withApp(scope,'card',async({dom,receive,commands,open,find,click,cardToggle})=>{
       const checkSettings=busy=>{
         assert.ok(find(`[data-settings-scope="${scope}"]`));
         assert.equal(dom.window.document.querySelector(`[data-action="${action(scope)}"]`),null,'内页没有主开关');
         for(const key of [...controls,reset(scope)])assert.equal(find(selector(key)).disabled,busy,key);
       };
       receive(hostMessage(scope,false));
-      receive({version:1,type:'navigate',page:scope});
+      await open();
       checkSettings(false);
       click('[data-tab="details"]');
       assert.equal(dom.window.document.querySelector(`[data-action="${action(scope)}"]`),null);
@@ -243,7 +265,7 @@ const fixtureCases=[
   ['almanac','desktop_almanac_test.cpp',[['enabled',true],['material','liquid-glass']]],
   ['performance','desktop_performance_test.cpp',[['enabled',true],['material','liquid-glass']]],
   ['organizer','desktop_organizer_test.cpp',[['enabled',true],['iconScale',73],['material','liquid-glass']]],
-  ['weather','desktop_weather_test.cpp',[['enabled',true],['material','liquid-glass']]],
+  ['weather','desktop_weather_test.cpp',[['enabled',true],['material','liquid-glass'],['city','geo-6571345']]],
 ];
 const flushMutations=async()=>{
   for(let index=0;index<20;index++)await Promise.resolve();
@@ -257,9 +279,9 @@ for(const [scope,file,requests] of fixtureCases) {
       dom.window.document,dom.window,dom.window.MutationObserver,dom.window.Event);
     let preferences=scope==='weather'?{city:'shanghai'}:{},enabled=false;
     const reply=(applied,revision)=>({...hostMessage(scope,enabled,{applied,revision}),...preferences});
-    await withApp(scope,'fixture-enable',async({dom,receive,commands,find})=>{
+    await withApp(scope,'fixture-enable',async({dom,receive,commands,open,find})=>{
       receive(reply(false,0));
-      receive({version:1,type:'navigate',page:scope});
+      await open();
       const writes=()=>commands;
       const before=writes().length;
       startScript(dom);
@@ -284,14 +306,20 @@ for(const [scope,file,requests] of fixtureCases) {
       assert.equal(writes().length,before+requests.length,'确认结束后不得重复提交');
       assert.ok(find(`[data-settings-scope="${scope}"]`),'启用后回到详情页');
     });
-    await withApp(scope,'fixture-reopen',async({dom,receive,commands,find})=>{
+    await withApp(scope,'fixture-reopen',async({dom,receive,commands,open,find})=>{
       receive(reply(false,requests.length));
-      receive({version:1,type:'navigate',page:scope});
+      await open();
       const writes=()=>commands;
       const before=writes().length;
       startScript(dom);
       await flushMutations();
-      if(['icons','taskbar'].includes(scope)) {
+      if(scope==='weather') {
+        assert.deepEqual(writes().slice(before),['v1|weather|style|2'],'重开天气页保留区县，继续切换样式');
+        preferences.style='2';
+        receive(reply(true,requests.length+1));
+        await flushMutations();
+        assert.equal(writes().length,before+1,'确认后不重复提交');
+      } else if(['icons','taskbar'].includes(scope)) {
         assert.equal(writes().length,before+1);
         assert.equal(writes().at(-1),`v1|${scope}|enabled|false`,'重开管理页仍从卡片关闭服务');
         assert.ok(find(`.Card [data-action="${action(scope)}"]`));
@@ -304,3 +332,35 @@ for(const [scope,file,requests] of fixtureCases) {
     });
   });
 }
+
+test('首页尚未挂载设置控制器时保留原开关、焦点、忙状态和回滚提示',{skip:!jsdomPath},async()=>{
+  await withApp('taskbar','catalog-feedback',async({dom,receive,commands,find,cardToggle})=>{
+    const button=cardToggle(),row=button.closest('[data-management-item]');
+    receive(hostMessage('taskbar',false,{revision:1}));
+    assert.equal(button,cardToggle());
+    button.focus();
+    button.click();
+    assert.equal(commands.at(-1),'v1|taskbar|enabled|true');
+    assert.equal(button.getAttribute('aria-disabled'),'true');
+    assert.equal(row.querySelector('[data-state]').dataset.state,'pending');
+    const count=commands.length;
+    button.click();
+    assert.equal(commands.length,count);
+    receive(hostMessage('taskbar',false,{error:'core-start',revision:2,applied:true}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(button,cardToggle());
+    assert.equal(dom.window.document.activeElement,button);
+    assert.equal(button.getAttribute('aria-disabled'),'false');
+    assert.equal(button.getAttribute('aria-checked'),'false');
+    assert.equal(find('#notice').hidden,false);
+    assert.match(find('#notice').textContent,/任务栏/);
+    receive(hostMessage('taskbar',true,{revision:3}));
+    assert.equal(button.getAttribute('aria-checked'),'true');
+    receive(hostMessage('taskbar',false,{revision:1}));
+    assert.equal(button.getAttribute('aria-checked'),'true','旧快照不会倒退开关状态');
+    dom.window.chrome.webview.postMessage=()=>{throw new Error('offline');};
+    button.click();
+    assert.equal(row.querySelector('[data-state]').dataset.state,'unavailable');
+    assert.equal(button,cardToggle());
+  });
+});

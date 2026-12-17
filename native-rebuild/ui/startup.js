@@ -9,3 +9,28 @@ export async function prepareInitialView(root) {
   await new Promise(resolve => view.requestAnimationFrame(resolve));
   await new Promise(resolve => view.requestAnimationFrame(resolve));
 }
+
+// Activate the original link nodes in place to keep the theme's cascade order.
+// Styles and modules load together. A failed link can be retried on the next visit.
+const styles = new WeakMap();
+export function ensurePageStyles(document, bundle) {
+  return Promise.all([...document.querySelectorAll('link[data-bundle="'+bundle+'"]')].map(link => {
+    if (!styles.has(link)) {
+      const ready = new Promise((resolve, reject) => {
+        link.onload = () => {
+          link.onload = link.onerror = null;
+          resolve();
+        };
+        link.onerror = () => {
+          link.onload = link.onerror = null;
+          styles.delete(link);
+          link.removeAttribute("href");
+          reject(new Error("Stylesheet unavailable: " + link.dataset.url));
+        };
+        link.href = link.dataset.url;
+      });
+      styles.set(link, ready);
+    }
+    return styles.get(link);
+  }));
+}

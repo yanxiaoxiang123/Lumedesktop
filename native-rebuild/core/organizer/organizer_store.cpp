@@ -1,7 +1,7 @@
+#include "core/settings/recoverable_store.h"
 #include "core/organizer/organizer_store.h"
-#include "vendor/nlohmann/json.hpp"
+#include "core/settings/strict_json.h"
 #include <set>
-#include <array>
 #include <algorithm>
 namespace lume::organizer {
 namespace {
@@ -113,14 +113,7 @@ bool Encode(const State& state,std::string& output){
 bool Decode(std::string_view text,State& output,const TextKey& pathKey){
     if(text.empty()||text.size()>MaxStateBytes||!pathKey)return false;
     try {
-        std::array<std::set<std::string>,9> keys;
-        const auto value=Json::parse(text.begin(),text.end(),[&](int depth,Json::parse_event_t event,Json& parsed){
-            if(depth<0||depth>=static_cast<int>(keys.size()))throw std::runtime_error("organizer depth");
-            if(event==Json::parse_event_t::object_start)keys[static_cast<std::size_t>(depth)].clear();
-            if(event==Json::parse_event_t::key&&!keys[static_cast<std::size_t>(depth-1)].insert(parsed.get<std::string>()).second)
-                throw std::runtime_error("organizer duplicate key");
-            return true;
-        });
+        const auto value = settings::ParseStrictJson<9>(text);
         if(!HasKeys(value,{"version","collections"},{"retiredDesktop","newEntries"})||value.value("version",0)!=2)return false;
         const auto& rows=value.at("collections");
         if(!rows.is_array()||rows.empty()||rows.size()>MaxCollections)return false;
@@ -249,37 +242,16 @@ bool Decode(std::string_view text,State& output,const TextKey& pathKey){
         output=std::move(state);return true;
     }catch(...){return false;}
 }
-LoadedState Store::Load(const std::string& path)const{
-    LoadedState result{Defaults(),LoadState::Fresh};if(path.empty()){result.state=LoadState::Failed;return result;}
-    std::string text;
-    if(files_.Exists(path)){
-        if(files_.ReadBounded(path,MaxStateBytes,text)&&Decode(text,result.value,pathKey_)){result.state=LoadState::Loaded;return result;}
-        result.state=LoadState::Failed;
-    }
-    if(files_.Exists(path+".bak")&&files_.ReadBounded(path+".bak",MaxStateBytes,text)&&Decode(text,result.value,pathKey_))result.state=LoadState::Recovered;
-    else if(files_.Exists(path+".bak"))result.state=LoadState::Failed;
-    return result;
+LoadedState Store::Load(const std::string& path) const {
+    return settings::LoadWithBackup(files_, path, MaxStateBytes, LoadedState{Defaults(), LoadState::Fresh},
+        [this](const auto& text, auto& value) { return Decode(text, value, pathKey_); });
 }
-bool Store::Save(const std::string& path,const State& value){
-    std::string encoded;if(path.empty()||!Valid(value,pathKey_)||!Encode(value,encoded))return false;
-    std::string original;bool validOriginal=false;
-    if(files_.Exists(path)){
-        if(!files_.ReadBounded(path,MaxStateBytes,original))return false;
-        State old;validOriginal=Decode(original,old,pathKey_);
-        if(!validOriginal){
-            bool isolated=false;
-            for(unsigned i=0;i<1024;++i){
-                const auto destination=path+".corrupt"+(i?"."+std::to_string(i):"");
-                if(!files_.Exists(destination)){isolated=files_.Rename(path,destination);break;}
-            }
-            if(!isolated)return false;
-        }
-    }
-    const auto temporary=path+".tmp",backup=path+".bak.tmp";
-    const auto fail=[&]{files_.Remove(temporary);files_.Remove(backup);return false;};
-    if(!files_.Write(temporary,encoded))return fail();
-    if(validOriginal&&(!files_.Write(backup,original)||!files_.Rename(backup,path+".bak")))return fail();
-    if(!files_.Rename(temporary,path))return fail();
-    return true;
+bool Store::Save(const std::string& path, const State& value) {
+    std::string text;
+    return !path.empty() && Valid(value, pathKey_) && Encode(value, text) &&
+        settings::SaveWithBackup(files_, path, MaxStateBytes, text, [this](const std::string& original) {
+            State previous;
+            return Decode(original, previous, pathKey_);
+        });
 }
 }

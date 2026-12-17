@@ -1,3 +1,4 @@
+#include "apps/shell/music_widget_timer.h"
 #include "apps/shell/desktop_application.h"
 #include "apps/shell/desktop_service_lifecycle.h"
 #include "platform/windows/text_util.h"
@@ -225,7 +226,11 @@ struct DesktopApplication::State {
     // Music from another player, for its minimized window in the Dock.
     std::optional<NowPlaying> NowPlayingCover() {
         const auto media=systemMedia.Snapshot();
-        if(!media||media->app.empty()||media->artwork.empty())return std::nullopt;
+        if(!media||media->app.empty()||media->artwork.empty()){
+            dockCover.reset();
+            std::string{}.swap(dockCoverKey);
+            return std::nullopt;
+        }
         if(media->artwork!=dockCoverKey){dockCoverKey=media->artwork;dockCover=platform::windows::DecodeMediaArtwork(dockCoverKey);}
         if(!dockCover)return std::nullopt;
         return NowPlaying{media->app,dockCover};
@@ -451,6 +456,7 @@ struct DesktopApplication::State {
             if(remindersStarted)reminders.Refresh();
             if(ready&&visible)Post(todoBoard.State());
         });
+        window.ConfigureThumbnails([this](const auto& name){return wallpaper.ThumbnailBytes(name);});
         window.ConfigureWallpaper(
             [this](const ui::WallpaperPageCommand& command){
                 if(exiting)return;
@@ -547,7 +553,7 @@ struct DesktopApplication::State {
     MusicDesktopSessionOptions DesktopMusicOptions() {
         auto value=options.musicDesktop;
         value.verification=options.verification;
-        value.notify=[this](const auto& state){if(!exiting)Post(state);};
+        value.notify=[this](const auto& state){if(!exiting){Post(state);Wake();}};
         value.create=[this]{CreateMusicDesktop();};
         return value;
     }
@@ -564,11 +570,8 @@ struct DesktopApplication::State {
         if(musicDesktop.Enabled())musicDesktop.Update(shown);
         for(auto& extra:musicDesktopExtras)if(extra&&extra->Enabled())extra->Update(shown);
     }
-    // Refresh the desktop widgets once a second while visible.
-    inline static State* externalMusicOwner=nullptr;
-    static void CALLBACK ExternalMusicTick(HWND,UINT,UINT_PTR,DWORD){
-        auto* self=externalMusicOwner;
-        if(self&&!self->exiting&&!self->appliedGameIdle)self->FeedMusicWidgets();
+    void SyncMusicTimer(){
+        musicTimer.Sync(!options.verification && MusicWidgetOnDesktop(), appliedGameIdle, exiting || !thread);
     }
     void MusicDesktopCommand(const platform::windows::MusicDesktopCommand& command){
         if(exiting||options.verification)return;
@@ -591,7 +594,8 @@ struct DesktopApplication::State {
         value.path=MusicDesktopExtraPath(index);
         value.glassScope=lume::platform::windows::glass_scope::ForInstance(
             lume::platform::windows::glass_scope::Music,static_cast<std::uint32_t>(index+1));
-        value.notify={};
+        // A secondary window can close itself without a page command.
+        value.notify=[this](const auto&){if(!exiting)Wake();};
         auto session=std::make_unique<MusicDesktopSession>(appInstance,std::move(value),
             [this](const platform::windows::MusicDesktopCommand& command){MusicDesktopCommand(command);},[this]{Open(ManagerPage::MusicDesktop);});
         session->SetMaterialSelectionHandler([this](NativeMaterialRequest request){DispatchNativeMaterial(std::move(request));});
@@ -654,15 +658,18 @@ struct DesktopApplication::State {
         lifecycle.Add({"wallpaper",150,start(wallpaper),stop(wallpaper),[this]{return wallpaper.HasWork();}});
         lifecycle.Add({"clock",290,start(clock),stop(clock),[this]{return clock->Running();}});
         lifecycle.Add({"calendar",280,start(calendar),stop(calendar),[this]{return calendar->Running();}});
-        lifecycle.Add({"performance",250,start(performance),stop(performance),[this]{return performance.Handle()!=nullptr;}});
-        lifecycle.Add({"spectrum",260,start(spectrum),stop(spectrum),[this]{return spectrum.Handle()!=nullptr;}});
-        lifecycle.Add({"pomodoro",262,start(pomodoro),stop(pomodoro),[this]{return pomodoro.Handle()!=nullptr;}});
-        lifecycle.Add({"countdown",264,start(countdown),stop(countdown),[this]{return countdown.Handle()!=nullptr;}});
-        lifecycle.Add({"moments",266,start(moments),stop(moments),[this]{return moments.Handle()!=nullptr;}});
-        lifecycle.Add({"almanac",240,start(almanac),stop(almanac),[this]{return almanac.Handle()!=nullptr;}});
-        lifecycle.Add({"today-todo",230,start(todayTodo),stop(todayTodo),[this]{return todayTodo.Handle()!=nullptr;}});
-        lifecycle.Add({"weather",220,start(weather),stop(weather),[this]{return weather.Handle()!=nullptr;}});
-        lifecycle.Add({"organizer",210,start(organizer),stop(organizer),[this]{return organizer.Handle()!=nullptr;}});
+        const auto widget=[&](const char* name, int order, auto& session){
+            lifecycle.Add({name,order,start(session),stop(session),[target=&session]{return target->Handle()!=nullptr;}});
+        };
+        widget("performance",250,performance);
+        widget("spectrum",260,spectrum);
+        widget("pomodoro",262,pomodoro);
+        widget("countdown",264,countdown);
+        widget("moments",266,moments);
+        widget("almanac",240,almanac);
+        widget("today-todo",230,todayTodo);
+        widget("weather",220,weather);
+        widget("organizer",210,organizer);
         lifecycle.Add({"desktop-icons",200,start(desktopIcons),stop(desktopIcons),[this]{return desktopIcons.Running()||desktopIcons.HasRecovery();}});
         lifecycle.Add({"taskbar",310,start(taskbar),stop(taskbar),[this]{return taskbar.HasWork()||(taskbar.Preferences().enabled&&taskbar.Preferences().transparentTaskbar);}});
         lifecycle.Add({"dock",40,start(dock),stop(dock),[this]{return dock.Running()||dock.Snapshot().enabled;}});
@@ -695,7 +702,7 @@ struct DesktopApplication::State {
     }
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
     void RecordDiagnosticMessage(std::string_view bytes) {diagnosticOperations.Record(bytes);}
-    void Post(const std::wstring& message){
+    void Post(const std::wstring& message,std::wstring* batch=nullptr){
         TraceState(message);
         bool newEvent=false;
         bool mismatchChanged=false;
@@ -709,7 +716,12 @@ struct DesktopApplication::State {
             mismatchChanged=before.value("mismatches",nlohmann::json::array())!=
                 after.value("mismatches",nlohmann::json::array());
         } }
-        window.Post(message);
+        if(batch) {
+            if(!message.empty()) {
+                if(batch->back()!=L'[')batch->push_back(L',');
+                batch->append(message);
+            }
+        } else window.Post(message);
         const auto observer=options.onMessage;
         if(options.verification&&observer)observer(message);
         if((newEvent||mismatchChanged)&&ready&&visible&&!exiting)PostDiagnosticsState();
@@ -934,31 +946,38 @@ struct DesktopApplication::State {
         if (!exiting) window.SetGameCovered(managerCovered);
         DrainMaterialCapturePermission();
         DrainReport();
-        if(!appliedGameIdle)FeedMusicWidgets();
+        SyncMusicTimer();
+        if(!exiting&&!appliedGameIdle)FeedMusicWidgets();
     }
     void PostCurrentState(){
         if(!ready||exiting)return;
-        Post(clock.State());
-        Post(calendar.State());
-        Post(performance.State());
-        Post(spectrum.State());
-        Post(pomodoro.State());
-        Post(countdown.State());
-        Post(moments.State());
-        Post(almanac.State());
-        Post(todayTodo.State());
-        Post(weather.State());
-        Post(organizer.State());
-        Post(dock.State());
-        Post(dynamicIsland.State());
-        Post(dynamicIsland.NotificationsState());
-        Post(glassSettings.State());
-        Post(desktopIcons.State());
-        Post(taskbar.State());
+        // Preserve each diagnostic/verification observation. Only the WebView
+        // transport is grouped. Keep a potentially large library out of the envelope.
+        std::wstring batch=LR"({"version":1,"type":"state-batch","items":[)";
+        const auto append=[this,&batch](const std::wstring& state){Post(state,&batch);};
+        append(clock.State());
+        append(calendar.State());
+        append(performance.State());
+        append(spectrum.State());
+        append(pomodoro.State());
+        append(countdown.State());
+        append(moments.State());
+        append(almanac.State());
+        append(todayTodo.State());
+        append(weather.State());
+        append(organizer.State());
+        append(dock.State());
+        append(dynamicIsland.State());
+        append(dynamicIsland.NotificationsState());
+        append(glassSettings.State());
+        append(desktopIcons.State());
+        append(taskbar.State());
+        append(applicationSettings.State());
+        append(musicDesktop.State());
+        batch+=L"]}";
+        window.Post(batch);
         const auto wallpaperState=wallpaper.State();
         if(!wallpaperState.empty())Post(wallpaperState);
-        Post(applicationSettings.State());
-        Post(musicDesktop.State());
         ReminderStatus();
         PostDiagnosticsState();
     }
@@ -971,7 +990,7 @@ struct DesktopApplication::State {
     void CloseManager(){materialPermission.Cancel();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});window.RequestClose();}
     void Exit(){
         if(exiting)return;
-        exiting=true;materialPermission.Cancel();reminders.Shutdown();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});
+        exiting=true;musicTimer.Stop();materialPermission.Cancel();reminders.Shutdown();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});
         // WM_QUIT also unwinds a native editor, which reposts it to the page loop.
         if(window.Handle())window.RequestClose();else {awaitingQuit=true;PostQuitMessage(0);}
         Wake();
@@ -1029,9 +1048,6 @@ struct DesktopApplication::State {
     int Run(){
         if(ran)return 1;
         ran=true;thread=GetCurrentThreadId();MSG queue{};PeekMessageW(&queue,nullptr,WM_USER,WM_USER,PM_NOREMOVE);
-        externalMusicOwner=this;
-        const UINT_PTR externalMusicTimer=options.verification?0:SetTimer(nullptr,0,1000,&ExternalMusicTick);
-        struct StopExternalMusic{UINT_PTR timer;~StopExternalMusic(){if(timer)KillTimer(nullptr,timer);externalMusicOwner=nullptr;}} stopExternalMusic{externalMusicTimer};
         const auto initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(initialized))return 1;
         // Display permissions must be ready before any restored widget can show.
         lume::platform::windows::desktop_level::Watcher desktopLevel;
@@ -1052,6 +1068,7 @@ struct DesktopApplication::State {
                 " visible="+std::to_string(IsWindowVisible(window)!=FALSE));
         };
         lifecycle.Restore();
+        SyncMusicTimer();
         // Capture initial state only when the diagnostics feature is enabled.
         if constexpr(diagnostics::FeatureEnabled)for(const auto& snapshot:{clock.State(),calendar.State(),performance.State(),spectrum.State(),
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
@@ -1096,6 +1113,7 @@ struct DesktopApplication::State {
         }while(!exiting&&opening);
         window_layer::balancedPolicy={};
         todos->SetChanged({});
+        musicTimer.Stop();
         if(!lifecycle.Shutdown())result=1;
         diagnosticTray=nullptr;thread=0;CoUninitialize();return result;
     }
@@ -1135,6 +1153,9 @@ struct DesktopApplication::State {
     ApplicationSettingsSession applicationSettings;
     WallpaperSession wallpaper;
     HINSTANCE appInstance;
+    MusicWidgetTimer musicTimer{[this]{
+        if(!exiting&&!appliedGameIdle)FeedMusicWidgets();
+    }};
     MusicDesktopSession musicDesktop;
     std::array<std::unique_ptr<MusicDesktopSession>,15> musicDesktopExtras;
     LocalReminderRuntime reminders;

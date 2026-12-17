@@ -150,3 +150,27 @@ test('settings page controls use the host ranges', () => {
   assert.ok(found.length >= 19, `controls found: ${found.length}`);
   for (const {where, prefix, actual} of found) assert.deepEqual(actual, host[prefix], `${where} (${prefix})`);
 });
+
+test("a state batch validates its envelope and each snapshot, excluding nested batches and control messages",()=>{
+  let listener,groups=0;
+  const received=[];
+  const bridge=createBridge({addEventListener:(type,fn)=>{if(type==="message")listener=fn;},
+    removeEventListener:(type,fn)=>{if(fn===listener)listener=null;}});
+  const stop=bridge.subscribe(m=>received.push(m),deliver=>{++groups;deliver();});
+  const snapshot={version:1,type:"settings",clock:{enabled:true,style:"simple",material:"liquid-glass"},saved:true,error:""};
+  const batch={version:1,type:"state-batch",items:[snapshot]};
+  const navigate={version:1,type:"navigate",page:"taskbar"};
+  const visibility={version:1,type:"visibility",visible:false,generation:3};
+  for(const data of [{...batch,extra:true},{...batch,version:2},{...batch,items:{}},
+    {...batch,items:[]},{...batch,items:Array(33).fill(snapshot)}])listener({data});
+  assert.equal(groups,0);
+  listener({data:{...batch,items:[batch,null,navigate,{...snapshot,saved:1},snapshot,visibility,
+    {type:"window",version:1,fullscreen:true},{version:1,type:"unknown-state"}]}});
+  assert.equal(groups,1);
+  assert.deepEqual(received,[snapshot]);
+  listener({data:navigate});
+  listener({data:visibility});
+  assert.deepEqual(received,[snapshot,navigate,visibility]);
+  stop();
+  assert.equal(listener,null);
+});

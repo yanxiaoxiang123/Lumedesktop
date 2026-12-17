@@ -1038,6 +1038,12 @@ endif()
 lume_enable_native_warnings(lume-calendar-todo-resource-probe)
 
 # Offscreen production-HLSL regression; WARP makes this independent of capture
+add_executable(lume-widget-lifecycle-test widget_lifecycle_test.cpp)
+target_compile_definitions(lume-widget-lifecycle-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(lume-widget-lifecycle-test PRIVATE lume-core user32)
+lume_enable_native_warnings(lume-widget-lifecycle-test)
+add_test(NAME lume-widget-lifecycle-test COMMAND lume-widget-lifecycle-test)
+
 add_executable(lume-widget-canvas-test widget_canvas_test.cpp)
 add_executable(lume-almanac-view-test almanac_view_test.cpp)
 add_executable(lume-today-todo-session-test today_todo_session_test.cpp)

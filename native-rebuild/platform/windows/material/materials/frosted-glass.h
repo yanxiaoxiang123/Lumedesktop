@@ -5,36 +5,9 @@
 namespace lume_materials {
 
 // Frosted controls and panels share one optical material and desktop scene.
-constexpr char kFrostedGlassPixelShader[] = R"(
-Texture2D desktopTexture : register(t0);
-SamplerState linearClamp : register(s0);
-cbuffer GlassConstants : register(b0) {
-  float2 surfaceOrigin;
-  float2 surfaceSize;
-  float2 outputOrigin;
-  float2 outputSize;
-  float2 lensOrigin;
-  float2 lensSize;
-  float4 effect;
-  float2 sampleBoundsMin;
-  float2 sampleBoundsMax;
-  float4 interaction;
-  float4 motion;
-  float4 readability;
-  float4 optical;
-};
-
-float2 clampSampleUv(float2 uv) {
-  float2 minimum = (sampleBoundsMin - outputOrigin) / outputSize;
-  float2 maximum = (sampleBoundsMax - outputOrigin) / outputSize;
-  return clamp(uv, minimum, maximum);
-}
-
-float2 sampleUv(float2 samplePoint) {
-  return clampSampleUv((samplePoint - outputOrigin) / outputSize);
-}
-
-float3 knownColor(float2 samplePoint, float3 fallback) {
+constexpr char kFrostedGlassPixelShader[] =
+#include "glass-surface.inc"
+R"(float3 knownColor(float2 samplePoint, float3 fallback) {
   float4 tap = desktopTexture.SampleLevel(linearClamp, sampleUv(samplePoint), 0);
   return lerp(fallback, tap.rgb / max(tap.a, 0.0001), saturate(tap.a));
 }
@@ -76,60 +49,14 @@ float3 frostTone(float3 soft, float3 ambient, float3 frost) {
   return color * min(1.0, ceiling / max(dot(color, lumaWeights), 0.001));
 }
 
-float roundedDistance(float2 p, float2 halfSize, float radius) {
+// Preserve the original addition order for the frosted shader.
+float rrSdf(float2 p, float2 halfSize, float radius) {
   float2 q = abs(p) - halfSize + radius;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
-float islandDistance(float2 p,float2 size,float shoulder,float radius) {
-  float bounds=max(max(-p.x,p.x-size.x),max(-p.y,p.y-size.y));
-  if(p.y<shoulder) {
-    if(p.x<shoulder)return max(bounds,shoulder-length(p-float2(0,shoulder)));
-    if(p.x>size.x-shoulder)return max(bounds,shoulder-length(p-float2(size.x,shoulder)));
-    return bounds;
-  }
-  if(p.y>size.y-radius) {
-    if(p.x<shoulder+radius)return max(bounds,length(p-float2(shoulder+radius,size.y-radius))-radius);
-    if(p.x>size.x-shoulder-radius)return max(bounds,length(p-float2(size.x-shoulder-radius,size.y-radius))-radius);
-  }
-  return max(bounds,max(shoulder-p.x,p.x-size.x+shoulder));
-}
-float islandMorphDistance(float2 p,float2 size,float shoulder,float radius,float capsuleRadius,float mix) {
-  return lerp(roundedDistance(p-size*.5,size*.5,capsuleRadius),islandDistance(p,size,shoulder,radius),mix);
-}
-float islandCoverage(float2 p,float2 size,float shoulder,float radius,float capsuleRadius,float mix,float distance) {
-  if(abs(distance)>=.708)return distance<0?1:0;
-  float coverage=0;
-  [unroll]for(int y=0;y<8;++y)[unroll]for(int x=0;x<8;++x)
-    coverage+=islandMorphDistance(p+(float2(x,y)+.5)/8-.5,size,shoulder,radius,capsuleRadius,mix)<=0?1:0;
-  return coverage/64;
-}
-float roundedPixelCoverage(float2 p, float2 halfSize, float radius, float distance) {
-  // Actual coverage of one physical pixel, matching the shared liquid pane.
-  // Work is limited to the boundary; no supersized offscreen surface.
-  [branch] if (abs(distance) >= 0.708) return distance < 0.0 ? 1.0 : 0.0;
-  float coverage = 0.0;
-  [unroll] for (int y = 0; y < 8; ++y) {
-    [unroll] for (int x = 0; x < 8; ++x) {
-      float2 offset = (float2(x, y) + 0.5) / 8.0 - 0.5;
-      coverage += roundedDistance(p + offset, halfSize, radius) <= 0.0 ? 1.0 : 0.0;
-    }
-  }
-  return coverage / 64.0;
-}
-
-float annularPixelCoverage(float2 p, float innerRadius, float outerRadius, float distance) {
-  [branch] if (abs(distance) >= 0.708) return distance < 0.0 ? 1.0 : 0.0;
-  float coverage = 0.0;
-  [unroll] for (int y = 0; y < 8; ++y) {
-    [unroll] for (int x = 0; x < 8; ++x) {
-      float2 offset = (float2(x, y) + 0.5) / 8.0 - 0.5;
-      float radial = length(p + offset);
-      coverage += radial >= innerRadius && radial <= outerRadius ? 1.0 : 0.0;
-    }
-  }
-  return coverage / 64.0;
-}
-float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
+)"
+#include "glass-coverage.inc"
+R"(float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   float2 screenPoint = surfaceOrigin + uv * surfaceSize;
   float2 p = screenPoint - lensOrigin - lensSize * 0.5;
   float dpi = max(effect.w, 0.5);
@@ -146,8 +73,8 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   if (effect.z < 0.0) {
     float2 halfSize = lensSize * 0.5;
     float cornerRadius = min(-effect.z, radius);
-    inside = -roundedDistance(p, halfSize, cornerRadius);
-    shadowDistance = roundedDistance(p - float2(0.5, 1.4) * scale, halfSize, cornerRadius);
+    inside = -rrSdf(p, halfSize, cornerRadius);
+    shadowDistance = rrSdf(p - float2(0.5, 1.4) * scale, halfSize, cornerRadius);
     float2 q = abs(p) - halfSize + cornerRadius;
     float2 corner = max(q, 0.0);
     float cornerLength = length(corner);

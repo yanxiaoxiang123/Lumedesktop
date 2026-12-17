@@ -85,6 +85,7 @@ public:
     void HandleDroppedFiles(std::vector<std::wstring> paths);
     std::wstring State()const;
     std::wstring MediaDirectory()const;
+    std::uint64_t ThumbnailBytes(const std::string& name)const;
     bool HasWork()const;
     void Shutdown();
 private:

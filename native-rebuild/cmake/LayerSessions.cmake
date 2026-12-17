@@ -127,7 +127,10 @@ target_compile_definitions(lume-diagnostic-job-session PRIVATE UNICODE _UNICODE 
 target_link_libraries(lume-diagnostic-job-session PRIVATE lume-diagnostic-report user32)
 lume_enable_native_warnings(lume-diagnostic-job-session)
 
-add_library(lume-wallpaper-session STATIC apps/shell/wallpaper_session.cpp platform/windows/wallpaper/protected_media.cpp)
+add_library(lume-wallpaper-session STATIC
+    apps/shell/wallpaper_session.cpp
+    apps/shell/wallpaper_coverage.cpp
+    platform/windows/wallpaper/protected_media.cpp)
 target_include_directories(lume-wallpaper-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-wallpaper-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-wallpaper-session PUBLIC lume-platform-windows lume-wallpaper-diagnostics PRIVATE ole32 shell32 wtsapi32 dwmapi bcrypt crypt32)

@@ -1,4 +1,4 @@
-import {settingsFrame,settingsSelect,settingsGroup,syncSettingsSelect,settingsReset,syncSettingsControlBusy} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsSelect,settingsGroup,syncSettingsSelect,settingsReset,syncSettingsControlBusy} from './settings-frame.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {escapeHTML,toggle} from './dom.js';
 import {t} from './localization.js';
@@ -130,7 +130,7 @@ export function syncOrganizerControls(root,state){
   const disabled=state.organizerStatus==='saving';
   root.querySelectorAll('[data-action="organizer-toggle"]').forEach(button=>{
     const enabled=organizerDisplayedEnabled(state);
-    button.classList.toggle('checked',enabled);button.setAttribute('aria-checked',String(enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,enabled,disabled);
     button.setAttribute('aria-busy',String(disabled));
     button.title=disabled?organizerStatus(state):'';
   });
@@ -151,13 +151,11 @@ export function syncOrganizerControls(root,state){
   syncSettingsRange(root,'organizer-icon-spacing',state.organizer.iconSpacing??8,0,24,' px',disabled);
   root.querySelectorAll('[data-action="organizer-show-names"]').forEach(button=>{
     const enabled=state.organizer.showNames??true;
-    button.classList.toggle('checked',enabled);button.setAttribute('aria-checked',String(enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,enabled,disabled);
   });
   root.querySelectorAll('[data-action="organizer-collect-new"]').forEach(button=>{
     const enabled=state.organizer.collectNew??true;
-    button.classList.toggle('checked',enabled);button.setAttribute('aria-checked',String(enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,enabled,disabled);
   });
-  const reset=root.querySelector('[data-action="organizer-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="organizer"] .status');
-  if(status){status.textContent=organizerStatus(state);status.hidden=!status.textContent;status.setAttribute('role',state.organizerStatus==='error'?'alert':'status');status.classList.toggle('error',state.organizerStatus==='error');}
+  syncSettingsFeedback(root,'organizer',state,disabled,organizerStatus);
 }

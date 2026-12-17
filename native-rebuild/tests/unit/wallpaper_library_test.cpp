@@ -55,8 +55,23 @@ void LegacyLibrary(const std::filesystem::path& base) {
     }
     put(Json::array({record}));
     Expect(library.Load().ok && library.Save().ok, "save a mixed-version library");
-    std::ifstream input(path, std::ios::binary);
-    Expect(Json::parse(input)["items"][0]["item"] == item, "preserve existing metadata during a local save");
+    {
+        std::ifstream input(path, std::ios::binary);
+        Expect(Json::parse(input)["items"][0]["item"] == item, "preserve existing metadata during a local save");
+    }
+    const auto journal=root/"library.import.pending";
+    const auto foreign=Json{{"type","lume-local-import"},{"version",1},{"items",Json::array({record})}}.dump();
+    std::ofstream(journal,std::ios::binary)<<foreign;
+    Expect(library.Load().ok && library.Items().size()==1 && std::filesystem::exists(journal),
+        "protected imports cannot be replayed as new cleartext files");
+    const auto a=base/"legacy-first.jpg",b=base/"legacy-second.png";
+    std::ofstream(a,std::ios::binary)<<"a";
+    std::ofstream(b,std::ios::binary)<<"b";
+    Expect(library.ImportLocalBatch({a.u8string(),b.u8string()}).ok && library.Items().size()==3,
+        "mixed-version library accepts new imports without replacing foreign journal");
+    std::ifstream mixed(path,std::ios::binary);
+    Expect(Json::parse(mixed)["items"][0]["item"]==item && std::filesystem::exists(journal),
+        "batch round trip preserves protected metadata");
 }
 void LibraryLifecycle(const std::filesystem::path& base) {
     const auto root = base / "library";
@@ -189,6 +204,101 @@ void LibraryBackupRecovery(const std::filesystem::path& base) {
 #endif
     Expect(blocked.Save().ok && !blocked.Recovered(), "repair succeeds after the replacement obstruction is removed");
 }
+void BatchRecovery(const std::filesystem::path& base) {
+    namespace fs = std::filesystem;
+    const auto root=base/"batch-replay";
+    fs::create_directories(root/"media");
+    const auto a=base/"first.jpg", b=base/"second.png";
+    std::ofstream(a,std::ios::binary)<<"aaa";
+    std::ofstream(b,std::ios::binary)<<"bbbb";
+    Library library(root.u8string());
+    Expect(library.Load().ok && library.ImportLocalBatch({a.u8string(),b.u8string()}).ok,"batch commits");
+    const auto ids=library.Items();
+    Expect(ids.size()==2 && library.Find(ids[1].item.id)->item.title=="second","lookup after batch");
+    const auto manifest=root/"library.json", journal=root/"library.import.pending";
+    Expect(!fs::exists(journal),"successful batch consumes its journal");
+    Expect(FileText(root/"library.json.bak")==FileText(manifest),
+        "first batch leaves a valid backup even without a preexisting primary");
+    auto pending=Json::parse(FileText(manifest));
+    pending["type"]="lume-local-import";
+    const auto committed=pending.dump();
+    std::ofstream(journal,std::ios::binary)<<committed;
+    std::ofstream(manifest,std::ios::binary)<<R"({"version":1,"items":[]})";
+    Expect(library.Load().ok && library.Items().size()==2 && !fs::exists(journal),
+        "replay interrupted import after copies but before manifest replace");
+    std::ofstream(journal,std::ios::binary)<<committed;
+    Expect(library.Load().ok && library.Items().size()==2 && !fs::exists(journal),
+        "replay after replace cannot duplicate records");
+    Expect(library.Remove(ids[0].item.id).ok && !library.Find(ids[0].item.id) &&
+           library.Find(ids[1].item.id)->item.title=="second","erase invalidates shifted indices");
+    std::ofstream(journal,std::ios::binary)<<committed;
+    Expect(library.Load().ok && library.Items().size()==1 && !library.Find(ids[0].item.id),
+        "missing copy cannot be replayed");
+    std::atomic<bool> cancelled{true};
+    Expect(!library.ImportLocalBatch({a.u8string(),b.u8string()},&cancelled).ok &&
+        library.Items().size()==1 && !fs::exists(journal),"cancel before staging leaves no journal");
+    const auto before=FileText(manifest);
+    auto damaged=pending;
+    damaged["items"][0]["file"]="../first.jpg";
+    auto foreign=pending;
+    foreign.erase("type");
+    for (const auto& content:{std::string("{"),damaged.dump(),foreign.dump(),std::string(129*1024,'x')}) {
+        WriteText(journal,content);
+        Expect(library.Load().ok && library.Items().size()==1 && FileText(journal)==content &&
+            FileText(manifest)==before,"unrecognized journal cannot mutate, overwrite or delete existing data");
+    }
+    Expect(library.ImportLocalBatch({b.u8string(),a.u8string()}).ok && library.Items().size()==3 &&
+        FileText(journal)==std::string(129*1024,'x'),"foreign journal switches to individual commits");
+    fs::remove(journal);
+    const auto saved=FileText(manifest);
+#ifdef _WIN32
+    const auto leaseFile=root/"library.import.lock";
+    const auto lease=CreateFileW(leaseFile.c_str(),GENERIC_WRITE|DELETE,0,nullptr,CREATE_NEW,
+        FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,nullptr);
+    Expect(lease!=INVALID_HANDLE_VALUE,"hold import writer lease");
+    Library observer(root.u8string());
+    Expect(observer.Load().ok && observer.Items().size()==3,"reader sees the last completed manifest");
+    Expect(observer.ImportLocal(a.u8string()).error=="WALLPAPER_BUSY" &&
+        observer.ImportLocalBatch({a.u8string(),b.u8string()}).error=="WALLPAPER_BUSY" &&
+        observer.Remove(ids[1].item.id).error=="WALLPAPER_BUSY" && observer.Save().error=="WALLPAPER_BUSY" &&
+        FileText(manifest)==saved && observer.Items().size()==3 && !fs::exists(journal) &&
+        std::distance(fs::directory_iterator(root/"media"),fs::directory_iterator{})==3,
+        "other writers cannot overwrite the active batch or remove its media");
+    CloseHandle(lease);
+    WriteText(leaseFile,"not a lease");
+    Expect(observer.Save().ok && FileText(leaseFile)=="not a lease" && FileText(manifest)==saved,
+        "unrelated readable file stays untouched and permits ordinary saves");
+    fs::remove(leaseFile);
+    const auto lock=CreateFileW(manifest.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,nullptr);
+    Expect(lock!=INVALID_HANDLE_VALUE,"lock manifest");
+    const auto refused=library.ImportLocalBatch({a.u8string(),b.u8string()});
+    const auto refusedRemoval=library.Remove(ids[1].item.id);
+    CloseHandle(lock);
+    Expect(!refused.ok && !refusedRemoval.ok && library.Items().size()==3 &&
+        library.Find(ids[1].item.id).has_value() && FileText(manifest)==saved &&
+        std::distance(fs::directory_iterator(root/"media"),fs::directory_iterator{})==3 &&
+        !fs::exists(journal),"save failure rolls back owned copies and preserves indices");
+    WriteText(journal,committed);
+    WriteText(manifest,R"({"version":1,"items":[]})");
+    const auto held=CreateFileW(manifest.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,nullptr);
+    Expect(held!=INVALID_HANDLE_VALUE,"lock interrupted batch");
+    Library recovery(root.u8string());
+    const auto retry=recovery.Load();
+    CloseHandle(held);
+    Expect(!retry.ok && recovery.Items().empty() && FileText(journal)==committed,
+        "failed recovery retains completed copies and owned journal for a retry");
+    Expect(recovery.Load().ok && recovery.Items().size()==1 && !fs::exists(journal),
+        "recovery consumes only surviving copies once the lock clears");
+    WriteText(manifest,saved);
+#endif
+    Expect(library.Load().ok && library.Items().size()==3 && FileText(a)=="aaa" && FileText(b)=="bbbb",
+        "rollback and retries leave external originals unchanged");
+    for (const auto& child:fs::directory_iterator(root))
+        Expect(child.path().extension()!=".tmp" && child.path().extension()!=".lock",
+            "batch never leaks owned staging files or the writer lease");
+}
 }
 int main() {
     const auto fixtureRoot = std::filesystem::absolute(std::filesystem::current_path() / "build-artifacts" / "fixtures");
@@ -199,6 +309,7 @@ int main() {
     LegacyLibrary(base);
     LibraryLifecycle(base);
     LibraryBackupRecovery(base);
+    BatchRecovery(base);
     // Only this test's uniquely created temporary directory is removed.
     Expect(std::filesystem::weakly_canonical(base).parent_path() ==
         std::filesystem::weakly_canonical(fixtureRoot), "fixture cleanup remains in explicitly owned directory");

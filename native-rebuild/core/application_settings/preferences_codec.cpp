@@ -43,29 +43,9 @@ DecodedPreferences DecodePreferences(std::string_view bytes) noexcept {
             if (!preferences.balancedMode) preferences.performanceSettings.fullscreenBehavior = "ignore";
         }
         preferences.autostart = json["autostart"].get<bool>();
-        if (hasPerformanceSettings) {
-            const auto& value = json["performanceSettings"];
-            if (!value.is_object() || value.size() != 8 ||
-                !value.contains("fullscreenBehavior") || !value["fullscreenBehavior"].is_string() ||
-                !value.contains("focusBehavior") || !value["focusBehavior"].is_string() ||
-                !value.contains("batteryBehavior") || !value["batteryBehavior"].is_string() ||
-                !value.contains("powerSaverBehavior") || !value["powerSaverBehavior"].is_string() ||
-                !value.contains("remoteDesktopBehavior") || !value["remoteDesktopBehavior"].is_string() ||
-                !value.contains("restartAfterLockScreen") || !value["restartAfterLockScreen"].is_boolean() ||
-                !value.contains("displayPausePolicy") || !value["displayPausePolicy"].is_string() ||
-                !value.contains("algorithm") || !value["algorithm"].is_string())
-                return {{}, "preferences-invalid"};
-            auto& settings = preferences.performanceSettings;
-            settings.fullscreenBehavior = value["fullscreenBehavior"].get<std::string>();
-            settings.focusBehavior = value["focusBehavior"].get<std::string>();
-            settings.batteryBehavior = value["batteryBehavior"].get<std::string>();
-            settings.powerSaverBehavior = value["powerSaverBehavior"].get<std::string>();
-            settings.remoteDesktopBehavior = value["remoteDesktopBehavior"].get<std::string>();
-            settings.restartAfterLockScreen = value["restartAfterLockScreen"].get<bool>();
-            settings.displayPausePolicy = value["displayPausePolicy"].get<std::string>();
-            settings.algorithm = value["algorithm"].get<std::string>();
-            if (!IsValidPerformanceSettings(settings)) return {{}, "preferences-invalid"};
-        }
+        if (hasPerformanceSettings &&
+            !detail::DecodePerformanceSettings(json["performanceSettings"], preferences.performanceSettings))
+            return {{}, "preferences-invalid"};
         if (hasUpdateReminders) {
             if (!json.at("updateReminders").is_boolean()) return {{}, "preferences-invalid"};
             preferences.legacyUpdateReminders = json.at("updateReminders").get<bool>();

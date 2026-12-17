@@ -1,3 +1,4 @@
+#include "wallpaper_card_probe.h"
 #include "platform/windows/webview_page_window.h"
 #include "core/ui/original_window_layout.h"
 #include <windows.h>
@@ -298,11 +299,30 @@ int main(int argc,char** argv) {
     CursorIsolation cursorIsolation(!handshakeOnly);
     WebViewPageWindow window;
     verificationWindow = &window;
-    window.ConfigureApplicationCommands([](std::wstring_view message) {
+    const bool thumbnailTest=handshakeOnly&&std::getenv("LUME_TEST_CARD")!=nullptr;
+    bool thumbnailsPassed=false;
+    if(thumbnailTest) {
+        verificationHoldMs=10000;
+        if(!card_probe::Configure(window))return 1;
+    }
+    window.ConfigureApplicationCommands([&](std::wstring_view message) {
         const auto payload=nlohmann::json::parse(message.begin(),message.end(),nullptr,false);
+        if(thumbnailTest && payload.is_object() && payload.value("scope","")=="thumb-probe"){
+            if(payload.contains("visible")){
+                window.Post(payload.at("visible").get<bool>()?
+                    LR"({"version":1,"type":"visibility","visible":true})":
+                    LR"({"version":1,"type":"visibility","visible":false})");
+                return;
+            }
+            thumbnailsPassed=payload.value("passed",false);
+            std::cout<<"thumbnail-result "<<payload.dump()<<std::endl;
+            window.RequestClose();
+            return;
+        }
         if(!payload.is_object()||payload.value("scope","")!="surface-probe")return;
         desktopStylesConfirmed=payload.value("desktopStyles",false)&&payload.value("rootTransparent",false);
         lightThemeConfirmed=payload.value("theme","")=="light-blue"&&payload.value("rootTransparent",false);
+        if(thumbnailTest)window.Post(card_probe::State());
         const bool reducedMotion=payload.value("reducedMotion",false);
         std::cout<<"desktop styles and transparent root confirmed="<<desktopStylesConfirmed<<" light="<<lightThemeConfirmed
             <<" prefersReducedMotion="<<reducedMotion<<'\n';
@@ -320,7 +340,7 @@ int main(int argc,char** argv) {
             if(lightManager)return std::wstring(LR"({"version":1,"type":"app-settings-state","revision":1,"language":"zh-CN","uiTheme":"light-blue","interfaceScale":75,"balancedMode":true,"autostart":false,"busy":false,"error":"","update":{"status":"idle","version":"","progress":0}})");
         }
         return std::wstring(L"{\"version\":1,\"type\":\"settings\",\"clock\":{\"enabled\":false,\"style\":\"mond\"},\"saved\":true}");
-    },true,LR"JS(
+    },true,(thumbnailTest ? std::wstring(card_probe::Script) : std::wstring{})+LR"JS(
       (async()=>{
         const ready=()=>document.querySelector('.lume-tabs [data-view="desktopBeauty"][aria-current="page"]') &&
           document.querySelectorAll('.desktop-catalog [data-management-item]').length===4 &&
@@ -342,7 +362,7 @@ int main(int argc,char** argv) {
         <<" fixtureTick="<<fixtureReadyTick<<" readyTick="<<readyTick
         <<" firstShowTick="<<firstShowTick<<" readyToShowMs="<<(firstShowTick>=readyTick?firstShowTick-readyTick:0)
         <<" showPositionComplete="<<firstShowPositionComplete<<" showOrderValid="<<firstShowOrderValid<<'\n';
-    if (result != 0 || readyCount != 1 || earlyShows || !desktopStylesConfirmed || (lightManager&&!lightThemeConfirmed) ||
+    if ((thumbnailTest&&!thumbnailsPassed) || result != 0 || readyCount != 1 || earlyShows || !desktopStylesConfirmed || (lightManager&&!lightThemeConfirmed) ||
         (!handshakeOnly&&(!smooth||!firstVisibleManager||!startupFixtureReady||
             !fixturePreparedDuringCreate||fixtureReadyTick>readyTick||
             !firstShowPositionComplete||!firstShowOrderValid))) {

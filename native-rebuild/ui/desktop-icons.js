@@ -1,5 +1,5 @@
 import {toggle} from './dom.js';
-import {settingsFrame,settingsReset} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsReset} from './settings-frame.js';
 import {t} from './localization.js';
 
 const description=()=>t('双击桌面空白处隐藏或显示图标，并可在系统空闲后自动隐藏、输入时自动恢复。','Double-click an empty desktop area to hide or show icons. Optionally hide them when idle and restore them on input.');
@@ -42,7 +42,7 @@ export function syncDesktopIconsControls(root,state) {
   const disabled=state.iconsStatus==='saving',p=state.icons;
   for(const [action,value] of [['toggle',p.enabled],['autoHide',p.enableAutoHide],['restoreOnInput',p.showIconsOnAnyInput]]) {
     root.querySelectorAll(`[data-action="icons-${action}"]`).forEach(button=>{
-      button.classList.toggle('checked',value);button.setAttribute('aria-checked',String(value));button.disabled=disabled;
+      syncSettingsSwitch(button,value,disabled);
     });
   }
   const input=root.querySelector('#icons-delay');
@@ -50,11 +50,5 @@ export function syncDesktopIconsControls(root,state) {
     if(input.ownerDocument.activeElement!==input || state.iconsStatus==='saved' || state.iconsStatus==='error')input.value=String(p.autoHideDelay);
     input.disabled=disabled;
   }
-  const reset=root.querySelector('[data-action="icons-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="icons"] .status');
-  if(status) {
-    status.textContent=desktopIconsStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.iconsStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.iconsStatus==='error');
-  }
+  syncSettingsFeedback(root,'icons',state,disabled,desktopIconsStatus);
 }

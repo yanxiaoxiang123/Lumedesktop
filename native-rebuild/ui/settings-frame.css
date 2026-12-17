@@ -49,7 +49,6 @@
   background: var(--component-nav);
   box-shadow: none;
 }
-.settings--sidebar .settings-side-nav__brand { display: none; }
 .settings-side-nav__back {
   position: absolute;
   top: 0;
@@ -57,41 +56,6 @@
   z-index: 10000;
   height: 35px;
   -webkit-app-region: no-drag;
-}
-.settings-side-nav__brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 8px 18px;
-}
-.settings-side-nav__mark {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(199,171,255,.22);
-  border-radius: 8px;
-  color: #f4f6fa;
-  background: #1a1721;
-  font-weight: 800;
-}
-.settings-side-nav__brand strong,
-.settings-side-nav__brand span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.settings-side-nav__brand strong {
-  display: block;
-  color: #f7f8fb;
-  font-size: 13px;
-  font-weight: 720;
-}
-.settings-side-nav__brand span {
-  display: block;
-  margin-top: 2px;
-  color: rgba(255,255,255,.38);
-  font-size: 11px;
 }
 .settings-side-nav__title { margin: 0 12px 28px; color: #f5f6fa; font-size: 26px; font-weight: 750; line-height: 1.3; overflow-wrap: anywhere; }
 .settings-side-nav__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -250,9 +214,7 @@ details[open] > summary.settings-group__head::after { transform: rotate(45deg); 
 .settings--sidebar:not(.settings--island) .settings-body > .setting-row:has(> .setting-select) { flex-direction: column; align-items: stretch; gap: 18px; }
 .settings--sidebar:not(.settings--island) .settings-body > .setting-row:has(> .setting-select) > label { flex: none; }
 .settings--sidebar:not(.settings--island) .settings-body > .setting-row > .setting-select { width: 100%; }
-.settings--sidebar:not(.settings--island) .settings-body .setting-help,
 .settings--sidebar:not(.settings--island) .settings-body .island-option small,
-.settings--sidebar:not(.settings--island) .settings-body .island-animation__hint,
 .settings--sidebar:not(.settings--island) .settings-body [data-island-component-hint],
 .settings--sidebar:not(.settings--island) .settings-body [data-expanded-empty],
 .settings--sidebar:not(.settings--island) .settings-body [data-expanded-limit],

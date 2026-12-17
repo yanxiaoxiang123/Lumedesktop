@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace lume::wallpaper {
@@ -50,6 +51,9 @@ public:
     LibraryResult Load() noexcept;
     LibraryResult Save() noexcept;
     LibraryResult ImportLocal(const std::string& path, const std::atomic<bool>* cancel = nullptr) noexcept;
+    // Paths are de-duplicated by the host and retain their original order.
+    // Successful copies survive a later invalid entry or cancellation.
+    LibraryResult ImportLocalBatch(const std::vector<std::string>& paths, const std::atomic<bool>* cancel = nullptr) noexcept;
     LibraryResult Remove(const std::string& id) noexcept;
     std::optional<LibraryEntry> Find(const std::string& id) const noexcept;
     LibraryResult ResolvePlayablePath(const std::string& id) const noexcept;
@@ -60,8 +64,15 @@ public:
     bool Recovered() const noexcept { return recovered_; }
 
 private:
+    LibraryResult SaveManifest(bool initialBatch) noexcept;
+    LibraryResult ImportOne(const std::string& path, const std::atomic<bool>* cancel) noexcept;
+    LibraryResult CopyLocal(const std::string& path, const std::atomic<bool>* cancel) noexcept;
+    LibraryResult RecoverImports() noexcept;
+    LibraryResult CommitCopies(std::size_t start) noexcept;
     std::string root_;
     std::vector<LibraryEntry> items_;
+    // Built on first lookup. The actor serializes all access, including reads.
+    mutable std::unordered_map<std::string, std::size_t> byId_;
     ProtectedResolver protectedResolver_;
     bool recovered_ = false;
 };

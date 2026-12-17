@@ -159,9 +159,32 @@ export function syncSettingsPending(root,pending) {
 
 // A pending native request must block activation without discarding keyboard focus.
 export function syncSettingsControlBusy(control,busy) {
-  control.setAttribute('aria-disabled',String(busy));
-  control.disabled=busy && control.ownerDocument.activeElement!==control;
-  if(control.tagName==='INPUT')control.readOnly=busy;
+  const disabled=busy && control.ownerDocument?.activeElement!==control;
+  if(control.getAttribute?.('aria-disabled')!==String(busy))control.setAttribute('aria-disabled',String(busy));
+  if(control.disabled!==disabled)control.disabled=disabled;
+  if(control.tagName==='INPUT' && control.readOnly!==busy)control.readOnly=busy;
+}
+
+export function syncSettingsSwitch(control,enabled,busy) {
+  control.classList.toggle('checked',enabled);
+  if(control.getAttribute?.('aria-checked')!==String(enabled))control.setAttribute('aria-checked',String(enabled));
+  syncSettingsControlBusy(control,busy);
+}
+
+// Pages keep their own error translations, including recovery notices.
+// Do not format messages for panels that are not mounted.
+export function syncSettingsFeedback(root,scope,state,busy,format) {
+  const action=scope==='clock'?'reset':scope+'-reset';
+  const reset=root.querySelector(`[data-action="${action}"]`);
+  if(reset)syncSettingsControlBusy(reset,busy);
+  const status=root.querySelector(`[data-settings-scope="${scope}"] .status`);
+  if(!status)return;
+  const error=state[scope==='clock'?'status':scope+'Status']==='error';
+  const text=format(state);
+  if(status.textContent!==text)status.textContent=text;
+  status.hidden=!text;
+  status.setAttribute('role',error?'alert':'status');
+  status.classList.toggle('error',error);
 }
 
 export function syncSettingsSelect(root,id,value,options,disabled,preserveFocus=true) {

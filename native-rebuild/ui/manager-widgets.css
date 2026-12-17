@@ -38,7 +38,7 @@
 #content .island-styles { margin: 14px 16px 0; padding-top: 14px; border-top: 1px solid var(--detail-line); }
 #content .island-styles > h2 { margin: 0 0 12px; }
 #content .island-styles__content > h3 { margin-bottom: 10px; color: var(--lume-text); font-size: var(--label-size); }
-#content :is(.island-styles__empty,.island-expanded-picker__hint,.island-display__hint,.island-settings__card small) {
+#content :is(.island-display__hint,.island-settings__card small) {
   font-size: var(--detail-size);
   line-height: 1.5;
   color: var(--lume-muted);
@@ -110,7 +110,7 @@
   color: var(--lume-muted);
 }
 #content .in-state-tag { color: white; font-size: 14px; background: #364b6d; }
-#content :is(.in-value,.in-time,.in-access) { color: #104caa; font-size: var(--detail-size) !important; color-scheme: light; }
+#content :is(.in-value,.in-time) { color: #104caa; font-size: var(--detail-size) !important; color-scheme: light; }
 #content .in-preview__stage {
   border-radius: 8px;
   border: 2px solid #a6b7d0;

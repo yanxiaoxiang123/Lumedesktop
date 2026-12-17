@@ -1,7 +1,6 @@
 #include "core/wallpaper/playback_preferences.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
-#include "vendor/nlohmann/json.hpp"
-#include <array>
+#include "core/settings/strict_json.h"
 #include <charconv>
 #include <set>
 #include <stdexcept>
@@ -11,15 +10,7 @@ using Json=nlohmann::json;
 constexpr std::size_t MaxBytes=65536;
 Json Parse(const std::string& text) {
     if(text.empty()||text.size()>MaxBytes)throw std::runtime_error("wallpaper settings size");
-    std::array<std::set<std::string>,6> keys;
-    return Json::parse(text,[&](int depth,Json::parse_event_t event,Json& parsed){
-        if(depth<0||depth>=static_cast<int>(keys.size()))throw std::runtime_error("wallpaper settings depth");
-        if(event==Json::parse_event_t::object_start)keys[static_cast<std::size_t>(depth)].clear();
-        if(event==Json::parse_event_t::key&&
-            !keys[static_cast<std::size_t>(depth-1)].insert(parsed.get<std::string>()).second)
-            throw std::runtime_error("wallpaper duplicate key");
-        return true;
-    });
+    return settings::ParseStrictJson<6>(text);
 }
 bool UnknownVersion(const std::string& text) {
     try {

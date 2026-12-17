@@ -15,7 +15,7 @@ import {dockPage,dockNotice,syncDockControls} from './dock.js';
 import {islandPage,syncIslandControls} from './dynamic-island.js';
 import {settingsNotice} from './state.js';
 import {t} from './localization.js';
-import {createSettingsPageController} from './settings-page-controller.js';
+import {createSettingsPageController,showPageNotice} from './settings-page-controller.js';
 
 function clockNotice(state,options) {
   // Keep timing in settingsNotice and translate only its fixed copy.
@@ -49,6 +49,18 @@ const pages=[
   {scope:'dynamicIsland',render:islandPage,sync:syncIslandControls},
 ];
 
+export function showCatalogNotice(scope,root,showNotice,previous,state) {
+  const page=pages.find(item=>item.scope===scope);
+  showPageNotice(page,scope,root,showNotice,previous,state);
+}
+
 export function createComponentSettingsController(options) {
   return createSettingsPageController({...options,pages});
 }
+
+// Keep editor-specific observers and listeners out of the initial catalog.
+export {updateClockPreview} from './clock.js';
+export {syncIslandControls,previewIslandHoverDelay} from './dynamic-island.js';
+export {mountTodoBoards} from './todo-board.js';
+export {mountIslandNotifications,syncIslandNotifications} from './island-notifications.js';
+export {mountIslandTools} from './island-tools.js';

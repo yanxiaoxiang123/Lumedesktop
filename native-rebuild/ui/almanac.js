@@ -1,5 +1,5 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset} from './settings-frame.js';
+import {syncSettingsFeedback,syncSettingsSwitch,settingsFrame,settingsGroup,settingsSelect,syncSettingsSelect,settingsReset} from './settings-frame.js';
 import {settingsWidgetSize,syncWidgetSize} from './settings-range.js';
 import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
@@ -40,16 +40,9 @@ export function almanacPage(state,tab='settings') {
 export function syncAlmanacControls(root,state) {
   const disabled=state.almanacStatus==='saving';
   root.querySelectorAll('[data-action="almanac-toggle"]').forEach(button=>{
-    button.classList.toggle('checked',state.almanac.enabled);
-    button.setAttribute('aria-checked',String(state.almanac.enabled));button.disabled=disabled;
+    syncSettingsSwitch(button,state.almanac.enabled,disabled);
   });
   syncSettingsSelect(root,'almanac-material',state.almanac.material,materials(),disabled);
   syncWidgetSize(root,'almanac-size',state.almanac.width??400,400,disabled);
-  const reset=root.querySelector('[data-action="almanac-reset"]');if(reset)reset.disabled=disabled;
-  const status=root.querySelector('[data-settings-scope="almanac"] .status');
-  if(status) {
-    status.textContent=almanacStatus(state);status.hidden=!status.textContent;
-    status.setAttribute('role',state.almanacStatus==='error'?'alert':'status');
-    status.classList.toggle('error',state.almanacStatus==='error');
-  }
+  syncSettingsFeedback(root,'almanac',state,disabled,almanacStatus);
 }

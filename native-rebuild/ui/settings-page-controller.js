@@ -1,5 +1,21 @@
 import {syncSettingsPending,syncSettingsInstances,settingsInstances,instanceScopes} from './settings-frame.js';
 
+const statusKey=scope=>scope==='clock'?'status':`${scope}Status`;
+const errorKey=scope=>scope==='clock'?'error':`${scope}Error`;
+
+export function showPageNotice(page,scope,root,showNotice,previous,state) {
+  const feedback=page?.notice?.(state,{
+    previousStatus:previous[statusKey(page.scope)],
+    hasInlineStatus:!!root.querySelector(`[data-settings-scope="${page.scope}"] .status`),
+  });
+  if(feedback) {
+    const status=state[statusKey(scope)],error=state[errorKey(scope)];
+    const success=!error&&(status==='saved'||(scope==='taskbar'&&status==='applied'&&
+      !state.taskbar.pendingRecovery&&state.taskbar.enabled===state.taskbar.running));
+    showNotice(feedback,{autoDismiss:success});
+  }
+}
+
 // A bounded registry for component settings pages. Navigation, preview leases,
 // timers and host protocol validation remain owned by their existing callers.
 export function createSettingsPageController({root,pages,showNotice,afterSync=()=>{}}) {
@@ -21,8 +37,6 @@ export function createSettingsPageController({root,pages,showNotice,afterSync=()
       if(instanceScopes.includes(scope))syncSettingsInstances(root,scope,state[scope]);
     }
   };
-  const statusKey=scope=>scope==='clock'?'status':`${scope}Status`;
-  const errorKey=scope=>scope==='clock'?'error':`${scope}Error`;
   return {
     render(scope,state,tab) {
       const page=byScope.get(scope)?.render?.(state,tab);
@@ -42,16 +56,7 @@ export function createSettingsPageController({root,pages,showNotice,afterSync=()
       afterSync(scope,state);
       const selected=byScope.get(scope);
       const page=selected?.notice?selected:byScope.get('clock');
-      const feedback=page?.notice?.(state,{
-        previousStatus:previous[statusKey(page.scope)],
-        hasInlineStatus:!!root.querySelector(`[data-settings-scope="${page.scope}"] .status`),
-      });
-      if(feedback) {
-        const status=state[statusKey(scope)],error=state[errorKey(scope)];
-        const success=!error&&(status==='saved'||(scope==='taskbar'&&status==='applied'&&
-          !state.taskbar.pendingRecovery&&state.taskbar.enabled===state.taskbar.running));
-        showNotice(feedback,{autoDismiss:success});
-      }
+      showPageNotice(page,scope,root,showNotice,previous,state);
       return true;
     },
   };

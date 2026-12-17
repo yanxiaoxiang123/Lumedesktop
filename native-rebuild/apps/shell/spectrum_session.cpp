@@ -111,12 +111,7 @@ struct SpectrumSession::Impl{
         if(!capture.Start()){StopRuntime();return false;}
         return true;
     }
-    bool Restore(){
-        if(stopped)return false;
-        applying=true;const bool ok=Runtime(prefs);applying=false;
-        if(!ok){const bool layer=window.PlacementFailed();StopRuntime();error=layer?L"layer":L"runtime";}
-        return ok;
-    }
+    bool Restore(){return widget_session::RestoreWindow(*this);}
     bool Apply(spectrum::Preferences next){
         if(stopped||applying)return false;
         applying=true;const auto previous=prefs;

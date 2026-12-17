@@ -58,27 +58,9 @@ struct AlmanacSession::Impl {
         if(!CheckDate()){StopRuntime();return false;}
         return true;
     }
-    bool Restore(){
-        if(stopped)return false;
-        applying=true;const bool ok=Runtime(prefs);applying=false;
-        if(!ok){const bool layer=window.PlacementFailed();StopRuntime();error=layer?L"layer":L"runtime";}
-        return ok;
-    }
+    bool Restore(){return widget_session::RestoreWindow(*this);}
     bool Apply(widget::Preferences next){
-        if(stopped||applying)return false;
-        applying=true;const auto previous=prefs;
-        if(!Runtime(next)){
-            const bool layer=window.PlacementFailed();
-            const bool rollback=Runtime(previous);error=layer?L"layer":rollback?L"runtime":L"rollback";applying=false;return false;
-        }
-        if(next.enabled){
-            const auto bounds=widget::Clamped(window.PreferredBounds(),Limits);next.x=bounds.x;next.y=bounds.y;next.placed=bounds.placed;
-            next.width=bounds.width;next.height=bounds.height;
-        }
-        if(!store.Save(path,next)){
-            const bool rollback=Runtime(previous);error=rollback?L"save":L"rollback";applying=false;return false;
-        }
-        prefs=next;loaded.state=widget::LoadState::Loaded;error.clear();applying=false;return true;
+        return widget_session::ApplyWindow(*this, next, Limits);
     }
     std::optional<std::wstring> HandlePage(ui::PageCommand command){
         if(stopped||applying)return {};

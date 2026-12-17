@@ -17,85 +17,15 @@ VertexOutput main(uint id : SV_VertexID) {
 }
 )";
 
-constexpr char kLiquidGlassPixelShader[] = R"(Texture2D desktopTexture : register(t0);
-SamplerState linearClamp : register(s0);
-cbuffer GlassConstants : register(b0) {
-  float2 surfaceOrigin;
-  float2 surfaceSize;
-  float2 outputOrigin;
-  float2 outputSize;
-  float2 lensOrigin;
-  float2 lensSize;
-  float4 effect;
-  float2 sampleBoundsMin;
-  float2 sampleBoundsMax;
-  float4 interaction; // elastic pressure, contact XY, light response
-  float4 motion;      // bounded drag velocity XY; highlight position ZW
-  float4 readability; // enabled, light-foreground flag, reserved ZW
-  float4 optical;      // annulus inner radius, optical profile, thickness profile, corner radius
-};
-float2 clampSampleUv(float2 uv) {
-  float2 minimum = (sampleBoundsMin - outputOrigin) / outputSize;
-  float2 maximum = (sampleBoundsMax - outputOrigin) / outputSize;
-  return clamp(uv, minimum, maximum);
-}
-float2 sampleUv(float2 samplePoint) {
-  return clampSampleUv((samplePoint - outputOrigin) / outputSize);
-}
-float rrSdf(float2 p, float2 halfSize, float radius) {
+constexpr char kLiquidGlassPixelShader[] =
+#include "glass-surface.inc"
+R"(float rrSdf(float2 p, float2 halfSize, float radius) {
   float2 q = abs(p) - halfSize + radius;
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
 }
-float islandDistance(float2 p,float2 size,float shoulder,float radius) {
-  float bounds=max(max(-p.x,p.x-size.x),max(-p.y,p.y-size.y));
-  if(p.y<shoulder) {
-    if(p.x<shoulder)return max(bounds,shoulder-length(p-float2(0,shoulder)));
-    if(p.x>size.x-shoulder)return max(bounds,shoulder-length(p-float2(size.x,shoulder)));
-    return bounds;
-  }
-  if(p.y>size.y-radius) {
-    if(p.x<shoulder+radius)return max(bounds,length(p-float2(shoulder+radius,size.y-radius))-radius);
-    if(p.x>size.x-shoulder-radius)return max(bounds,length(p-float2(size.x-shoulder-radius,size.y-radius))-radius);
-  }
-  return max(bounds,max(shoulder-p.x,p.x-size.x+shoulder));
-}
-float islandMorphDistance(float2 p,float2 size,float shoulder,float radius,float capsuleRadius,float mix) {
-  return lerp(rrSdf(p-size*.5,size*.5,capsuleRadius),islandDistance(p,size,shoulder,radius),mix);
-}
-float islandCoverage(float2 p,float2 size,float shoulder,float radius,float capsuleRadius,float mix,float distance) {
-  if(abs(distance)>=.708)return distance<0?1:0;
-  float coverage=0;
-  [unroll]for(int y=0;y<8;++y)[unroll]for(int x=0;x<8;++x)
-    coverage+=islandMorphDistance(p+(float2(x,y)+.5)/8-.5,size,shoulder,radius,capsuleRadius,mix)<=0?1:0;
-  return coverage/64;
-}
-float roundedPixelCoverage(float2 p, float2 halfSize, float radius, float distance) {
-  // Integrate the actual physical pixel footprint. Only the one-pixel rim
-  // needs subpixel work; interiors/shadows keep the original single sample.
-  // This avoids both a binary outside branch and repeated soft edge blending.
-  [branch] if (abs(distance) >= 0.708) return distance < 0.0 ? 1.0 : 0.0;
-  float coverage = 0.0;
-  [unroll] for (int y = 0; y < 8; ++y) {
-    [unroll] for (int x = 0; x < 8; ++x) {
-      float2 offset = (float2(x, y) + 0.5) / 8.0 - 0.5;
-      coverage += rrSdf(p + offset, halfSize, radius) <= 0.0 ? 1.0 : 0.0;
-    }
-  }
-  return coverage / 64.0;
-}
-float annularPixelCoverage(float2 p, float innerRadius, float outerRadius, float distance) {
-  [branch] if (abs(distance) >= 0.708) return distance < 0.0 ? 1.0 : 0.0;
-  float coverage = 0.0;
-  [unroll] for (int y = 0; y < 8; ++y) {
-    [unroll] for (int x = 0; x < 8; ++x) {
-      float2 offset = (float2(x, y) + 0.5) / 8.0 - 0.5;
-      float radial = length(p + offset);
-      coverage += radial >= innerRadius && radial <= outerRadius ? 1.0 : 0.0;
-    }
-  }
-  return coverage / 64.0;
-}
-float3 sampleKnown(float2 uv, float3 fallback) {
+)"
+#include "glass-coverage.inc"
+R"(float3 sampleKnown(float2 uv, float3 fallback) {
   float4 tap = desktopTexture.SampleLevel(linearClamp, clampSampleUv(uv), 0);
   return lerp(fallback, tap.rgb / max(tap.a, 0.0001), saturate(tap.a));
 }

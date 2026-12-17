@@ -1,0 +1,154 @@
+#include "platform/windows/webview_thumbnails.h"
+#include "platform/windows/webview_com_support.h"
+#include "platform/windows/wallpaper/card_thumbnail.h"
+#include "core/settings/strict_json.h"
+#include <algorithm>
+#include <cstring>
+#include <deque>
+
+namespace lume::platform::windows {
+using webview_detail::ComPtr;
+using webview_detail::InterfaceId;
+namespace {
+struct Request {
+    unsigned token = 0, width = 0, height = 0;
+    std::string file;
+    std::uint64_t bytes = 0;
+};
+bool Parse(std::wstring_view message, Request& request) {
+    if (message.size()>384 || message.find(L"wallpaper-card")==message.npos) return false;
+    std::string text;
+    text.reserve(message.size());
+    for (const auto c:message) {
+        if (c>127) return false;
+        text.push_back(static_cast<char>(c));
+    }
+    const auto value=settings::ParseStrictJson<2>(text);
+    const auto number=[&](const char* key, unsigned limit, unsigned& out) {
+        const auto it=value.find(key);
+        if (it==value.end() || !it->is_number_unsigned() || *it<1 || *it>limit) return false;
+        out=it->get<unsigned>();
+        return true;
+    };
+    if (!value.is_object() || value.at("scope")!="wallpaper-card" ||
+        !value.at("version").is_number_unsigned() || value.at("version")!=1 ||
+        !number("token",0x7fffffff,request.token)) return false;
+    if (value.at("action")=="cancel") return value.size()==4;
+    if (value.size()!=7 || value.at("action")!="load" ||
+        !number("width",1536,request.width) || !number("height",1536,request.height)) return false;
+    request.file=value.at("file").get<std::string>();
+    return IsCardFile(request.file);
+}
+void Fallback(ICoreWebView2* view, unsigned token) {
+    if (!view) return;
+    const auto message=LR"({"version":1,"type":"card-fallback","token":)"+std::to_wstring(token)+L"}";
+    view->PostWebMessageAsJson(message.c_str());
+}
+bool Share(ICoreWebView2Environment* environment, ICoreWebView2* view,
+           unsigned token, const CardThumbnail& result) {
+    if (!environment || !view || result.rgba.empty()) return false;
+    ComPtr<ICoreWebView2Environment12> factory;
+    ComPtr<ICoreWebView2_17> target;
+    ComPtr<ICoreWebView2SharedBuffer> buffer;
+    BYTE* pixels=nullptr;
+    if (FAILED(environment->QueryInterface(InterfaceId(L"{f503db9b-739f-48dd-b151-fdfcf253f54e}"),
+                reinterpret_cast<void**>(factory.Put()))) ||
+        FAILED(view->QueryInterface(InterfaceId(L"{702e75d4-fd44-434d-9d70-1a68a6b1192a}"),
+                reinterpret_cast<void**>(target.Put()))) ||
+        FAILED(factory->CreateSharedBuffer(result.rgba.size(),buffer.Put())) ||
+        FAILED(buffer->get_Buffer(&pixels)) || !pixels) return false;
+    std::memcpy(pixels,result.rgba.data(),result.rgba.size());
+    const auto extra=LR"({"type":"wallpaper-card","token":)"+std::to_wstring(token)+
+        LR"(,"width":)"+std::to_wstring(result.width)+LR"(,"height":)"+std::to_wstring(result.height)+L"}";
+    return SUCCEEDED(target->PostSharedBufferToScript(buffer.Get(),
+        COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,extra.c_str()));
+}
+}
+
+struct WebViewThumbnails::Work {
+    HWND window;
+    std::filesystem::path directory;
+    PTP_WORK task;
+    std::deque<Request> pending;
+    Request current;
+    std::atomic<bool> cancelled{false}, done{false};
+    CardThumbnail result;
+
+    Work(HWND hwnd, const std::wstring& path) : window(hwnd), directory(path),
+        task(CreateThreadpoolWork(Decode,this,nullptr)) {}
+    ~Work() {
+        cancelled=true;
+        if (task) {
+            WaitForThreadpoolWorkCallbacks(task,TRUE);
+            CloseThreadpoolWork(task);
+        }
+    }
+    // One active decode, no private idle thread, no COM pointers in the queue.
+    static void CALLBACK Decode(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) {
+        auto& work=*static_cast<Work*>(context);
+        const auto& job=work.current;
+        const auto initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        if (SUCCEEDED(initialized)) {
+            work.result=ReadCardThumbnail(work.directory,job.file,job.bytes,job.width,job.height,work.cancelled);
+            CoUninitialize();
+        }
+        work.done=true;
+        PostMessageW(work.window,Ready,0,0);
+    }
+    void Start() {
+        if (current.token || pending.empty() || !task) return;
+        current=std::move(pending.front());
+        pending.pop_front();
+        cancelled=false;
+        done=false;
+        SubmitThreadpoolWork(task);
+    }
+};
+
+WebViewThumbnails::WebViewThumbnails()=default;
+WebViewThumbnails::~WebViewThumbnails()=default;
+void WebViewThumbnails::Stop() { work_.reset(); }
+void WebViewThumbnails::Cancel() {
+    if (!work_) return;
+    work_->cancelled=true;
+    work_->pending.clear();
+}
+bool WebViewThumbnails::Handle(std::wstring_view message, HWND window, const std::wstring& directory,
+                               const Lookup& lookup, ICoreWebView2* view) {
+    Request request;
+    try {
+        if (!Parse(message,request)) return false;
+        if (request.file.empty()) {
+            if (work_) {
+                if (request.token==work_->current.token) work_->cancelled=true;
+                auto& queue=work_->pending;
+                queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const auto& job){
+                    return job.token==request.token;
+                }),queue.end());
+            }
+            return true;
+        }
+        if (lookup && !directory.empty() && window) request.bytes=lookup(request.file);
+        if (request.bytes) {
+            if (!work_) work_=std::make_unique<Work>(window,directory);
+            if (work_->task && work_->pending.size()<3) {
+                work_->pending.push_back(std::move(request));
+                work_->Start();
+                return true;
+            }
+        }
+    } catch (...) { if (!request.token) return false; }
+    Fallback(view,request.token);
+    return true;
+}
+void WebViewThumbnails::Deliver(ICoreWebView2Environment* environment, ICoreWebView2* view) {
+    if (!work_ || !work_->done.exchange(false)) return;
+    auto& work=*work_;
+    const auto token=work.current.token;
+    const bool cancelled=work.cancelled;
+    auto pixels=std::move(work.result);
+    work.current={};
+    work.Start();
+    if (!cancelled && !Share(environment,view,token,pixels)) Fallback(view,token);
+}
+}

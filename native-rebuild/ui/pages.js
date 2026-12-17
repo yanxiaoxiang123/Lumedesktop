@@ -1,7 +1,9 @@
+import {nativeCardFile} from "./bridge.js";
+import {syncSettingsSwitch} from './settings-frame.js';
 import { escapeHTML as h, back, toggle } from "./dom.js";
 import { modules, widgets, localizedItem } from "./catalog.js";
-import { t } from "./localization.js";
-import { wallpaperCollection, selectedWallpaper,
+import { getLanguage, t } from "./localization.js";
+import { wallpaperCollection, selectedWallpaper, searchWallpapers,
   wallpaperPages, wallpaperBytes, wallpaperNotice, wallpaperError,
   wallpaperThumbnailUrl } from "./wallpapers.js";
 import { searchCatalog, taskbarDisplayedPreferences, organizerDisplayedEnabled } from "./state.js";
@@ -47,10 +49,13 @@ function rowStatus(id, state, enabled) {
   return { key, label, pending, unavailable };
 }
 
+function rowEnabled(id,state) {
+  const preferences = id === "music" ? state.musicDesktop : id === "taskbar" ? taskbarDisplayedPreferences(state) : state[id];
+  return id === "organizer" ? organizerDisplayedEnabled(state) : !!preferences?.enabled;
+}
 export function card(item, state, isWidget = false) {
   const {id} = item, display = localizedItem(item);
-  const preferences = id === "music" ? state.musicDesktop : id === "taskbar" ? taskbarDisplayedPreferences(state) : state[id];
-  const enabled = id === "organizer" ? organizerDisplayedEnabled(state) : !!preferences?.enabled;
+  const enabled = rowEnabled(id,state);
   const {key,label,pending,unavailable} = rowStatus(id, state, enabled);
   const action = id === "clock" ? "toggle" : id + "-toggle";
   const control = toggle(enabled, display.title, action, pending);
@@ -74,26 +79,38 @@ export function card(item, state, isWidget = false) {
 
 // Controllers update switches in place after a host reply. Read the resulting
 // value, including rollback, without replacing focused rows or their scroll area.
-export function syncManagementRows(root, state, scope) {
+export function syncManagementRows(root, state, scope, fromSnapshot=false) {
   const rows = scope === "all" ? root.querySelectorAll("[data-management-item]")
     : root.querySelectorAll(`[data-management-item="${scope}"]`);
   for (const row of rows) {
     const badge = row.querySelector(".management-row__status");
     if (!badge) continue;
-    const enabled = row.querySelector('[role="switch"]').getAttribute("aria-checked") === "true";
-    const {key, label, unavailable} = rowStatus(row.dataset.managementItem, state, enabled);
+    const control=row.querySelector('[role="switch"]');
+    const id=row.dataset.managementItem;
+    const enabled=fromSnapshot ? rowEnabled(id,state) : control.getAttribute("aria-checked")==="true";
+    const {key,label,pending,unavailable}=rowStatus(id,state,enabled);
+    if(fromSnapshot) {
+      syncSettingsSwitch(control,enabled,pending);
+      if(id==="taskbar")control.setAttribute("aria-busy",String(state.taskbarStatus==="saving"));
+      if(id==="organizer") {
+        const busy=pending ? organizerStatus(state) : "";
+        const status=row.querySelector("[data-organizer-pending]");
+        status.hidden=!pending;
+        if(status.textContent!==busy)status.textContent=busy;
+        control.title=busy;
+        control.setAttribute("aria-busy",String(pending));
+      }
+    }
     row.classList.toggle("is-enabled", enabled);
     row.classList.toggle("is-unavailable", unavailable);
-    badge.dataset.state = key;
+    if (badge.dataset.state!==key) badge.dataset.state = key;
     if (badge.textContent !== label) badge.textContent = label;
   }
 }
 
 export function syncMusicDesktopControls(root,state,action='music-toggle') {
   root.querySelectorAll(`[data-action="${action}"]`).forEach(button=>{
-    button.classList.toggle('checked',state.enabled);
-    button.setAttribute('aria-checked',String(state.enabled));
-    button.disabled=state.pending;
+    syncSettingsSwitch(button,state.enabled,state.pending);
   });
   syncManagementRows(root, { musicDesktop: state }, "music");
 }
@@ -175,7 +192,9 @@ export function wallpaperCard(item, source = "local", eager = false) {
   const badge=item.missing ? t("文件已丢失","File missing") : "";
   const fallbackClass=item.kind==="video" ? " video" : "";
   const placeholder=`<div class="wallpaper-card-placeholder${fallbackClass}" data-wallpaper-poster-fallback="true" style="--wallpaper-tone-a:${h(tones.toneA)};--wallpaper-tone-b:${h(tones.toneB)}">${wallpaperIcon(item.kind==="video"?"play":"image")}</div>`;
-  const imageMarkup=image?`<img data-wallpaper-preview src="${h(image)}" alt="" loading="${eager?"eager":"lazy"}" decoding="async" fetchpriority="${eager?"high":"low"}">`:"";
+  const file=nativeCardFile(item);
+  const imageMarkup=file ? `<canvas data-card-file="${h(file)}" aria-hidden="true" width="0" height="0"></canvas>`
+    : image?`<img data-wallpaper-preview src="${h(image)}" alt="" loading="${eager?"eager":"lazy"}" decoding="async" fetchpriority="${eager?"high":"low"}">`:"";
   return `<button class="wallpaper-card" data-wallpaper-id="${h(item.id)}" data-wallpaper-source="${source}" aria-label="${t("查看","View")} ${h(item.title)}">${placeholder}${imageMarkup}<div class="wallpaper-card-shade"></div>${badge?`<span class="wallpaper-card-badge error">${badge}</span>`:""}<div class="CardTitle">${h(item.title)}</div><div class="CardMeta">${h(metadata.join(" · "))}</div></button>`;
 }
 export function wallpaperPagination(page,pages,total) {
@@ -201,26 +220,41 @@ function wallpaperLibraryFooter(state,collection) {
   const pagination=collection.total ? wallpaperPagination(collection.page,collection.pages,collection.total) : "";
   return `${pagination}${notice ? `<span class="wallpaper-inline-notice" role="status">${h(notice)}</span>` : ""}`;
 }
-export function library(state) {
+function libraryParts(state,previous) {
   const collection=wallpaperCollection(state);
+  const language=getLanguage(),loading=state.wallpaperStatus==="loading";
+  const grid=previous?.collection===collection && previous.language===language && previous.loading===loading
+    ? previous.grid : wallpaperGrid(state,collection);
+  return {collection,language,loading,grid,footer:wallpaperLibraryFooter(state,collection)};
+}
+
+export function renderWallpaperLibrary(root,state) {
+  const parts=libraryParts(state);
+  root.innerHTML=library(state,parts);
+  // A browser serializes HTML differently from the source. Cache the original
+  // markup before the image loader starts filling or replacing canvases.
+  wallpaperRenderCache.set(root.querySelector("[data-wallpaper-library]"),parts);
+}
+
+export function library(state,{collection,grid,footer}=libraryParts(state)) {
   const title=t("我的壁纸","My wallpapers");
   const tools=wallpaperFilter(collection.kind,collection.total);
   return `<div class="ExperienceRoot wallpaper-library" data-wallpaper-library>
     <div class="MarketShell"><section class="WallpaperLibraryLayout" data-wallpaper-drop-zone="local">
       ${pageBanner(title, {tools})}
-      <div class="wallpaper-grid" role="region" aria-label="${h(title)}">${wallpaperGrid(state,collection)}</div>
-      <div class="wallpaper-library-footer">${wallpaperLibraryFooter(state,collection)}</div>
+      <div class="wallpaper-grid" role="region" aria-label="${h(title)}">${grid}</div>
+      <div class="wallpaper-library-footer">${footer}</div>
     </section></div>
   </div>`;
 }
+export const initialSearchCards=48;
 export function search(state) {
-  const local=state.wallpaper.library.map(item=>({...item,source:"local"}));
-  const result=searchCatalog([...local,...modules,...widgets],state.query);
-  const wallpaperItems=result.filter(item=>item.source);
-  const moduleItems=result.filter(item=>!item.source);
+  const wallpaperItems=searchWallpapers(state);
+  const moduleItems=searchCatalog([...modules,...widgets],state.query);
+  const count=wallpaperItems.length+moduleItems.length;
   const moduleMarkup=moduleItems.length?`<section class="management-group search-module-group" aria-label="${h(t("桌面功能","Desktop features"))}"><h2>${t("桌面功能","Desktop features")}</h2><div class="management-list">${moduleItems.map(item=>card(item,state,widgets.some(widget=>widget.id===item.id))).join("")}</div></section>`:"";
-  const wallpaperMarkup=wallpaperItems.length?`<div class="wallpaper-grid">${wallpaperItems.map(item=>wallpaperCard(item,"local")).join("")}</div>`:"";
-  return `<div class="ExperienceRoot search-page"><div class="MarketShell"><section class="SearchResultsLayout wallpaper-search-results"><div class="SearchResultsHead">${back(t("返回上一页","Back"))}<h1>${t("搜索结果","Search results")}</h1><span class="management-result-count">${h(t(`共 ${result.length} 项`,`${result.length} results`))}</span></div><div class="search-results-content">${result.length?`${moduleMarkup}${wallpaperMarkup}`:`<div class="empty">${t("没有找到匹配的内容","No matching content found")}</div>`}</div><p class="availability">${t("搜索范围：我的壁纸与桌面功能","Search scope: My wallpapers and desktop features")}</p></section></div></div>`;
+  const wallpaperMarkup=wallpaperItems.length?`<div class="wallpaper-grid">${wallpaperItems.slice(0,initialSearchCards).map(item=>wallpaperCard(item,"local")).join("")}</div>`:"";
+  return `<div class="ExperienceRoot search-page"><div class="MarketShell"><section class="SearchResultsLayout wallpaper-search-results"><div class="SearchResultsHead">${back(t("返回上一页","Back"))}<h1>${t("搜索结果","Search results")}</h1><span class="management-result-count">${h(t(`共 ${count} 项`,`${count} results`))}</span></div><div class="search-results-content">${count?`${moduleMarkup}${wallpaperMarkup}`:`<div class="empty">${t("没有找到匹配的内容","No matching content found")}</div>`}</div><p class="availability">${t("搜索范围：我的壁纸与桌面功能","Search scope: My wallpapers and desktop features")}</p></section></div></div>`;
 }
 function wallpaperMetadata(item) {
   const values=[
@@ -326,32 +360,29 @@ export function syncWallpaperControls(root,state,previewPlaying=false) {
     }
     updateWallpaperPreviewButton(root,previewPlaying);
   } else if (list) {
-    const collection=wallpaperCollection(state);
-    const signature=wallpaperGrid(state,collection);
-    const cachedSignature=wallpaperRenderCache.get(list);
-    if (cachedSignature===undefined) {
-      // The initial render normally contains this exact grid. Only replace it
-      // when it differs so the first partial host snapshot does not reset
-      // scroll position or focused cards.
-      const grid=list.querySelector(".wallpaper-grid");
-      if (grid && grid.innerHTML!==signature) grid.innerHTML=signature;
-      wallpaperRenderCache.set(list,signature);
-    } else if (cachedSignature!==signature) {
-      const grid=list.querySelector(".wallpaper-grid"),scroll=grid.scrollTop;
-      grid.innerHTML=signature;
+    const previous=wallpaperRenderCache.get(list);
+    const parts=libraryParts(state,previous),grid=list.querySelector(".wallpaper-grid");
+    if (previous?.grid!==parts.grid) {
+      const scroll=grid.scrollTop;
+      grid.innerHTML=parts.grid;
       grid.scrollTop=scroll;
-      wallpaperRenderCache.set(list,signature);
     }
-    const focused=root.ownerDocument?.activeElement;
-    const jumpValue=focused?.id==="wallpaper-page-jump" ? focused.value : null;
-    list.querySelector(".wallpaper-library-footer").innerHTML=wallpaperLibraryFooter(state,collection);
+    const add=grid.querySelector("[data-wallpaper-action=import]");
+    if (add) add.disabled=wallpaperBusy(state);
+    if (previous?.footer!==parts.footer) {
+      const focused=root.ownerDocument?.activeElement;
+      const jumpValue=focused?.id==="wallpaper-page-jump" ? focused.value : null;
+      list.querySelector(".wallpaper-library-footer").innerHTML=parts.footer;
+      const input=jumpValue!==null && list.querySelector("#wallpaper-page-jump");
+      if (input) {
+        input.value=jumpValue;
+        input.focus({preventScroll:true});
+      }
+    }
     const resultCount=list.querySelector("[data-wallpaper-result-count]");
-    if(resultCount)resultCount.textContent=wallpaperCount(collection.total);
-    if (jumpValue!==null) {
-      const input=list.querySelector("#wallpaper-page-jump");
-      input.value=jumpValue;
-      input.focus();
-    }
+    const label=wallpaperCount(parts.collection.total);
+    if(resultCount && resultCount.textContent!==label)resultCount.textContent=label;
+    wallpaperRenderCache.set(list,parts);
   }
 }
 export function updateWallpaperPreviewButton(root,playing) {

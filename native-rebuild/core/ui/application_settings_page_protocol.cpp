@@ -1,8 +1,5 @@
 #include "core/ui/application_settings_page_protocol.h"
-#include "vendor/nlohmann/json.hpp"
-#include <array>
-#include <set>
-#include <stdexcept>
+#include "core/application_settings/json_codec.h"
 
 namespace lume::ui {
 std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(std::wstring_view input) noexcept {
@@ -13,18 +10,7 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
             if (static_cast<unsigned int>(c) > 127) return {};
             text.push_back(static_cast<char>(c));
         }
-        using Json = nlohmann::json;
-        std::array<std::set<std::string>, 3> keys;
-        const auto json = Json::parse(text, [&](int depth, Json::parse_event_t event, Json& value) {
-            if (depth < 0 || depth >= static_cast<int>(keys.size()))
-                throw std::runtime_error("invalid command depth");
-            if (event == Json::parse_event_t::object_start)
-                keys[static_cast<std::size_t>(depth)].clear();
-            if (event == Json::parse_event_t::key &&
-                !keys[static_cast<std::size_t>(depth - 1)].insert(value.get<std::string>()).second)
-                throw std::runtime_error("duplicate command key");
-            return true;
-        });
+        const auto json = settings::ParseStrictJson<3>(text);
         if (!json.is_object() || !json.contains("version") || !json["version"].is_number_integer() ||
             json["version"] != 1 || json.value("scope", std::string{}) != "app-settings") return {};
         const auto action = json.at("action").get<std::string>();
@@ -57,25 +43,8 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
                 if (!value.is_number_unsigned() || value>=16) return {};
                 command.gameIndex=value.get<unsigned>();
             } else if (command.action == ApplicationSettingsAction::PerformanceSettings) {
-                if (!value.is_object() || value.size() != 8 ||
-                    !value.contains("fullscreenBehavior") || !value["fullscreenBehavior"].is_string() ||
-                    !value.contains("focusBehavior") || !value["focusBehavior"].is_string() ||
-                    !value.contains("batteryBehavior") || !value["batteryBehavior"].is_string() ||
-                    !value.contains("powerSaverBehavior") || !value["powerSaverBehavior"].is_string() ||
-                    !value.contains("remoteDesktopBehavior") || !value["remoteDesktopBehavior"].is_string() ||
-                    !value.contains("restartAfterLockScreen") || !value["restartAfterLockScreen"].is_boolean() ||
-                    !value.contains("displayPausePolicy") || !value["displayPausePolicy"].is_string() ||
-                    !value.contains("algorithm") || !value["algorithm"].is_string()) return {};
-                auto& settings = command.performanceSettings;
-                settings.fullscreenBehavior = value["fullscreenBehavior"].get<std::string>();
-                settings.focusBehavior = value["focusBehavior"].get<std::string>();
-                settings.batteryBehavior = value["batteryBehavior"].get<std::string>();
-                settings.powerSaverBehavior = value["powerSaverBehavior"].get<std::string>();
-                settings.remoteDesktopBehavior = value["remoteDesktopBehavior"].get<std::string>();
-                settings.restartAfterLockScreen = value["restartAfterLockScreen"].get<bool>();
-                settings.displayPausePolicy = value["displayPausePolicy"].get<std::string>();
-                settings.algorithm = value["algorithm"].get<std::string>();
-                if (!application_settings::IsValidPerformanceSettings(settings)) return {};
+                if (!application_settings::detail::DecodePerformanceSettings(value, command.performanceSettings))
+                    return {};
             } else if (command.action == ApplicationSettingsAction::InterfaceScale ||
                        command.action == ApplicationSettingsAction::PreviewInterfaceScale) {
                 if (!value.is_number_integer() || value < 50 || value > 75) return {};

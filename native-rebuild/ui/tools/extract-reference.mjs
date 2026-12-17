@@ -16,7 +16,6 @@ function block(source, name) {
 }
 const source = read(panel + "/DesktopBeautyExperience.styles.ts");
 const names = [
-  "ModuleToolbar",
   "ModuleSearch",
   "SearchInput",
   "SearchClear",
@@ -25,10 +24,7 @@ const names = [
   "WallpaperLibraryLayout",
   "SearchResultsLayout",
   "SearchResultsHead",
-  "SearchResultsSearch",
-  "SearchBackButton",
   "Pagination",
-  "PageList",
   "CardTitle",
   "CardMeta",
 ];
@@ -39,6 +35,7 @@ let css =
   "/* Extracted from original styled-components. Values retained; selectors renamed. */\n";
 for (const name of names) {
   let content = block(source, name).replace("${capsuleMaterial}", material);
+  if (name === "WallpaperLibraryLayout") content = content.replace(/&\.drag-over[^{}]*\{[^{}]*\}/g, "");
   for (const n of names) content = content.replaceAll("${" + n + "}", "." + n);
   if (content.includes("${")) throw Error("Unresolved " + name);
   css += "." + name + " {" + content + "}\n";
@@ -58,6 +55,7 @@ for (const name of [
     .replaceAll("${MEDIA_CARD_GRID.minWidth}", "clamp(260px, 18vw, 380px)")
     .replaceAll("${MEDIA_CARD_GRID.aspectRatio}", "16 / 9")
     .replace("${blackTexture}", "none");
+  if (name === "Toggle") content = content.replace(/\.ant-switch[^{}]*\{[^{}]*\}/g, "");
   css += "." + name + " {" + content + "}\n";
 }
 css +=

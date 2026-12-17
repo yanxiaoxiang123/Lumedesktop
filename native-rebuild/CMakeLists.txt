@@ -8,6 +8,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+  # Release builds use whole-program optimization (/GL + /LTCG), function/data
+  # COMDATs and folding to strip unreachable code and share identical entries.
+  add_compile_options($<$<CONFIG:Release>:/Gy> $<$<CONFIG:Release>:/Gw> $<$<CONFIG:Release>:/Zc:inline>)
+  add_link_options($<$<CONFIG:Release>:/OPT:ICF>)
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT lume_ipo_supported OUTPUT lume_ipo_error)
+  if(lume_ipo_supported)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+  endif()
 endif()
 
 include(CTest)

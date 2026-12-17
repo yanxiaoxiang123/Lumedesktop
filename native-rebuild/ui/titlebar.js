@@ -1,30 +1,42 @@
 import { localizeChinese } from "./localization.js";
-import { primaryNavigation, updateNavigation, searchBox } from "./management.js";
+import { primaryNavigation, updateNavigation, searchBox, desktopVersion } from "./management.js";
 
 const windowGlyphs = {
-  minimize: '<path d="M3 10h14"/>',
-  maximize: '<rect x="3" y="3" width="14" height="14"/>',
-  restore: '<path d="M6 5V2h12v12h-3"/><rect x="2" y="6" width="12" height="12"/>',
-  close: '<path d="m4 4 12 12M16 4 4 16"/>',
+  minimize: '<path d="M4 10h12"/>',
+  maximize: '<rect x="4" y="4" width="12" height="12" rx="1.5"/>',
+  restore: '<path d="M7 6V3.5h9.5V13H14"/><rect x="3.5" y="7" width="9.5" height="9.5" rx="1.5"/>',
+  close: '<path d="m5 5 10 10M15 5 5 15"/>',
 };
 const windowLabel = {
   minimize: ["最小化", "Minimize"], maximize: ["全屏", "Fullscreen"],
   restore: ["还原", "Restore"], close: ["关闭", "Close"],
 };
+// Soft gradient app icon shown at the top of the sidebar.
+const brandMark = `<svg viewBox="0 0 36 36" aria-hidden="true"><defs><linearGradient id="lume-brand-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E7CFF"/><stop offset=".55" stop-color="#E86BD8"/><stop offset="1" stop-color="#FF9A62"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#lume-brand-gradient)"/><path d="M17.5 8.5c.8 5.4 3.4 8 8.8 8.8-5.4.8-8 3.4-8.8 8.8-.8-5.4-3.4-8-8.8-8.8 5.4-.8 8-3.4 8.8-8.8Z" fill="#fff"/><circle cx="26" cy="10.5" r="1.5" fill="#fff" opacity=".92"/></svg>`;
 
 export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = {}) {
   const doc = host.ownerDocument, win = doc.defaultView;
   host.innerHTML = `<div data-lume-shared-titlebar data-visible="true">
-    <div class="lume-titlebar__drag"><span class="lume-wordmark">Lume</span></div>
-    ${primaryNavigation()}
-    ${searchBox()}
-    <div class="lume-titlebar__controls">${["minimize","maximize","close"].map(action =>
-      `<button type="button" class="lume-titlebar__button lume-titlebar__${action}" data-window="${action}">
-        <svg viewBox="0 0 20 20" aria-hidden="true">${windowGlyphs[action]}</svg>
-      </button>`).join("")}
+    <aside class="lume-sidebar">
+      <div class="lume-sidebar__brand">
+        <span class="lume-brand-mark" aria-hidden="true">${brandMark}</span>
+        <span class="lume-wordmark">Lume</span>
+      </div>
+      <div class="lume-sidebar__search">${searchBox()}</div>
+      ${primaryNavigation()}
+      <footer class="lume-sidebar__version">Lume Desktop <span>${desktopVersion}</span></footer>
+    </aside>
+    <div class="lume-titlebar__top">
+      <div class="lume-titlebar__drag"></div>
+      <div class="lume-titlebar__controls">${["minimize","maximize","close"].map(action =>
+        `<button type="button" class="lume-titlebar__button lume-titlebar__${action}" data-window="${action}">
+          <svg viewBox="0 0 20 20" aria-hidden="true">${windowGlyphs[action]}</svg>
+        </button>`).join("")}
+      </div>
     </div>
   </div>`;
   const root = host.firstElementChild, find = selector => root.querySelector(selector);
+  const sidebar = find(".lume-sidebar"), topbar = find(".lume-titlebar__top");
   const nav = find(".lume-tabs"), form = find(".ModuleSearch"), input = find(".SearchInput");
   const clear = find(".SearchClear"), submit = find(".SearchSubmit");
   const controls = [...root.querySelectorAll("[data-window]")];
@@ -69,6 +81,9 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
     }
     visible();
   }
+  function startDrag() {
+    if (!fullscreen) bridge?.send?.("window", "drag");
+  }
   listen(form, "input", () => { clear.hidden = !input.value; });
   listen(form, "submit", event => {
     event.preventDefault();
@@ -96,8 +111,15 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
   listen(find(".lume-titlebar__drag"), "pointerdown", event => {
     if (event.button === 0 && !fullscreen) {
       event.preventDefault();
-      bridge?.send?.("window", "drag");
+      startDrag();
     }
+  });
+  // Empty sidebar surfaces (brand row, footer, free space) drag the window too.
+  listen(sidebar, "pointerdown", event => {
+    if (event.button !== 0 || fullscreen) return;
+    if (event.target.closest("button, input, form, a, select, textarea, [data-no-drag]")) return;
+    event.preventDefault();
+    startDrag();
   });
   listen(host, "pointerenter", () => { hovered = true; visible(); });
   listen(host, "pointerleave", () => { hovered = false; visible(); });
@@ -113,7 +135,7 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
   });
   listen(doc, "mousemove", event => {
     if (!fullscreen) return;
-    const rect = root.getBoundingClientRect();
+    const rect = topbar.getBoundingClientRect();
     hovered = event.clientX >= rect.left && event.clientX <= rect.right &&
       event.clientY >= rect.top && event.clientY <= rect.bottom;
     visible();

@@ -24,13 +24,15 @@ test('UI staging excludes browser evidence and removes artifacts from incrementa
     assert.equal(result.status,0,result.error?.message||result.stderr||result.stdout);
   };
   const included=['index.html','app.js','assets/icons/example.png','assets/sources/example.md',
-    'assets/fonts/lume/inter.css','assets/fonts/lume/Inter-OFL.txt',
     'assets/icons/lume-rounded-v1/example-64.png','music-desktop.js'];
   const retired=['vendor/notes-editor/LICENSE.txt','vendor/notes-editor/editor.js','notes.js','notes.css',
     'radial.js','radial.css','minimize.js','compact-widgets.js','compact-widget-thumbnails.js',
     'island-preview-controller.js','dynamic-island-preview.html','assets/island-preview/test.webp',
     'assets/icons/lume-rounded-v1/example-256.png','assets/notifications/off-work-squidward.png',
-    'assets/notifications/off-work-squidward.wav','assets/notifications/lume.png','daily-update-reminder.js','lume-modal.js'];
+    'assets/notifications/off-work-squidward.wav','assets/notifications/lume.png','daily-update-reminder.js','lume-modal.js',
+    'assets/fonts/lume/inter.css','assets/fonts/lume/Inter-OFL.txt','assets/fonts/lume/inter-0.woff2',
+    'assets/icons/lume-rounded-v1/clock-default-24.png','assets/icons/lume-rounded-v1/control-center-selected-72.png',
+    'assets/icons/lume-rounded-v1/back.svg'];
   const excluded=[...retired,'build-artifacts/screenshots/new.png','test-results/example.png','playwright-report/report.html',
     'coverage/report.js','.cache/example.png','tests/fixture.js','tools/probe.js','node_modules/example/index.js',
     'music-visualizers/reference/verification/frame.png','music-effects/rain/evidence/frame.png',

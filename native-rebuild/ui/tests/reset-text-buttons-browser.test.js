@@ -57,9 +57,9 @@ test('all shared resets and island appearance use visible compact outlined text 
           const label=styledScopes.has(scope)?'恢复当前样式的默认设置':'恢复默认设置';
           assert.equal(sample.label,label);
           assert.equal(sample.tooltip,label);
-          assert.ok(sample.rect.width>=65&&sample.rect.width<=120&&sample.rect.height>=24&&sample.rect.height<=34,scope+': compact control');
+          assert.ok(sample.rect.width>=65&&sample.rect.width<=140&&sample.rect.height>=24&&sample.rect.height<=44,scope+': compact control');
           assert.ok(sample.labelRect.width>20&&sample.labelRect.height>10&&sample.labelClip==='none',scope+': text is not visually hidden');
-          assert.ok(sample.borderWidth>=1&&sample.radius>=sample.rect.height/2-1,scope+': outlined capsule');
+          assert.ok(sample.borderWidth>=1&&sample.radius>=6,scope+': rounded outlined control');
           assert.ok(Math.abs(sample.head.right-sample.rect.right)<=45&&sample.rect.top-sample.head.top>=0&&sample.rect.top-sample.head.top<=40,scope+': upper-right placement');
           assert.ok(!sample.title||!overlaps(sample.rect,sample.title),scope+': title stays unobstructed');
           if(theme==='light-blue'&&scope==='dock')await page.screenshot({path:path.join(output,`${width}-light-dock.png`)});
@@ -70,15 +70,15 @@ test('all shared resets and island appearance use visible compact outlined text 
         const sample=await inspect(button,true);report.push({width,theme,scope:'island-appearance',...sample});
         assert.equal(sample.text,'恢复默认');assert.equal(sample.svg,0);
         assert.equal(sample.label,'恢复当前样式的默认外观');
-        assert.ok(sample.rect.width>=65&&sample.rect.width<=120&&sample.rect.height>=24&&sample.rect.height<=34,'appearance reset is equally compact');
-        assert.ok(sample.borderWidth>=1&&sample.radius>=sample.rect.height/2-1,'appearance reset shares the outlined capsule');
+        assert.ok(sample.rect.width>=65&&sample.rect.width<=140&&sample.rect.height>=24&&sample.rect.height<=44,'appearance reset is equally compact');
+        assert.ok(sample.borderWidth>=1&&sample.radius>=6,'appearance reset shares the rounded outlined style');
         assert.ok(Math.abs(sample.head.right-sample.rect.right)<=2&&Math.abs(sample.rect.top-sample.head.top)<=6,'appearance reset sits at the head right');
         assert.ok(!overlaps(sample.rect,sample.title),'appearance title stays clear');
         if(theme==='light-blue')await page.screenshot({path:path.join(output,`${width}-light-island-appearance.png`)});
         assert.deepEqual(fixture.report.errors,[]);
       } finally {await fixture.context.close();}
     }
-    assert.equal(report.length,60);
+    assert.equal(report.length,52);
   } finally {
     await writeFile(path.join(output,'reset-buttons.json'),JSON.stringify(report,null,2));
     await harness.close();

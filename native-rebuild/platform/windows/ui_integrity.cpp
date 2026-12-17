@@ -6,6 +6,7 @@
 #include <atomic>
 #include <fstream>
 #include <thread>
+#include <unordered_set>
 
 namespace lume::platform::windows {
 namespace {
@@ -66,9 +67,19 @@ bool Directory(const fs::path& root,bool create){
     }
     return true;
 }
-bool Matches(const fs::path& root,const UiIntegrityEntry& entry,Hash& hash){
+bool Matches(const fs::path& root,const UiIntegrityEntry& entry,Hash& hash,
+    std::unordered_set<std::wstring>* verifiedDirectories=nullptr){
     const auto path=root/fs::path(entry.relative);
-    if(!Directory(path.parent_path(),false))return false;
+    const auto parent=path.parent_path();
+    if(verifiedDirectories){
+        // Every file in one folder shares the same parent chain; check the
+        // chain once per worker instead of walking it for each entry.
+        const auto key=parent.native();
+        if(verifiedDirectories->find(key)==verifiedDirectories->end()){
+            if(!Directory(parent,false))return false;
+            verifiedDirectories->insert(key);
+        }
+    }else if(!Directory(parent,false))return false;
     Handle file(CreateFileW(Native(path).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
     BY_HANDLE_FILE_INFORMATION info{};
@@ -76,7 +87,7 @@ bool Matches(const fs::path& root,const UiIntegrityEntry& entry,Hash& hash){
         (info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))||
         ((static_cast<std::uint64_t>(info.nFileSizeHigh)<<32)|info.nFileSizeLow)!=entry.bytes)return false;
     if(!hash.Reset())return false;
-    std::array<unsigned char,65536> buffer{};DWORD read=0;
+    std::array<unsigned char,65536> buffer;DWORD read=0;
     for(;;){
         if(!ReadFile(file.value,buffer.data(),static_cast<DWORD>(buffer.size()),&read,nullptr))return false;
         if(!read)break;
@@ -94,8 +105,10 @@ void VerifyAll(const fs::path& root,const std::vector<UiIntegrityEntry>& entries
     std::atomic<std::size_t> next{0},first{entries.size()},damaged{0};
     auto verify=[&]{
         Hash hash;
+        std::unordered_set<std::wstring> verifiedDirectories;
+        verifiedDirectories.reserve(32);
         for(std::size_t index=next.fetch_add(1);index<entries.size();index=next.fetch_add(1)){
-            if(Matches(root,entries[index],hash))continue;
+            if(Matches(root,entries[index],hash,&verifiedDirectories))continue;
             ++damaged;
             auto current=first.load();
             while(index<current&&!first.compare_exchange_weak(current,index)){}

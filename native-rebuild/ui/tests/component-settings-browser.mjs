@@ -23,7 +23,7 @@ export const components=[
   {scope:'icons',controls:['icons-autoHide','icons-delay','icons-restoreOnInput']},
   {scope:'taskbar',controls:['taskbar-transparent','taskbar-autoHide']},
 ];
-const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css','island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','design-system.css'];
+const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css','island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css'];
 const ui=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const action=scope=>scope==='clock'?'toggle':`${scope}-toggle`;
 const reset=scope=>scope==='clock'?'reset':`${scope}-reset`;
@@ -460,7 +460,8 @@ export async function checkCardNotices(fixture,{scope}) {
 export async function checkBrowserEnvironment({page,report}) {
   const entry=await page.evaluate(()=>({
     module:[...document.querySelectorAll('script[type="module"]')].map(script=>script.getAttribute('src')),
-    css:[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.getAttribute('href')),
+    css:[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.getAttribute('href')??link.dataset.url),
+    activeCss:[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>link.getAttribute('href')).map(link=>link.getAttribute('href')),
     ruleCounts:[...document.styleSheets].map(sheet=>sheet.cssRules.length),
     injectedStyles:document.querySelectorAll('style').length,
     unexpected:componentFixture.unexpected,
@@ -468,10 +469,12 @@ export async function checkBrowserEnvironment({page,report}) {
   }));
   assert.deepEqual(entry.module,['app.js']);
   assert.deepEqual(entry.css,stylesheets);
-  assert.equal(entry.ruleCounts.length,stylesheets.length);
+  assert.equal(entry.ruleCounts.length,entry.activeCss.length,'every linked stylesheet that has loaded contributes rules');
   assert.ok(entry.ruleCounts.every(count=>count>0),'入口声明的真实 CSS 均成功加载');
   assert.equal(entry.injectedStyles,0,'测试不能注入替代 CSS');
-  for(const asset of ['/','/app.js',...stylesheets.map(name=>'/'+name)])
+  // Links staged with data-bundle activate lazily; only their own use requests them.
+  const expectedRequests=['/','/app.js',...entry.activeCss.map(name=>'/'+name)];
+  for(const asset of expectedRequests)
     assert.ok(report.localRequests.includes(asset),`真实页面加载 ${asset}`);
   assert.deepEqual(entry.unexpected,[],'不得发出真实桌面或非预期模块命令');
   for(const message of entry.messages)

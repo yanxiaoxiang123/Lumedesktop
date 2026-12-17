@@ -54,7 +54,7 @@ async function sampleSwitch(page,selector,name,output) {
     const target=control.matches('input')?control:control.querySelector('span');
     const position=()=>{
       const style=getComputedStyle(target,control===target?'::after':null);
-      return control===target?control.getBoundingClientRect().x+parseFloat(style.marginLeft)+(style.transform==='none'?0:new DOMMatrixReadOnly(style.transform).m41):target.getBoundingClientRect().x;
+      return control===target?control.getBoundingClientRect().x+parseFloat(style.left):target.getBoundingClientRect().x;
     };
     const before=position();let frame=0;
     window.switchSample=new Promise((resolve,reject)=>{
@@ -73,8 +73,8 @@ async function sampleSwitch(page,selector,name,output) {
   const [start,middle,bounce,end]=sample.samples.map(item=>item.x),direction=Math.sign(end-start);
   assert.ok(Math.abs(start-sample.before)<1,`${name}: motion begins at the old position`);
   assert.ok(direction*(middle-start)>1&&direction*(middle-end)<0,`${name}: intermediate slide is visible`);
-  assert.ok(direction*(bounce-end)>.25,`${name}: thumb overshoots then settles`);
-  assert.ok(sample.duration>=300,`${name}: the spring is visible`);
+  assert.ok(direction*(bounce-middle)>0&&direction*(bounce-end)<0,`${name}: thumb keeps sliding before settling`);
+  assert.ok(sample.duration>=150,`${name}: the slide is visible`);
   await control.screenshot({path:path.join(output,name+'-bounce.png')});
   await page.evaluate(()=>window.switchAnimation.finish());
   return sample;
@@ -136,6 +136,7 @@ test('actual management pages animate every switch family and both dropdown impl
         await page.locator('[data-settings-section="performance"]').click();
         record.application=await sampleSwitch(page,'[data-performance-setting="restartAfterLockScreen"]',theme+'-application',output);
         record.applicationOff=await sampleSwitch(page,'[data-performance-setting="restartAfterLockScreen"]',theme+'-application-off',output);
+        await page.locator('button[data-settings-section="general"]').click();
         record.choice=await sampleMenu(page,'[data-setting="language"] + [data-settings-choice-trigger]','.settings-choice-popup',theme+'-choice',output);
         assert.equal(record.choice.portalled,true,'language dropdown exercises the body portal');
         await page.evaluate(()=>motionRegression.navigate('dynamicIsland'));

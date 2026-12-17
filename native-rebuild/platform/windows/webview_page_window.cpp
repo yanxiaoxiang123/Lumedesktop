@@ -1,3 +1,4 @@
+#include <string_view>
 #include "platform/windows/webview_thumbnails.h"
 #include "platform/windows/webview_page_window.h"
 #include "platform/windows/lume_window_ids.h"
@@ -594,13 +595,20 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
                     else if(command!=ui::PageCommand::Invalid)PostMessageW(self->hwnd,kPageCommandMessage,static_cast<WPARAM>(command),0);
                     else {
                         bool handled=false;
-                        if(const auto lifecycleCommand=ui::ParseLifecyclePageJson(data)) {
-                            handled=true;
-                            if(lifecycleCommand->action==ui::LifecycleAction::Cleanup &&
-                                !PostMessageW(self->hwnd,kLifecycleCleanupMessage,
-                                    lifecycleCommand->generation,0)) handled=false;
+                        // Scope literals let non-matching JSON objects skip the
+                        // full protocol parse while every accepted shape still
+                        // goes through the exact validators below.
+                        const std::wstring_view payload(data);
+                        if(payload.find(L"lifecycle")!=std::wstring_view::npos) {
+                            if(const auto lifecycleCommand=ui::ParseLifecyclePageJson(data)) {
+                                handled=true;
+                                if(lifecycleCommand->action==ui::LifecycleAction::Cleanup &&
+                                    !PostMessageW(self->hwnd,kLifecycleCleanupMessage,
+                                        lifecycleCommand->generation,0)) handled=false;
+                            }
                         }
-                        if(self->wallpaperHandler&&self->wallpaperCommands.size()<32) {
+                        if(self->wallpaperHandler&&self->wallpaperCommands.size()<32&&
+                            payload.find(L"wallpaper")!=std::wstring_view::npos) {
                             if(!handled) if(const auto wallpaper=ui::ParseWallpaperPageJson(data)) {
                                 handled=true;
                                 self->wallpaperCommands.push_back(*wallpaper);

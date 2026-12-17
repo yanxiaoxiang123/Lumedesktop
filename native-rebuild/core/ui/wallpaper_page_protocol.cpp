@@ -2,8 +2,8 @@
 #include "core/wallpaper/wallpaper_id_policy.h"
 #include "vendor/nlohmann/json.hpp"
 #include <charconv>
-#include <set>
 #include <stdexcept>
+#include <vector>
 namespace lume::ui {
 bool ValidWallpaperId(std::string_view id) noexcept {
     return lume::wallpaper::IsSafeWallpaperId(id);
@@ -14,11 +14,16 @@ std::optional<WallpaperPageCommand> ParseWallpaperPageJson(std::wstring_view inp
         std::string text;text.reserve(input.size());
         for(const auto c:input){if(static_cast<std::uint32_t>(c)>127)return {};text.push_back(static_cast<char>(c));}
         using Json=nlohmann::json;
-        std::set<std::string> keys;
+        std::vector<std::string> keys;
+        keys.reserve(8);
         const auto value=Json::parse(text,[&](int depth,Json::parse_event_t event,Json& parsed){
             if(depth>1)throw std::runtime_error("nested wallpaper command");
-            if(event==Json::parse_event_t::key&&!keys.insert(parsed.get<std::string>()).second)
-                throw std::runtime_error("duplicate wallpaper key");
+            if(event==Json::parse_event_t::key){
+                auto key=parsed.get<std::string>();
+                for(const auto& existing:keys)
+                    if(existing==key)throw std::runtime_error("duplicate wallpaper key");
+                keys.push_back(std::move(key));
+            }
             return true;
         });
         if(!value.is_object()||!value.contains("version")||!value["version"].is_number_integer()||

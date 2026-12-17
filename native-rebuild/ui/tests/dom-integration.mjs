@@ -71,7 +71,7 @@ async function setup(mode) {
       [...intervals.values()].filter((timer) => timer.delay === 1000),
     openWidgets() {
       click('[data-view="desktopBeauty"]');
-      click('[data-open="widgets"]');
+      click('[data-view="widgets"]');
     },
     cleanup() {
       window.dispatchEvent(new window.Event("beforeunload"));

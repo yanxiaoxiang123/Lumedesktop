@@ -56,18 +56,24 @@ test('production app watches live tools history and renders matte catalog cards'
       try {
         await page.addInitScript(installHost,{theme,preferences:defaults()});await page.goto(harness.origin);
         await page.locator('[data-view="desktopBeauty"]').click();
-        if(theme==='dark-violet') {
+        {
           await page.mouse.move(1500,950);await page.waitForTimeout(300);
           const cards=await page.locator('.Card').evaluateAll(cards=>cards.map(card=>
             [null,'::before','::after'].map(part=>getComputedStyle(card,part).backgroundImage).join(' ')));
           assert.ok(cards.length>0);
           for(const card of cards) {
             assert.doesNotMatch(card,/black-texture\.webp/);
-            assert.match(card,/gradient\(/,'the matte surface retains tonal variation');
+            assert.equal(card,'none none none','the light rows are flat, separated by hairlines inside one white card');
           }
-          report.push({theme,cards});await page.screenshot({path:path.join(output,'dark-desktop-beauty.png')});
+          const list=await page.locator('.management-list').first().evaluate(node=>{
+            const style=getComputedStyle(node);return {background:style.backgroundColor,radius:style.borderRadius};
+          });
+          assert.equal(list.background,'rgb(255, 255, 255)');
+          assert.equal(list.radius,'14px');
+          report.push({theme,cards,list});await page.screenshot({path:path.join(output,theme+'-desktop-beauty.png')});
         }
         await page.evaluate(()=>toolsEntry.navigate('dynamicIsland'));
+        await page.locator('[data-settings-scope="dynamicIsland"] [role="tab"]').first().waitFor();
         const navigation=await page.locator('[data-settings-scope="dynamicIsland"] [role="tab"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.tab));
         assert.ok(navigation.indexOf('tools')===navigation.indexOf('notifications')+1);assert.ok(navigation.indexOf('settings')===navigation.indexOf('tools')+1);
         assert.equal(await page.evaluate(()=>toolsEntry.commands.filter(command=>command?.scope==='island-tools').length),0,'no history subscription before tools is visible');
@@ -99,8 +105,9 @@ test('production app watches live tools history and renders matte catalog cards'
         await page.screenshot({path:path.join(output,theme+'-tools.png')});
         const view=await page.locator('[data-island-tools]').evaluate(node=>({color:getComputedStyle(node).color,background:getComputedStyle(node.querySelector('.settings-group__body')).backgroundColor,overflow:node.scrollWidth>node.clientWidth+1}));
         assert.equal(view.overflow,false);
-        assert.equal(await page.evaluate(()=>document.documentElement.dataset.uiTheme),'dark-violet');
-        assert.equal(view.background,'rgb(25, 27, 32)');
+        assert.equal(await page.evaluate(()=>document.documentElement.dataset.uiTheme),'light-blue',
+          'the light macOS-style palette is the default for every host theme');
+        assert.equal(view.background,'rgb(255, 255, 255)');
         await page.locator('[data-tab="settings"]').click();
         assert.equal(await page.evaluate(()=>toolsEntry.isWatching()),false);
         assert.deepEqual(await page.evaluate(()=>toolsEntry.commands.filter(command=>command?.scope==='island-tools').at(-1)),{version:1,scope:'island-tools',action:'watch',value:false});

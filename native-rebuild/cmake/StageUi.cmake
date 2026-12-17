@@ -13,7 +13,9 @@ set(ui_development_directories "(^|/)(build-artifacts|test-results|playwright-re
 file(GLOB_RECURSE previous_ui_files RELATIVE "${UI_DESTINATION}" "${UI_DESTINATION}/*")
 # Stale player files must never return to the UI or its recovery copy.
 # Keep icon masters for the artwork tools, outside the installed and recovery UI.
-set(excluded_ui "^(assets/music/|music[-.]|assets/icons/lume-rounded-v1/[^/]+-256[.]png$|assets/island-preview/|assets/notifications/(off-work-squidward[.]|lume[.]png$)|vendor/notes-|notes[-.]|radial[.]|minimize[.]js$|compact-widget(s|-thumbnails)[.]js$|island-preview-controller[.]js$|dynamic-island-preview[.]html$|(daily-update-reminder|lume-modal)[.]js$)")
+# Retired fonts (the light UI uses the system font stack) and unused icon sets
+# stay in the source tree for provenance/tools but are never staged.
+set(excluded_ui "^(assets/music/|assets/manager-y2k/|assets/fonts/lume/|assets/icons/lume-rounded-v1/(clock|control-center|launchpad|music|quick-launch)-(default|selected)-[0-9]+[.]png$|assets/icons/lume-rounded-v1/back[.]svg$|music[-.]|assets/icons/lume-rounded-v1/[^/]+-256[.]png$|assets/island-preview/|assets/notifications/(off-work-squidward[.]|lume[.]png$)|vendor/notes-|notes[-.]|radial[.]|minimize[.]js$|compact-widget(s|-thumbnails)[.]js$|island-preview-controller[.]js$|dynamic-island-preview[.]html$|(daily-update-reminder|lume-modal)[.]js$)")
 foreach(relative IN LISTS previous_ui_files)
   if(relative MATCHES "${ui_development_directories}" OR
      (relative MATCHES "${excluded_ui}" AND NOT relative STREQUAL "music-desktop.js"))
@@ -28,7 +30,7 @@ file(REMOVE "${UI_DESTINATION}/theme.css")
 # Incremental builds may still contain files from retired management pages.
 # Remove only the known staged files that no longer exist in this source tree.
 foreach(obsolete IN ITEMS island-customization.js account.js settings-account-protocol.js
-    assets/black-texture.webp assets/sources/settings-account-icons.md)
+    icons.js assets/black-texture.webp assets/sources/settings-account-icons.md)
   if(NOT EXISTS "${UI_SOURCE}/${obsolete}")
     file(REMOVE "${UI_DESTINATION}/${obsolete}")
   endif()
@@ -41,7 +43,7 @@ foreach(relative IN LISTS ui_files)
   if(relative MATCHES "${ui_development_directories}" OR relative MATCHES "\\.test\\.")
     continue()
   endif()
-  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/fonts/lume/.*\\.txt$")
+  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$")
     continue()
   endif()
   get_filename_component(parent "${relative}" DIRECTORY)

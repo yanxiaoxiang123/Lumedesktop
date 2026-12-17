@@ -37,9 +37,11 @@ try {
   await import("../app.js?component-notice");
   await finishStartup(commands);
   receive(message());
-  click('[data-view="desktopBeauty"]'); click('[data-open="widgets"]');
+  click('[data-view="desktopBeauty"]'); click('[data-view="widgets"]');
   click('[data-action="calendar-toggle"]');
   receive(message({ calendar: { ...calendar, enabled: true }, saved: true, result: "applied" }));
+  // The catalog notice loads component-settings.js lazily before announcing.
+  await new Promise(resolve => originalSetTimeout(resolve, 40));
   const notice = document.querySelector("#notice");
   assert.equal(notice.textContent, "日历已应用并保存");
   assert.equal(notice.hidden, false);
@@ -47,12 +49,14 @@ try {
   finish(180); assert.equal(notice.hidden, true);
   click('[data-action="calendar-toggle"]');
   receive(message({ saved: true, result: "applied" }));
+  await new Promise(resolve => originalSetTimeout(resolve, 20));
   assert.equal(timers.size, 1);
   receive(message({ error: "runtime", result: "applied" }));
+  await new Promise(resolve => originalSetTimeout(resolve, 20));
   assert.match(notice.textContent, /启动失败/);
   assert.equal(notice.hidden, false);
   assert.equal(timers.size, 0, "错误替换成功提示后清除成功计时");
-  click('[data-action="back"]');
+  click('[data-view="wallpaperLocal"]');
   assert.equal(notice.hidden, true);
   console.log("PASS: 真实 app 日历成功提示淡出、错误保留、导航清理");
 } finally {

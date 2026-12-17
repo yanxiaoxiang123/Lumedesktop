@@ -31,13 +31,16 @@ test("management catalog shares groups, icons and the primary navigation", () =>
   assert.deepEqual([...shell.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]),
     ["desktopBeauty","wallpaperLocal","widgets","applicationSettings"]);
   assert.match(searchBox(), /class="SearchInput"/);
+  for (const view of ["desktopBeauty", "wallpaperLocal", "widgets", "applicationSettings"]) {
+    assert.match(shell, new RegExp(`data-view="${view}"[^>]*><span class="lume-nav-link__icon"[^>]*><svg`), view);
+  }
   for (const entry of desktop.flatMap(group => group.entries)) {
     assert.equal(managementSection(entry.id), "desktopBeauty");
-    assert.match(managementIcon(entry.id), /controls\.webp/);
+    assert.match(managementIcon(entry.id), /^<svg[^>]+stroke="currentColor"[^>]*>.*<\/svg>$/);
   }
   for (const entry of widgets.flatMap(group => group.entries)) {
     assert.equal(managementSection(entry.id), "widgets");
-    assert.match(managementIcon(entry.id), /widgets\.webp/);
+    assert.match(managementIcon(entry.id), /^<svg[^>]+stroke="currentColor"[^>]*>.*<\/svg>$/);
   }
   assert.equal(managementSection("musicDesktop"), "widgets");
   assert.equal(managementSection("wallpaperDetail"), "wallpaperLocal");
@@ -57,7 +60,9 @@ test("repeating a global search keeps the local filter and returns in one step",
   assert.equal(reduce(back, {type:"search", query:"ignored"}), back);
   const home = catalog(initialState(), false);
   assert.match(home, /banner-large/);
-  assert.match(home, /manager-version/);
+  assert.doesNotMatch(home, /manager-version/, "the version moved into the sidebar");
+  assert.doesNotMatch(home, /manager-skyline/, "the Y2K decoration is retired");
+  assert.match(home, /自定义桌面外观与系统交互体验/);
   assert.doesNotMatch(home, /SearchInput/);
   assert.equal((home.match(/role="switch"/g)||[]).length, 4);
   assert.match(catalog(initialState(), true), /banner-short/);
@@ -66,8 +71,12 @@ test("repeating a global search keeps the local filter and returns in one step",
 test("bundled management fonts, licenses and final theme are wired into the page", () => {
   const ui = new URL("../", import.meta.url);
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(html, /rel="preload"[^>]+assets\/fonts\/lume\/inter-6\.woff2/);
-  assert.match(html, /rel="stylesheet" href="design-system\.css"/);
+  assert.doesNotMatch(html, /rel="preload"[^>]+assets\/fonts\/lume\//, "unused webfonts are no longer preloaded");
+  assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match => match[1]),
+    ["reference.css", "titlebar.css", "app.css", "settings-frame.css", "lume-icons.css",
+      "interaction-motion.css", "settings-choice.css", "manager-settings.css",
+      "manager-library.css", "manager-widgets.css", "design-system.css"],
+    "manager stylesheets load in parallel in their original cascade order");
   assert.doesNotMatch(html, /preferences\.css/);
   for (const relative of [
     "manager-settings.css", "manager-widgets.css", "manager-library.css",
@@ -77,6 +86,7 @@ test("bundled management fonts, licenses and final theme are wired into the page
     "assets/fonts/lume/Inter-OFL.txt", "assets/fonts/lume/NotoSansSC-OFL.txt",
   ]) assert.equal(existsSync(fileURLToPath(new URL(relative, ui))), true, relative);
   const css = readFileSync(new URL("../design-system.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /@import/, "design-system.css no longer chains stylesheets or unused webfonts");
   for (const token of ["--blue-panel", "--red-panel", "--silver", "--carbon", "--chrome-edge", "--metal-key", "--lume-text"]) {
     assert.ok(css.toLowerCase().includes(token), token);
   }
@@ -85,8 +95,10 @@ test("bundled management fonts, licenses and final theme are wired into the page
     const other = readFileSync(new URL(`../${name}.html`, import.meta.url), "utf8");
     assert.doesNotMatch(other, /manager-(?:skin|y2k)|design-system\.css|titlebar\.css/);
   }
-  assert.match(css, /font-family: "Inter", "Noto Sans SC"/);
+  assert.match(css, /font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.equal(existsSync(fileURLToPath(new URL("assets/sources/management-icons.md", ui))), true,
+    "the adapted Lucide icons keep their license notice");
 });
 
 const browserEnabled = process.env.LUME_UI_BROWSER_TESTS === "1";
@@ -115,9 +127,14 @@ test("management shell works across desktop, portrait and phone viewports", {
         assert.equal(await page.locator(".SearchInput").count(), 1);
         const boxes = await nav.locator("button").evaluateAll(buttons =>
           buttons.map(button => button.getBoundingClientRect().toJSON()));
+        const narrow = viewport.width <= 760;
         assert.ok(boxes.every((box,i) => box.width > 0 && box.height > 0 &&
-          box.y === boxes[0].y && (!i || box.left >= boxes[i-1].right)), "one row of separate hit targets");
-        assert.equal(await nav.locator(".lume-nav-link__label").first().isVisible(), true);
+          Math.abs(box.x - boxes[0].x) < 1 && (!i || box.top >= boxes[i-1].bottom - 0.5)),
+          "one vertical list of separate hit targets");
+        assert.ok(boxes.every(box => box.right <= (narrow ? 64 : 232) + 1), "navigation stays inside the sidebar");
+        const sidebarWidth = await page.locator(".lume-sidebar").evaluate(node => node.getBoundingClientRect().width);
+        assert.equal(Math.round(sidebarWidth), narrow ? 64 : 232, "the sidebar folds to an icon rail on narrow windows");
+        assert.equal(await nav.locator(".lume-nav-link__label").first().isVisible(), !narrow);
         assert.ok(await nav.locator('[data-view="desktopBeauty"]').getAttribute("aria-label"));
         assert.equal(await nav.locator('[data-view="home"],[data-view="wallpaperOfficial"]').count(), 0);
         assert.equal(await page.locator(".lume-tabs").count(), 1);

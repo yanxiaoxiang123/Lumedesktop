@@ -40,7 +40,11 @@ test('settings and HTTP client identities use the new release', () => {
     'core/weather/weather_location.cpp'
   ]) {
     const source = read(relative);
-    assert.ok(source.includes(version), relative);
+    if (relative === 'ui/application-settings.js') {
+      // The about page reads the shared desktopVersion from management.js.
+      assert.match(source, /import \{[^}]*desktopVersion[^}]*\} from '\.\/management\.js'/, relative);
+      assert.ok(read('ui/management.js').includes(`export const desktopVersion = "${version}";`), 'ui/management.js');
+    } else assert.ok(source.includes(version), relative);
     assert.doesNotMatch(source, /1\.0\.2\.1/, relative);
   }
   const acceptanceTitle = read('packaging/AcceptanceNotes-seven-features.txt').split(/\r?\n/, 1)[0];

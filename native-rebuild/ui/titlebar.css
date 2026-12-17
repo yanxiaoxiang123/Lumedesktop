@@ -1,235 +1,343 @@
-/* The title bar owns primary navigation. Only the unused surface and the
-   wordmark drag the window. All interactive targets stay in the WebView. */
+/* macOS-style settings shell: a full-height left sidebar owns primary
+   navigation, search and the brand. The right side keeps a clean draggable
+   strip with the three Windows window buttons in its top-right corner. */
 #app #titlebar {
-  position: relative;
-  height: 100%;
-  min-width: 0;
-  padding: 4px;
-  background: var(--chrome-edge);
-  border-bottom: 1px solid #132648;
-  box-shadow: 0 3px 5px #0b1d4370;
-}
-[data-lume-shared-titlebar] {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: 13.6% minmax(0,1fr) 18.3% auto;
-  align-items: center;
-  gap: 1.35vw;
-  width: 100%;
-  height: 100%;
-  padding: 0 clamp(14px,1.3vw,32px) 0 0;
-  border-radius: 30px 30px 8px 8px;
-  color: #edf7ff;
-  background: var(--carbon);
-  box-shadow: inset 0 0 0 2px #030a1e, inset 0 4px 1px #879cc5, inset 0 -3px #000719;
-  line-height: 1;
-  user-select: none;
-  -webkit-app-region: no-drag;
-}
-.fullscreen [data-lume-shared-titlebar] { border-radius: 8px; }
-.lume-titlebar__drag {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 9999;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+[data-lume-shared-titlebar] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #1d1d1f;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.3;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-app-region: no-drag;
+}
+.lume-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--lume-sidebar-width, 232px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 12px 14px;
+  background: #f5f5f7;
+  border-right: 1px solid #e5e5ea;
+  color: #1d1d1f;
+  pointer-events: auto;
+  transition: width 0.2s ease;
+}
+.lume-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 40px;
+  padding: 0 6px;
   cursor: default;
   -webkit-app-region: drag;
 }
-.lume-wordmark {
-  position: absolute;
-  inset: 2px auto 3px 2px;
-  width: 13.7%;
-  padding-right: 2.1%;
+.lume-brand-mark {
   display: grid;
   place-items: center;
-  border-radius: 28px 2px 0 7px;
-  clip-path: polygon(0 0,100% 0,76% 100%,0 100%);
-  background: linear-gradient(132deg,#b7c5dc,#fff 27%,#f9fcff 70%,#acb9d4);
-  box-shadow: inset 0 -3px 1px #657898;
-  color: #d40818;
-  font: italic 900 clamp(24px,2.75vw,64px)/1 "Inter",sans-serif;
-  letter-spacing: -.045em;
-  text-shadow: 0 2px #fff, 0 -1px #930a16;
+  flex: none;
+  width: 34px;
+  height: 34px;
 }
-.lume-wordmark::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(98% 0,100% 0,76% 100%,74% 100%);
-  background: #97a6c0;
-}
-.lume-tabs {
-  grid-column: 2;
+.lume-brand-mark svg {
+  width: 100%;
   height: 100%;
-  display: grid;
-  grid-template-columns: repeat(4,minmax(0,1fr));
-  gap: 1.4vw;
-  align-items: center;
+  border-radius: 9px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
-.lume-nav-link {
-  position: relative;
-  isolation: isolate;
-  height: 78%;
+.lume-wordmark {
+  position: static;
+  inset: auto;
+  width: auto;
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: clamp(16px,1.94vw,44px);
-  font-weight: 800;
-  text-shadow: 0 2px 2px #020817;
-  white-space: nowrap;
-  transition: color .15s;
+  display: block;
+  clip-path: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: #1d1d1f;
+  font: 700 19px/1 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  letter-spacing: -0.02em;
+  text-shadow: none;
 }
-.lume-tabs:lang(en) {
-  grid-template-columns: 1.03fr 1.03fr 1.17fr .92fr;
+.lume-wordmark::after { display: none; }
+
+/* Search field */
+#titlebar .lume-sidebar__search {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: 34px;
 }
-.lume-tabs:lang(en) .lume-nav-link { font-size: clamp(13px,1.32vw,32px); letter-spacing: -.025em; }
-.lume-nav-link + .lume-nav-link::after, .lume-titlebar__controls::before {
-  content: "";
-  width: 2px;
-  height: 60%;
-  background: linear-gradient(#778aaa,white 50%,#778aaa);
-  box-shadow: 1px 1px #010612;
-}
-.lume-nav-link + .lume-nav-link::after {
-  position: absolute;
-  left: calc(-.7vw - 1px);
-  top: 20%;
-}
-.lume-nav-link::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 1%;
-  transform: skewX(-23deg);
-  border-radius: 7px;
-  opacity: 0;
-  transition: opacity .14s ease-out;
-}
-.lume-nav-link:is(:hover,:focus-visible)::before { background: #274583; opacity: 1; }
-.lume-nav-link.is-active { color: white; text-shadow: 0 2px 2px #8c0011; }
-.lume-nav-link.is-active::before {
-  opacity: 1;
-  background: var(--key-red);
-  border: 2px solid #870511;
-  box-shadow: inset 0 2px 1px #fff9fc, inset 0 0 0 2px #ff5b4b, 0 0 0 1px #fd797b, 0 3px 5px #010413;
-}
-.lume-nav-link__label { display: inline-block; }
-.lume-nav-link.is-active .lume-nav-link__label { transform: skewX(-10deg); }
-.lume-nav-link:active .lume-nav-link__label { translate: 0 2px; }
 #titlebar .ModuleSearch {
-  grid-column: 3;
+  position: relative;
   display: flex;
   align-items: center;
-  gap: .36vw;
-  min-width: 0;
+  gap: 6px;
+  flex: none;
   width: 100%;
-  height: 66%;
-  padding: 0 .55vw;
-  border-radius: .65vw;
-  border: 2px solid #677996;
-  box-shadow: inset 0 2px 5px #31446855, 0 1px 0 #e6edff80, 0 0 0 2px #020d23;
-  background: linear-gradient(#fdfdff,#eef4ff);
-  color: #394965;
+  height: 100%;
+  padding: 0 8px 0 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: #e9e9ee;
+  color: #86868b;
+  box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, width 0.2s ease;
 }
 #titlebar .ModuleSearch:focus-within {
-  background: white;
-  border-color: #4376dd;
-  box-shadow: 0 0 0 2px #8bcaff;
+  background: #ffffff;
+  border-color: #007aff;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+  color: #6e6e73;
 }
-#titlebar .SearchInput {
-  min-width: 0;
-  width: 0;
-  height: 100%;
-  padding: 0;
-  color: #0e2148;
-  font-size: clamp(14px,1.35vw,28px);
-  font-weight: 620;
-  line-height: 1.2;
-  outline: none;
+#titlebar .ModuleSearch svg {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
 }
-#app #titlebar .SearchInput:focus-visible { outline: none; }
-#titlebar .SearchInput:lang(en) { font-size: clamp(13px,1.11vw,24px); }
-#titlebar .SearchInput::placeholder { color: #49566c; }
-#titlebar :is(.SearchSubmit,.SearchClear) {
+#titlebar .SearchSubmit {
   display: grid;
   place-items: center;
-  flex: 0 0 auto;
-  width: clamp(24px,2.3vw,52px);
+  flex: none;
+  width: 16px;
   height: 100%;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
-  font-size: clamp(22px,2vw,42px);
+  font-size: inherit;
 }
-#titlebar .SearchSubmit svg { width: 84%; margin: 0; }
-#titlebar :is(.SearchSubmit,.SearchClear):hover { color: #0049c4; }
-.lume-titlebar__controls {
-  position: relative;
+#titlebar .SearchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #1d1d1f;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+#app #titlebar .SearchInput:focus-visible { outline: none; }
+#titlebar .SearchInput::placeholder { color: #86868b; }
+#titlebar .SearchClear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #d1d1d6;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+#titlebar .SearchClear:hover { background: #aeaeb2; color: #ffffff; }
+
+/* Sidebar navigation */
+.lume-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.lume-tabs::-webkit-scrollbar { display: none; }
+.lume-nav-link {
+  position: static;
   display: flex;
   align-items: center;
-  height: 68%;
-  gap: .7vw;
+  gap: 10px;
+  flex: none;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1d1d1f;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
-.lume-titlebar__controls::before { margin-right: .55vw; height: 73%; }
+.lume-nav-link::before { display: none; }
+.lume-nav-link__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: #6e6e73;
+  transition: color 0.12s ease;
+}
+.lume-nav-link__icon svg { width: 18px; height: 18px; }
+.lume-nav-link__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: none !important;
+}
+.lume-nav-link:hover { background: #ececf0; }
+.lume-nav-link:active { background: #e4e4e9; }
+.lume-nav-link.is-active {
+  background: rgba(0, 122, 255, 0.12);
+  color: #007aff;
+  font-weight: 600;
+}
+.lume-nav-link.is-active .lume-nav-link__icon { color: #007aff; }
+.lume-nav-link:focus-visible { outline: 2px solid #007aff; outline-offset: 1px; }
+.lume-sidebar__version {
+  flex: none;
+  margin-top: auto;
+  padding: 8px 10px 0;
+  color: #86868b;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* Top window strip and window buttons (right side) */
+.lume-titlebar__top {
+  position: absolute;
+  top: 0;
+  left: var(--lume-sidebar-width, 232px);
+  right: 0;
+  height: 44px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.lume-titlebar__drag {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  cursor: default;
+  pointer-events: auto;
+  -webkit-app-region: drag;
+}
+.lume-titlebar__controls {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  padding: 0 10px;
+  pointer-events: auto;
+}
+.lume-titlebar__controls::before { display: none; }
 .lume-titlebar__button {
   display: grid;
   place-items: center;
-  width: clamp(28px,2.55vw,56px);
-  aspect-ratio: 1;
+  width: 36px;
+  height: 30px;
   padding: 0;
-  border: 2px solid #020a1b;
-  border-radius: 6px;
-  background: var(--metal-key);
-  box-shadow: var(--key-shadow);
-  color: #0c1837;
-  transition: opacity .16s, transform .16s, filter .15s;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #6e6e73;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.16s ease, transform 0.16s ease;
 }
 .lume-titlebar__button svg {
-  width: 67%;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 3;
-  filter: drop-shadow(0 1px white);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: none;
 }
-.lume-titlebar__button:hover { color: #003fb6; filter: brightness(1.12); }
-.lume-titlebar__close:hover { color: white; background: var(--key-red); }
-.lume-titlebar__close:hover svg { filter: none; }
-.lume-titlebar__button:active { transform: translateY(2px); }
+.lume-titlebar__button:hover { background: rgba(0, 0, 0, 0.06); color: #1d1d1f; }
+.lume-titlebar__close:hover { background: rgba(255, 59, 48, 0.12); color: #ff3b30; }
+.lume-titlebar__button:active { background: rgba(0, 0, 0, 0.1); }
+.lume-titlebar__button:focus-visible { outline: 2px solid #007aff; outline-offset: -2px; }
 [data-lume-shared-titlebar][data-visible="false"] .lume-titlebar__button {
   opacity: 0;
-  transform: translateY(-5px);
+  transform: translateY(-4px);
   pointer-events: none;
 }
-#titlebar :is(.lume-titlebar__button,.lume-nav-link):focus-visible {
-  outline: 3px solid #a7dcff;
-  outline-offset: 1px;
-}
-@media (max-width: 1020px) {
-  [data-lume-shared-titlebar] { grid-template-columns: 13.5% minmax(0,1fr) 20% auto; }
-  .lume-tabs:lang(en) { gap: 8px; }
-  .lume-tabs:lang(en) .lume-nav-link { white-space: normal; line-height: 1.05; }
-  .lume-nav-link:lang(en)::before { transform: skewX(-8deg); }
-  .lume-titlebar__button { width: 30px; }
-  #titlebar .ModuleSearch { border-radius: 6px; }
-}
-@media (max-width: 740px) {
-  [data-lume-shared-titlebar] {
-    grid-template-columns: 19% minmax(0,1fr) auto;
-    grid-template-rows: 1fr 1fr;
-    gap: 0 8px;
-    padding: 0 10px;
+
+/* Narrow windows fold the sidebar into an icon rail. The search field opens
+   over the canvas while focused so it stays usable from the keyboard. */
+@media (max-width: 760px) {
+  :root, :root[data-manager-skin="console"] { --lume-sidebar-width: 64px; }
+  .lume-sidebar {
+    align-items: center;
+    gap: 10px;
+    padding: 16px 8px 12px;
   }
-  .lume-wordmark { width: 22%; height: 46%; font-size: clamp(18px,5.3vw,27px); }
-  .lume-tabs { grid-area: 2 / 1 / 3 / -1; gap: 10px; }
-  .lume-nav-link { font-size: clamp(14px,3.95vw,20px); }
-  .lume-nav-link::before { transform: skewX(-12deg); }
-  .lume-nav-link + .lume-nav-link::after { left: -6px; }
-  #titlebar .ModuleSearch { grid-area: 1 / 2; height: 32px; }
-  .lume-titlebar__controls { grid-area: 1 / 3; }
-  .lume-titlebar__controls::before { display:none; }
-  .lume-titlebar__button { width: 27px; }
+  .lume-sidebar__brand { justify-content: center; padding: 0; }
+  .lume-wordmark,
+  .lume-sidebar__version { display: none; }
+  .lume-tabs { width: 100%; align-items: center; gap: 4px; }
+  .lume-nav-link {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 10px;
+  }
+  .lume-nav-link__label { display: none; }
+  #titlebar .lume-sidebar__search { height: 40px; }
+  #titlebar .ModuleSearch {
+    width: 40px;
+    height: 40px;
+    padding: 0 11px;
+    gap: 0;
+    overflow: hidden;
+  }
+  #titlebar .SearchInput { width: 0; flex: 0 0 0; }
+  #titlebar .ModuleSearch:focus-within {
+    position: fixed;
+    z-index: 10001;
+    top: 12px;
+    left: 72px;
+    width: min(320px, calc(100vw - 190px));
+    height: 38px;
+    padding: 0 10px;
+    gap: 6px;
+    overflow: visible;
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15), 0 8px 24px rgba(0, 0, 0, 0.12);
+  }
+  #titlebar .ModuleSearch:focus-within .SearchInput { width: 100%; flex: 1 1 auto; }
+  .lume-titlebar__controls { padding-right: 4px; }
+  .lume-titlebar__button { width: 32px; height: 28px; }
 }

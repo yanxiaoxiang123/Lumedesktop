@@ -66,11 +66,11 @@ function renderCases(state = initialState()) {
 
 // 中文渲染基线覆盖管理栏、分组卡片、壁纸筛选和各设置页。
 const chineseBaseline = {
-  "toolbar": "19a43ab0a7691beef916aa98a82e31424d43e77304dc6188ea42ed987200ae5d",
-  "catalog": "6c1e755ae55e2749658ebdda7124ee0ab1da6d2835728ed4389bb6c9f03c3ac0",
-  "widgets": "c58be90cb16ead9df5b973e1204dcb1510e2cf564c4d4d091c48e5f0174a3d26",
-  "library": "5ca0386cc8a493573bbc1d1c1530902d9d97b4e2917cae4bd0885c2bf1d8b4e9",
-  "search": "ae11823d7c0de7a8aa452e5b1c70919b62f95b22cd93b02f833d36eff3362784",
+  "toolbar": "2a10c2ca02436bebc69bcfef4f81ff2bc7c53da476d79b81a37e08c1c81dfdc9",
+  "catalog": "f0b397e0c4b974ddd8cd4c61057f9b8749a998561af23b6e671e182ed49551f4",
+  "widgets": "b8f234e9daa4da4138e771c56b4d1c12aa3922ee4918739b40d6e356e09bd927",
+  "library": "fee2308c1fa2a904c611fe8c19d69ee304ef8870cc7f100b9affd91c887bd160",
+  "search": "83caf04c0f088d7ae596fb10fbe62f9f421e42fba0233e7a43e7de0f6df9dac2",
   "detail": "3d5eae2117dbd705f995e0a428532f0e66cf92f6513bf7db67ad54833eef6484",
   "clock-settings": "59a85d526b43fcde99c914739951dc67450f91203462a385608f9b1807e0de60",
   "clock-details": "f01d28a2a60e0c79f11f930deae84bd66d9c8c82df89bd25dc1c313ca29112be",

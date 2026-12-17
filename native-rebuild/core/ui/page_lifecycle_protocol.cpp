@@ -1,7 +1,7 @@
 #include "core/ui/page_lifecycle_protocol.h"
 #include "vendor/nlohmann/json.hpp"
-#include <set>
 #include <stdexcept>
+#include <vector>
 #include <string>
 
 namespace lume::ui {
@@ -18,13 +18,17 @@ std::optional<LifecyclePageCommand> ParseLifecyclePageJson(std::wstring_view inp
             if (static_cast<std::uint32_t>(value) > 127) return {};
             text.push_back(static_cast<char>(value));
         }
-        std::set<std::string> keys;
+        std::vector<std::string> keys;
+        keys.reserve(8);
         const auto json = nlohmann::json::parse(text, [&](int depth, nlohmann::json::parse_event_t event,
             nlohmann::json& parsed) {
             if (depth > 1) throw std::runtime_error("nested lifecycle command");
-            if (event == nlohmann::json::parse_event_t::key &&
-                !keys.insert(parsed.get<std::string>()).second)
-                throw std::runtime_error("duplicate lifecycle key");
+            if (event == nlohmann::json::parse_event_t::key) {
+                auto key = parsed.get<std::string>();
+                for (const auto& existing : keys)
+                    if (existing == key) throw std::runtime_error("duplicate lifecycle key");
+                keys.push_back(std::move(key));
+            }
             return true;
         });
         if (!json.is_object() || json.size() != 4 ||

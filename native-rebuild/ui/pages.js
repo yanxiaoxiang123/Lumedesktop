@@ -8,7 +8,7 @@ import { wallpaperCollection, selectedWallpaper, searchWallpapers,
   wallpaperThumbnailUrl } from "./wallpapers.js";
 import { searchCatalog, taskbarDisplayedPreferences, organizerDisplayedEnabled } from "./state.js";
 import { organizerStatus } from "./organizer.js";
-import { desktopVersion, managementGroups, managementIcon, pageBanner } from "./management.js";
+import { managementGroups, managementIcon, pageBanner } from "./management.js";
 
 function wallpaperFilter(kind, total) {
   const options = [["all",t("全部壁纸","All wallpapers")],["video",t("动态壁纸","Dynamic wallpapers")],["image",t("静态壁纸","Static wallpapers")]];
@@ -22,18 +22,18 @@ const wallpaperCount = total => t(`共 ${total} 张壁纸`, `${total} ${total ==
 export function catalog(state, isWidgets) {
   const kind = isWidgets ? "widgets" : "desktopBeauty";
   const title = isWidgets ? t("桌面组件","Desktop widgets") : t("桌面美化","Desktop styles");
-  const footer = isWidgets ? "" : `<div class="manager-skyline" aria-hidden="true">
-    <img src="assets/manager-y2k/skyline.webp" alt="" draggable="false">
-  </div><footer class="manager-version">Lume Desktop <span>${desktopVersion}</span></footer>`;
+  const subtitle = isWidgets
+    ? t("在桌面放置时间、日历、天气等小组件","Place clocks, calendars, weather and more on your desktop")
+    : t("自定义桌面外观与系统交互体验","Customize your desktop appearance and system interactions");
   return `<div class="ExperienceRoot management-page ${isWidgets ? "widget-catalog" : "desktop-catalog"}">
     <section class="management-layout" aria-label="${h(title)}">
-      ${pageBanner(title, { large: !isWidgets })}
+      ${pageBanner(title, { large: !isWidgets, subtitle })}
       <div class="management-groups">${managementGroups(kind).map(group => `
         <section class="management-group" aria-labelledby="management-${h(group.key)}">
           <h2 id="management-${h(group.key)}">${h(group.title)}</h2>
           <div class="management-list">${group.entries.map(item => card(item,state,isWidgets)).join("")}</div>
         </section>`).join("")}
-      </div>${footer}
+      </div>
     </section>
   </div>`;
 }
@@ -68,7 +68,7 @@ export function card(item, state, isWidget = false) {
   const openLabel = id === "widgets" ? display.title : t(`打开${display.title}设置`, `Open ${display.title} settings`);
   return `<article class="Card management-row${enabled ? " is-enabled" : ""}${unavailable ? " is-unavailable" : ""}" data-management-item="${h(id)}">
     <button type="button" class="OpenButton management-row__open" data-open="${h(id)}" aria-label="${h(openLabel)}" title="${h(display.description || display.title)}">
-      <span class="management-row__icon" aria-hidden="true">${managementIcon(id)}</span>
+      <span class="management-row__icon" data-icon="${h(id)}" aria-hidden="true">${managementIcon(id)}</span>
       <span class="management-row__copy"><span class="Title">${h(display.title)}</span><span class="Description">${h(display.description || "")}</span></span>
     </button>
     <div class="management-row__controls">${switches}

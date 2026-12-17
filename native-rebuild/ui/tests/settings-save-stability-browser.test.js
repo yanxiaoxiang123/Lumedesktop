@@ -124,8 +124,8 @@ test('saving settings keeps the page, unrelated controls, focus and scroll stead
     const feedback=await page.locator('#notice').evaluate(el=>{
       const style=getComputedStyle(el);return {color:style.color,background:style.backgroundColor};
     });
-    assert.equal(feedback.color,'rgba(255, 255, 255, 0.85)');
-    assert.equal(feedback.background,'rgba(20, 24, 30, 0.92)');
+    assert.equal(feedback.color,'rgb(255, 255, 255)');
+    assert.equal(feedback.background,'rgba(29, 29, 31, 0.92)');
     report.push({name:'ink-night-save-notice',...feedback});
     await page.screenshot({path:path.join(output,'ink-night-save-notice.png')});
     assert.deepEqual(errors,[]);

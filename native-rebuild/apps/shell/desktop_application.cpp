@@ -59,6 +59,10 @@
 #include <thread>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <tlhelp32.h>
+#if defined(_MSC_VER)
+#include <malloc.h>
+#endif
 #include <utility>
 #include <type_traits>
 
@@ -92,6 +96,30 @@ ApplicationSettingsOptions SettingsOptions(const DesktopApplicationOptions& opti
 // A widget kind stays alive while any of its instances is still running.
 template<class T> auto ServiceRunning(const T& session, int) -> decltype(session.AnyRunning()) { return session.AnyRunning(); }
 template<class T> auto ServiceRunning(const T& session, long) -> decltype(session.Running()) { return session.Running(); }
+void TrimProcessWorkingSet(HANDLE process) noexcept {
+    if(process&&process!=INVALID_HANDLE_VALUE)
+        SetProcessWorkingSetSize(process,static_cast<SIZE_T>(-1),static_cast<SIZE_T>(-1));
+}
+// Release the idle shell's resident pages back to the OS after the manager
+// closes or while running in the background. Pages stay committed and fault
+// back in on demand, so behaviour and startup data are unchanged.
+void TrimShellWorkingSet() noexcept {
+#if defined(_MSC_VER)
+    _heapmin();
+#endif
+    TrimProcessWorkingSet(GetCurrentProcess());
+    // LumeTaskbarCore is a long-lived helper owned by the shell; its resident
+    // set is mostly idle WinRT/XAML pages between taskbar updates.
+    const auto snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+    if(snapshot==INVALID_HANDLE_VALUE)return;
+    PROCESSENTRY32W entry{};entry.dwSize=sizeof(entry);
+    if(Process32FirstW(snapshot,&entry))do{
+        if(_wcsicmp(entry.szExeFile,L"LumeTaskbarCore.exe")!=0)continue;
+        const auto process=OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_SET_QUOTA,FALSE,entry.th32ProcessID);
+        if(process){TrimProcessWorkingSet(process);CloseHandle(process);}
+    }while(Process32NextW(snapshot,&entry));
+    CloseHandle(snapshot);
+}
 }
 struct DesktopApplication::State {
     void DrainMaterialCapturePermission() {
@@ -731,11 +759,13 @@ struct DesktopApplication::State {
     // Each module state change that touches its health goes to the runtime
     // log, so a report shows when (and in which order) things went wrong.
     void TraceState(const std::wstring& message) {
-        if(options.verification||message.size()>262144||message.find(L"-state\"")==std::wstring::npos)return;
+        if(options.verification||message.size()>262144||message.find(L"-state\"")==std::wstring::npos||
+            message.find(L"music-desktop-state")!=std::wstring::npos||
+            message.find(L"resource-snapshot")!=std::wstring::npos)return;
         const auto value=nlohmann::json::parse(Utf8(message),nullptr,false);
         if(!value.is_object())return;
         const auto type=value.value("type",std::string{});
-        if(type.size()<7||type.compare(type.size()-6,6,"-state")!=0||type=="music-desktop-state"||type=="resource-snapshot")return;
+        if(type.size()<7||type.compare(type.size()-6,6,"-state")!=0)return;
         std::string signature;
         for(const auto* field:{"error","weatherError","materialStatus","loadStatus","status","enabled","running","mode","pendingRecovery"}) {
             const auto item=value.find(field);
@@ -1087,6 +1117,10 @@ struct DesktopApplication::State {
         if(trayAvailable&&!options.verification)StartDiagnosticJob(DiagnosticJob::StartupCheck,{});
         int result=0;
         bool showManager=!options.startHidden||opening;
+        constexpr UINT_PTR shellTrimTimer=0x4C55,shellIdleTrimTimer=0x4C56;
+        constexpr UINT shellIdleTrimIntervalMs=30000;
+        SetTimer(nullptr,shellIdleTrimTimer,shellIdleTrimIntervalMs,nullptr);
+        if(options.startHidden)SetTimer(nullptr,shellTrimTimer,3000,nullptr);
         do {
             if(showManager) {
                 opening=false;visible=true;ready=false;dock.Refresh();
@@ -1095,6 +1129,7 @@ struct DesktopApplication::State {
                 visible=false;ready=false;dynamicIsland.SetToolsVisible(false);calendar.ForEach([](CalendarSession& session){session.CancelEditor();});dock.Refresh();
                 ui::WallpaperPageCommand releasePreview;releasePreview.action=ui::WallpaperAction::EndPreview;
                 wallpaper.HandlePage(releasePreview);
+                if(!exiting)SetTimer(nullptr,shellTrimTimer,1200,nullptr);
             }
             // WebView Run consumes its own WM_QUIT and releases all COM ownership.
             // Retain this same native composition until its final widget closes.
@@ -1108,10 +1143,23 @@ struct DesktopApplication::State {
                 MSG message{};const int got=GetMessageW(&message,nullptr,0,0);
                 if(got<=0){exiting=true;awaitingQuit=false;break;}
                 if(message.message==lume::window_ids::ShellWakeMessage){DrainPendingWork();continue;}
+                if(message.message==WM_TIMER&&!message.hwnd&&message.wParam==shellTrimTimer){
+                    KillTimer(nullptr,shellTrimTimer);
+                    if(!visible&&!opening)TrimShellWorkingSet();
+                    continue;
+                }
+                if(message.message==WM_TIMER&&!message.hwnd&&message.wParam==shellIdleTrimTimer){
+                    if(!visible&&!opening){
+                        LASTINPUTINFO input{sizeof(input)};
+                        if(GetLastInputInfo(&input)&&GetTickCount()-input.dwTime>=15000)TrimShellWorkingSet();
+                    }
+                    continue;
+                }
                 TranslateMessage(&message);lume::platform::windows::ui_stall::Run(message);
             }
             showManager=opening;
         }while(!exiting&&opening);
+        KillTimer(nullptr,shellTrimTimer);KillTimer(nullptr,shellIdleTrimTimer);
         window_layer::balancedPolicy={};
         todos->SetChanged({});
         musicTimer.Stop();
@@ -1211,9 +1259,11 @@ int RunDesktopApplication(HINSTANCE instance){
     if(!dataMoveError.empty())lume::platform::windows::diag::Log("app","data directory: "+dataMoveError);
     lume::platform::windows::diag::Log("app",std::string("Lume ")+lume::application_settings::CurrentVersion+" started"+
         (launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly?" at sign-in (tray only)":"")+", pid "+std::to_string(GetCurrentProcessId()));
-    // The environment once per run, off the startup path.
+    // The environment once per run, off the startup path. A short delay keeps
+    // Explorer module/token queries from competing with the first frame.
     std::thread([]{
         try {
+            std::this_thread::sleep_for(std::chrono::seconds(3));
             const auto system=lume::shell::DescribeSystem();
             lume::platform::windows::diag::Log("app","environment "+nlohmann::json{{"windows",system["windows"]},{"gpus",system["hardware"]["gpus"]},
                 {"displays",system["displays"]},{"appearance",system["appearance"]},{"shell",system["shell"]}}.dump(-1,' ',false,nlohmann::json::error_handler_t::replace));

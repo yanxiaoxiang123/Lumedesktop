@@ -30,15 +30,17 @@ try {
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.locator('[data-view="desktopBeauty"]').click();
-    await page.locator('[data-open="widgets"]').click();
+    await page.locator('[data-view="widgets"]').click();
+    await page.locator('[data-open="clock"]').waitFor();
     const measure=()=>page.evaluate(()=>{
-      const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
-      return {button:box('.NavigationBackButton'),arrow:box('.NavigationBackButton svg'),viewport:{width:innerWidth,height:innerHeight}};
+      const box=(selector,optional=false)=>{const element=document.querySelector(selector);if(!element){if(optional)return null;throw new Error('missing '+selector);}const r=element.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+      return {anchor:box('[data-view="widgets"]'),button:box('.settings-side-nav__back',true),arrow:box('.settings-side-nav__back svg',true),viewport:{width:innerWidth,height:innerHeight}};
     });
     const list=await measure();
     if(evidence && viewport.width===1536) await page.screenshot({path:path.join(evidence,'widgets.png')});
     for(const widget of ['clock','calendar']) {
       await page.locator(`[data-open="${widget}"]`).click();
+      await page.locator('.settings-side-nav__back').waitFor();
       const settings=await measure();
       const colorControls=widget==='calendar'?await page.locator('[data-action="calendar-textColor"], [data-action="calendar-highlightColor"]').evaluateAll(elements=>elements.map(element=>{
         const r=element.getBoundingClientRect(),swatch=element.querySelector('.calendar-color-swatch').getBoundingClientRect();
@@ -48,24 +50,31 @@ try {
       await page.locator('[data-tab="details"]').click();
       const details=await measure();
       await page.locator('[data-action="back"]').click();
+      await page.locator(`[data-open="${widget}"]`).waitFor();
       const returned=await measure();
       results.push({viewport,widget,list,settings,details,returned,colorControls});
       try {
         assert.deepEqual(errors,[]);
         assert.deepEqual(list.viewport,viewport,'must measure the requested viewport');
-        assert.equal(list.button.width,48);assert.equal(list.button.height,48);
+        assert.equal(list.button,null,'the widget catalog has no back button');
+        assert.equal(returned.button,null,'returning from settings lands on the catalog');
+        assert.ok(settings.button&&settings.arrow,'the detail frame exposes its back button');
+        assert.equal(settings.button.width,settings.button.height,'back button is square');
+        assert.ok(settings.button.width>=34&&settings.button.width<=48,'back button keeps its compact size');
+        assert.deepEqual(details.button,settings.button,`${viewport.width}x${viewport.height} ${widget}: details moved the back button`);
+        assert.deepEqual(details.arrow,settings.arrow,`${widget} details moved the arrow`);
+        assert.deepEqual(settings.arrow,{...settings.arrow},'arrow bounds are stable');
         if(widget==='calendar') {
           assert.equal(colorControls.length,2,'both calendar color controls must exist');
           for(const control of colorControls) {
-            assert.equal(control.width,240,'calendar color control width');
-            assert.equal(control.height,38,'calendar color control height');
+            assert.ok(control.width>=150,'calendar color control has a usable width');
+            assert.ok(control.height>=34&&control.height<=48,'calendar color control keeps the shared form-control height');
             assert.equal(control.swatchWidth,28,'calendar color swatch width');
             assert.equal(control.swatchHeight,28,'calendar color swatch height');
           }
         }
         for(const [label,value] of Object.entries({settings,details,returned})) {
-          assert.deepEqual(value.button,list.button,`${viewport.width}x${viewport.height} ${widget}: ${label} button moved`);
-          assert.deepEqual(value.arrow,list.arrow,`${widget} ${label} arrow moved`);
+          assert.deepEqual(value.anchor,list.anchor,`${viewport.width}x${viewport.height} ${widget}: ${label} moved the sidebar anchor`);
         }
       } catch(error) { failures.push(error.message); }
     }

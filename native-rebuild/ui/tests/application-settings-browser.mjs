@@ -85,9 +85,9 @@ try {
     await page.waitForFunction(()=>harness.commands.includes('v1|ready'));
     assert.equal(await page.locator('.lume-titlebar__login, [data-lume-account-menu], [data-account-host]').count(),0,
       '登录入口与账号面板已移除');
-    assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),
+    assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href')??link.dataset.url)),
       ['reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css',
-        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','design-system.css']);
+        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css']);
     await page.locator('[data-titlebar-settings]').click();
     await page.locator('button[data-settings-section="general"]').waitFor();
     assert.equal(await page.locator('[data-setting="updateReminders"]').count(),0);
@@ -103,21 +103,21 @@ try {
       const geometry=await page.evaluate(section=>{
         const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
         const panel=document.querySelector(`[data-settings-panel="${section}"]`);
-        return {nav:box('.application-settings__nav'),titlebar:box('#titlebar'),banner:box('.banner-short'),
+        return {nav:box('.application-settings__nav'),titlebar:box('.lume-titlebar__top'),banner:box('.banner-short'),
           panel:box(`[data-settings-panel="${section}"]`),horizontalOverflow:panel.scrollWidth>panel.clientWidth,
           activeNav:(()=>{const node=document.querySelector('.application-settings__nav button.active');const style=getComputedStyle(node);
             const selected=node.hasAttribute('data-lume-motion-selected')
               ? node.closest('.application-settings__nav').querySelector('[data-lume-motion-indicator]') : node;
-            return {text:node.textContent.trim(),background:getComputedStyle(selected).backgroundImage,color:style.color,
+            return {text:node.textContent.trim(),background:getComputedStyle(selected).backgroundColor,color:style.color,
               current:node.getAttribute('aria-current'),section:node.dataset.settingsSection};})()};
       },section);
       const expectedNav=viewport.width<=680?54:viewport.width<=900?68:Math.min(376,Math.max(216,.18*viewport.width));
       assert.ok(Math.abs(geometry.nav.width-expectedNav)<1,'application settings use the shared responsive sidebar');
       assert.equal(geometry.activeNav.section,section);
       assert.equal(geometry.activeNav.current,'page');
-      assert.equal(geometry.activeNav.color,'rgb(255, 255, 255)');
-      assert.match(geometry.activeNav.background,/linear-gradient.*rgb\(9, 105, 244\)/);
-      assert.ok(geometry.titlebar.height>=58 && geometry.titlebar.height<=112);
+      assert.equal(geometry.activeNav.color,'rgb(0, 122, 255)');
+      assert.equal(geometry.activeNav.background,'rgba(0, 122, 255, 0.12)');
+      assert.equal(geometry.titlebar.height,44,'the clean window strip keeps its height');
       assert.ok(geometry.banner.height>0 && geometry.banner.y>=geometry.titlebar.height);
       assert.ok(geometry.nav.y>=geometry.banner.y+geometry.banner.height);
       assert.ok(geometry.panel.x>=geometry.nav.x+geometry.nav.width);
@@ -148,12 +148,11 @@ try {
         assert.equal(surface.groups.length,2);
         assert.equal(surface.switches.length,1);
         for(const card of surface.cards){
-          assert.equal(card.radius,card.scale?8:0);
-          if(card.scale)assert.match(card.background,/linear-gradient/);
-          else assert.equal(card.background,'none');
+          assert.equal(card.radius,card.scale?12:0,'the interface-scale preview keeps its own card');
+          assert.equal(card.background,'none');
         }
-        for(const group of surface.groups){assert.ok(Math.abs(group.width-surface.width)<1);assert.equal(group.radius,8);assert.match(group.background,/linear-gradient/);}
-        for(const control of surface.switches){assert.equal(control.height,30);assert.ok(Math.abs(control.width-1.93*control.height)<1);}
+        for(const group of surface.groups){assert.ok(Math.abs(group.width-surface.width)<1);assert.equal(group.radius,12);assert.equal(group.background,'none');}
+        for(const control of surface.switches){assert.equal(control.height,24);assert.equal(control.width,44);}
         geometry.surface=surface;
       }
       if(section==='support') assert.equal(await page.locator('[data-support-note]').count(),0);
@@ -238,7 +237,7 @@ try {
   await fixedTheme.route('**/app.js',async route=>{await entryReady;await route.continue();});
   try {
     await fixedTheme.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'commit'});
-    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(182, 203, 234)');
+    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(255, 255, 255)');
     const firstPaint=await fixedTheme.evaluate(()=>({
       theme:document.documentElement.dataset.uiTheme,
       root:getComputedStyle(document.documentElement).backgroundColor,
@@ -246,7 +245,7 @@ try {
       scheme:getComputedStyle(document.documentElement).colorScheme,
       page:getComputedStyle(document.querySelector('#app')).backgroundColor,
     }));
-    assert.deepEqual(firstPaint,{root:'rgba(0, 0, 0, 0)',theme:'light-blue',declaredScheme:'light',scheme:'light',page:'rgb(182, 203, 234)'});
+    assert.deepEqual(firstPaint,{root:'rgba(0, 0, 0, 0)',theme:'light-blue',declaredScheme:'light',scheme:'light',page:'rgb(255, 255, 255)'});
   } finally {releaseEntry();}
   await fixedTheme.waitForFunction(()=>document.documentElement.lang==='zh-TW');
   await fixedTheme.locator('[data-titlebar-settings]').click();
@@ -261,7 +260,7 @@ try {
     scheme:getComputedStyle(document.documentElement).colorScheme,
     accent:getComputedStyle(document.documentElement).getPropertyValue('--beauty-accent').trim(),
     themeCommands:harness.commands.filter(command=>command?.action==='uiTheme').length,
-  })),{theme:'light-blue',scheme:'light',accent:'#084ec7',themeCommands:0});
+  })),{theme:'light-blue',scheme:'light',accent:'#007aff',themeCommands:0});
   await fixedTheme.screenshot({path:path.join(output,`${fixedTheme.viewportSize().width}-zh-TW-console.png`)});
   await fixedTheme.close();
   const scalePage=await browser.newPage({viewport:selectedViewport||{width:1536,height:864}});

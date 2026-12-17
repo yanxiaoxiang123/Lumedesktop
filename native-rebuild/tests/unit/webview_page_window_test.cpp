@@ -146,24 +146,25 @@ void CALLBACK CaptureFirstVisible(HWND,UINT,UINT_PTR id,DWORD) {
     }
     KillTimer(nullptr,id);firstSampleTimer=0;
     firstVisiblePixels=sample;
-    // Reject a flat loading fill. Require both banner colours, silver panels
-    // and dark ink together on the first visible frame.
-    unsigned silver=0, red=0, blue=0, ink=0;
+    // Reject a flat loading fill. The light manager must show its neutral
+    // canvas (sidebar + white content), dark ink text and coloured accent
+    // icons together on the first visible frame.
+    unsigned light=0, accent=0, ink=0;
     for(const auto pixel:firstVisiblePixels) {
         // The 32-bit BI_RGB DIB stores B,G,R,X, unlike a Win32 COLORREF.
         const int r=(pixel>>16)&255, g=(pixel>>8)&255, b=pixel&255;
-        if(std::min({r,g,b})>=168&&std::max({r,g,b})-std::min({r,g,b})<60)++silver;
-        if(r>128&&r>g+65&&r>b+65)++red;
-        if(b>128&&b>r+65&&b>g+36)++blue;
-        if(r<60&&g<78&&b<115&&b>r+12)++ink;
+        const int high=std::max({r,g,b}), low=std::min({r,g,b});
+        if(low>=200&&high-low<32)++light;
+        if(high-low>48)++accent;
+        if(high<90&&high-low<30)++ink;
     }
     const double total=static_cast<double>(firstVisiblePixels.size());
     firstVisibleManager=IsWindowVisible(target)&&corner_test::Unoccluded(target,bounds)&&
-        silver>total*.20&&red>total*.045&&blue>total*.045&&ink>total*.02;
+        light>total*.60&&accent>total*.0005&&ink>total*.0004;
     corner_test::Diagnose(target,nullptr,bounds,-1,"first-visible.bmp");
     std::cout<<"first visible compositor sample delayMs="<<(sampleTick-firstShowTick)
         <<" precedingDesktopFrames="<<precedingDesktopFrames
-        <<" silver="<<silver<<" red="<<red<<" blue="<<blue<<" ink="<<ink<<" ready="<<readyMessages
+        <<" light="<<light<<" accent="<<accent<<" ink="<<ink<<" ready="<<readyMessages
         <<" manager="<<firstVisibleManager<<'\n';
 }
 LRESULT CALLBACK ObserveFirstShow(int code,WPARAM wp,LPARAM lp) {
@@ -344,8 +345,8 @@ int main(int argc,char** argv) {
       (async()=>{
         const ready=()=>document.querySelector('.lume-tabs [data-view="desktopBeauty"][aria-current="page"]') &&
           document.querySelectorAll('.desktop-catalog [data-management-item]').length===4 &&
-          document.querySelector('.banner-large img')?.naturalWidth>0 &&
-          document.querySelector('.manager-skyline img')?.naturalWidth>0;
+          document.querySelector('.management-page-head.banner-large h1')?.textContent==='桌面美化' &&
+          document.querySelectorAll('.management-row__icon svg').length===4;
         for(let frame=0;frame<60&&!ready();++frame)await new Promise(requestAnimationFrame);
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         chrome.webview.postMessage({scope:'surface-probe',desktopStyles:!!ready(),theme:document.documentElement.dataset.uiTheme,

@@ -1,67 +1,95 @@
-/* Library tools live outside the clipped illustration so a menu can drop
-   across the grid. Scrolling stays on the original .wallpaper-grid node. */
+/* My wallpapers, search results and the wallpaper detail view in the light
+   macOS-style shell. Scrolling stays on the original .wallpaper-grid node. */
 #content .WallpaperLibraryLayout, #content .SearchResultsLayout {
-  min-height: 0;
+  box-sizing: border-box;
   height: 100%;
-  padding: var(--inset) var(--inset) max(16px,var(--inset));
-  gap: var(--inset);
-  grid-template-rows: auto minmax(0,1fr) auto;
+  min-height: 0;
+  padding: 52px 40px 24px;
+  gap: 18px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   color: var(--lume-text);
 }
 .library-tools {
-  position: absolute;
-  inset: 0 25% 0 40%;
+  position: static;
+  inset: auto;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: clamp(18px,2vw,44px);
+  justify-content: flex-end;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 .management-result-count {
   margin: 0;
-  color: white;
-  font-size: clamp(16px,1.37vw,30px);
-  font-weight: 700;
-  text-shadow: 0 2px 2px #071440;
+  color: #6e6e73;
+  font-size: 13px;
+  font-weight: 400;
+  text-shadow: none;
   white-space: nowrap;
 }
 .library-tools .wallpaper-select {
-  width: clamp(200px,15vw,326px);
-  height: auto;
+  width: 168px;
+  height: 34px;
 }
-#content .wallpaper-select-trigger, #content .wallpaper-page-button,
-#content .wallpaper-detail :is(.wallpaper-icon-action,.wallpaper-detail-back) {
-  height: clamp(40px,5.5vh,60px);
-  font-size: clamp(16px,1.24vw,24px);
-  color: var(--lume-text);
-  background: var(--metal-key);
-  border: 1px solid #354971;
-  border-radius: 6px;
-  box-shadow: var(--key-shadow);
-  font-weight: 700;
+#content .wallpaper-select-trigger,
+#content .wallpaper-page-button {
+  height: 34px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #1d1d1f;
+  background: #ffffff;
+  border: 1px solid #e5e5ea;
+  border-radius: 9px;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
-#content .wallpaper-select-trigger svg { color: #193977; width: 22px; height: 22px; }
-#content .wallpaper-select-trigger:focus-visible { outline-color: #a6eaff; }
-#content .wallpaper-select-menu { z-index: 20; }
-#content .wallpaper-grid, #content .search-results-content {
-  --card-gap: clamp(12px,1.4vw,28px);
+#content .wallpaper-select-trigger svg { color: #6e6e73; width: 14px; height: 14px; }
+#content .wallpaper-select-trigger:hover,
+#content .wallpaper-select-trigger[aria-expanded="true"] { background: #f5f5f7; border-color: #d1d1d6; }
+#content .wallpaper-select-menu {
+  z-index: 20;
+  padding: 4px;
+  border: 1px solid #e5e5ea;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#content .wallpaper-select-option {
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  color: #1d1d1f;
+  font-size: 13px;
+  font-weight: 400;
+}
+#content .wallpaper-select-option:hover,
+#content .wallpaper-select-option[aria-selected="true"] { color: #1d1d1f; background: #f0f0f3; }
+#content .wallpaper-grid,
+#content .search-results-content {
+  --card-gap: 18px;
   align-content: start;
   gap: var(--card-gap);
-  padding: var(--card-gap);
-  background: var(--silver);
-  border: 1px solid #506990;
-  box-shadow: inset 0 0 0 2px white, inset 0 -4px 2px #8294b2, var(--panel-shadow);
-  border-radius: 14px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
   min-width: 0;
   min-height: 0;
   overflow: auto;
 }
-/* Reserve each card's intrinsic height even when the scrollport is shorter
-   than the library. Collapsed auto tracks overlap cards and defeat culling. */
 #content .wallpaper-grid { grid-auto-rows: max-content; }
 #content .wallpaper-drop-active .wallpaper-grid {
-  background: #e3f0ff;
-  outline: 4px dashed var(--lume-accent);
-  outline-offset: -10px;
+  outline: 2px dashed #007aff;
+  outline-offset: -4px;
+  border-radius: 14px;
+  background: rgba(0, 122, 255, 0.04);
 }
 #content .wallpaper-card {
   min-height: 0;
@@ -69,205 +97,275 @@
   width: 100%;
   min-width: 0;
   align-self: start;
-  aspect-ratio: 16/9;
-  border: 3px solid #edf4ff;
-  box-shadow: 0 0 0 1px #4d6184,0 4px 8px #122c5366;
-  border-radius: 8px;
-  transition: border-color .16s,transform .16s,box-shadow .16s;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  background: #1d1d1f;
+  box-shadow: none;
+  overflow: hidden;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 #content .wallpaper-card:hover {
   transform: translateY(-2px);
-  border-color: white;
-  box-shadow: 0 0 0 3px #1454c5,0 7px 11px #122c5366;
+  border-color: rgba(0, 122, 255, 0.4);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
 }
 #content .wallpaper-card:focus-visible { outline-offset: 3px; }
 #content .wallpaper-card-placeholder {
-  background: linear-gradient(125deg,var(--wallpaper-tone-a,#071c4e),var(--wallpaper-tone-b,#0845b7));
+  background: linear-gradient(145deg, var(--wallpaper-tone-a, #334155), var(--wallpaper-tone-b, #0f172a));
 }
 #content .wallpaper-card .CardTitle {
-  padding: 36px 14px 30px;
-  font-size: clamp(16px,1.2vw,26px);
-  color: white;
-  background: linear-gradient(transparent,#02102baf 48%,#040e28ee);
+  padding: 30px 14px 26px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
   -webkit-line-clamp: 1;
   overflow-wrap: anywhere;
 }
-#content .wallpaper-card .CardMeta { color: #dfebff; font-size: clamp(13px,1vw,22px); }
-#content .wallpaper-card .wallpaper-card-badge { color: white; font-size: 14px; background: #a91428; border-radius: 4px; }
+#content .wallpaper-card .CardMeta { color: rgba(255, 255, 255, 0.72); font-size: 11px; bottom: 9px; }
+#content .wallpaper-card .wallpaper-card-badge { color: #ffffff; font-size: 11px; background: #ff3b30; border-radius: 6px; }
 #content .wallpaper-import-card {
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 10px;
-  background: var(--blue-panel);
-  color: white;
-  font-size: clamp(17px,1.45vw,28px);
-  font-weight: 750;
-  text-shadow: 0 2px 1px #06205a;
+  background: #f5f5f7;
+  border: 1px dashed #d1d1d6;
+  color: #6e6e73;
+  font-size: 14px;
+  font-weight: 500;
+  text-shadow: none;
+}
+#content .wallpaper-import-card:hover {
+  background: #fbfbfd;
+  border-color: #007aff;
+  color: #007aff;
+  box-shadow: none;
 }
 #content .wallpaper-import-plus {
   position: static;
   transform: none;
-  width: clamp(40px,4vw,78px);
-  height: auto;
+  width: 44px;
+  height: 44px;
   aspect-ratio: 1;
-  background: var(--metal-key);
-  color: #073292;
-  box-shadow: var(--key-shadow);
-  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e5e5ea;
+  color: #007aff;
+  box-shadow: none;
 }
-#content .wallpaper-import-plus svg { width: 58%; height: 58%; }
+#content .wallpaper-import-plus svg { width: 22px; height: 22px; }
 #content .wallpaper-grid:has(.wallpaper-library-empty) { align-content: center; }
 #content .wallpaper-grid:has(.wallpaper-library-empty) .wallpaper-import-card {
   grid-column: 1/-1;
-  width: min(420px,78%);
+  width: min(360px, 78%);
   justify-self: center;
+  aspect-ratio: 16/9;
 }
 #content .empty {
   margin: auto;
-  padding: 10px;
-  color: var(--lume-muted);
-  font-size: clamp(17px,1.4vw,26px);
-  font-weight: 600;
+  padding: 14px;
+  color: #86868b;
+  font-size: 13px;
+  font-weight: 400;
 }
 #content .wallpaper-library-footer:empty { display: none; }
-#content .wallpaper-pagination { gap: 24px; padding: 4px 12px; }
-#content .wallpaper-pagination .wallpaper-page-button { min-width: 42px; height: 40px; }
-#content .wallpaper-pagination .wallpaper-page-button:disabled { color: #405675; opacity: .65; }
-#content .wallpaper-page-button.active, #content .wallpaper-apply, #content .wallpaper-detail .wallpaper-icon-action.settings[aria-expanded="true"] {
-  color: white;
-  background: var(--key-blue);
-  border-color: #082785;
-  text-shadow: 0 1px 1px #001450;
+#content .wallpaper-library-footer { min-height: 0; }
+#content .wallpaper-pagination { gap: 16px; padding: 4px 0; }
+#content .wallpaper-pagination .wallpaper-page-button { min-width: 34px; height: 34px; padding: 0 12px; }
+#content .wallpaper-pagination .wallpaper-page-button:hover:not(:disabled) { background: #f5f5f7; border-color: #d1d1d6; transform: none; }
+#content .wallpaper-pagination .wallpaper-page-button:disabled { color: #aeaeb2; opacity: 1; background: #fafafc; }
+#content .wallpaper-page-button.active {
+  color: #ffffff;
+  background: #007aff;
+  border-color: #007aff;
 }
-#content :is(.wallpaper-page-button,.wallpaper-apply,.wallpaper-icon-action,.wallpaper-detail-back,.wallpaper-select-trigger):hover:enabled {
-  filter: brightness(1.12);
-  border-color: #0944bf;
-}
-#content :is(.wallpaper-page-jump,.wallpaper-page-ellipsis,.availability,.wallpaper-inline-notice) {
-  color: var(--lume-text);
-  font-size: clamp(15px,1.13vw,24px);
-  font-weight: 620;
+#content .wallpaper-page-button.active:hover:not(:disabled) { background: #0071e3; border-color: #0071e3; }
+#content :is(.wallpaper-page-jump, .wallpaper-page-ellipsis, .availability, .wallpaper-inline-notice) {
+  color: #6e6e73;
+  font-size: 13px;
+  font-weight: 400;
 }
 #content .wallpaper-page-jump input {
-  font-size: inherit;
-  color: inherit;
-  height: 38px;
-  border-radius: 5px;
-  border-color: #5e759b;
-  background: #f7fbff;
-  box-shadow: inset 0 2px 3px #20385933,0 1px white;
+  width: 62px;
+  height: 34px;
+  font-size: 13px;
+  color: #1d1d1f;
+  border-radius: 9px;
+  border: 1px solid #e5e5ea;
+  background: #ffffff;
+  box-shadow: none;
 }
 #content .wallpaper-inline-notice { display: block; text-align: center; padding: 6px 0; }
+
+/* Search results reuse the same header and grouped cards. */
 #content .SearchResultsHead {
   position: static;
-  gap: 18px;
-  background: var(--blue-panel);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  color: #1d1d1f;
+  font-size: 26px;
+  font-weight: 600;
+  text-shadow: none;
 }
-#content .SearchResultsHead h1 { margin: 0; font-size: inherit; }
-#content .SearchResultsHead .management-result-count { margin-left: auto; }
+#content .SearchResultsHead h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.25; }
+#content .SearchResultsHead > .NavigationBackButton { position: static; }
+#content .SearchResultsHead .management-result-count { margin-left: auto; color: #6e6e73; }
 #content .search-results-content {
   display: grid;
-  grid-template-columns: minmax(0,1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
   background: transparent;
-  padding: 2px 4px 10px;
+  padding: 0;
   border-radius: 0;
   border: 0;
   box-shadow: none;
+  overflow: auto;
 }
-#content .search-results-content .wallpaper-grid { overflow: visible; }
-#content .search-module-group { min-height: max-content; }
+#content .search-results-content .wallpaper-grid { overflow: visible; padding: 0; }
+#content .SearchResultsLayout { display: grid; }
+#content .search-module-group { min-height: max-content; margin-bottom: 4px; }
 #content .search-module-group .management-row {
-  min-height: clamp(88px,10.5vh,148px);
-  column-gap: clamp(16px,1.15vw,32px);
+  min-height: 64px;
+  column-gap: 16px;
 }
 #content .search-module-group .Description {
-  display: -webkit-box;
-  margin-top: 4px;
-  text-wrap: balance;
-  font-size: clamp(14px,1vw,20px);
-  line-height: 1.35;
-  color: var(--lume-muted);
-  font-weight: 520;
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #6e6e73;
+  font-weight: 400;
   text-shadow: none;
+  white-space: normal;
 }
-#content .availability { padding: 0 12px; }
+#content .availability { padding: 0; }
 
-/* Preserve the poster, player and media layers. Only the chrome is skinned. */
-#content .wallpaper-detail { border: 5px solid #c5d4eb; }
+/* Wallpaper detail: the photo keeps its full-bleed media layers; only the
+   floating controls take the light glass look. */
+#content .wallpaper-detail { border: 0; }
 #content .wallpaper-detail .wallpaper-detail-bar {
-  min-height: 76px;
+  min-height: 64px;
   height: auto;
-  border-radius: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
   font-family: inherit;
-  grid-template-columns: 40px minmax(0,1fr) 40px 40px 110px;
-  padding: 12px;
+  grid-template-columns: 36px minmax(0, 1fr) 36px 36px 110px;
+  gap: 10px;
 }
-#content .wallpaper-detail .wallpaper-detail-bar::before, #content .wallpaper-detail-target-menu, #content .wallpaper-info-sidebar {
-  background: var(--silver);
-  border: 2px solid #fff;
-  color: var(--lume-text);
-  box-shadow: 0 0 0 2px #344976,0 6px 16px #07163488;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-#content .wallpaper-detail :is(.wallpaper-icon-action,.wallpaper-detail-back) { width: 40px; height: 40px; }
-#content .wallpaper-detail .wallpaper-icon-action.delete { color: #b11322; }
-#content .wallpaper-detail-info { height: auto; justify-content: center; gap: 5px; }
-#content .wallpaper-detail-title { font-weight: 800; font-size: 19px; line-height: 1.2; color: var(--lume-text); }
-#content .wallpaper-detail-meta :is(span,strong) { color: #364c70; font-size: 14px; font-weight: 600; }
-#content .wallpaper-detail-meta svg { width: 14px; }
-#content .wallpaper-apply {
-  height: 42px;
-  font-size: 17px;
-  font-weight: 750;
-  border-radius: 5px;
-  box-shadow: inset 0 2px 0 #fff8,0 2px 3px #00164477;
-}
-#content .wallpaper-apply.is-cancel { background: var(--key-red); border-color: #951022; }
+#content .wallpaper-detail .wallpaper-detail-bar::before,
+#content .wallpaper-detail-target-menu,
 #content .wallpaper-info-sidebar {
-  inset: 22px 22px auto auto;
-  max-height: calc(100% - 144px);
-  width: min(390px,calc(100% - 44px));
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  color: #1d1d1f;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.04);
+  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+}
+#content .wallpaper-detail :is(.wallpaper-icon-action, .wallpaper-detail-back) {
+  width: 36px;
+  height: 36px;
+  color: #1d1d1f;
+  background: transparent;
+  border-radius: 50%;
+}
+#content .wallpaper-detail :is(.wallpaper-icon-action, .wallpaper-detail-back):hover { background: rgba(0, 0, 0, 0.06); }
+#content .wallpaper-detail .wallpaper-icon-action.delete { color: #ff3b30; }
+#content .wallpaper-detail .wallpaper-icon-action.settings[aria-expanded="true"] { color: #007aff; background: rgba(0, 122, 255, 0.12); }
+#content .wallpaper-detail-info { height: auto; justify-content: center; gap: 3px; }
+#content .wallpaper-detail-title { font-weight: 600; font-size: 15px; line-height: 1.25; color: #1d1d1f; }
+#content .wallpaper-detail-meta :is(span, strong) { color: #6e6e73; font-size: 12px; font-weight: 400; }
+#content .wallpaper-detail-meta svg { width: 12px; }
+#content .wallpaper-apply {
+  height: 38px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 999px;
+  color: #ffffff;
+  background: #007aff;
+  box-shadow: none;
+}
+#content .wallpaper-apply:hover:not(:disabled) { background: #0071e3; filter: none; }
+#content .wallpaper-apply.is-cancel { color: #ff3b30; background: rgba(255, 59, 48, 0.12); border: 0; }
+#content .wallpaper-apply.is-cancel:hover:not(:disabled) { background: rgba(255, 59, 48, 0.18); }
+#content .wallpaper-info-sidebar {
+  inset: 20px 20px auto auto;
+  max-height: calc(100% - 140px);
+  width: min(360px, calc(100% - 40px));
   padding: 8px;
+  border-radius: 16px;
+  color: #1d1d1f;
+  background: rgba(255, 255, 255, 0.9);
+}
+#content .wallpaper-info-thumbnail { border-radius: 10px; }
+#content .wallpaper-info-overlay h3 { text-shadow: none; }
+#content .wallpaper-detail-target-menu {
+  border-radius: 12px;
+  padding: 6px;
+}
+#content .wallpaper-detail-target-menu button {
+  color: #1d1d1f;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  min-height: 34px;
+}
+#content .wallpaper-detail-target-menu button:hover { color: #1d1d1f; background: rgba(0, 0, 0, 0.05); }
+#content .wallpaper-detail-target-menu button.is-cancel { color: #ff3b30; background: rgba(255, 59, 48, 0.1); }
+#content .wallpaper-detail-target-menu button.is-cancel:hover { background: rgba(255, 59, 48, 0.16); }
+#content .wallpaper-detail-notice:not(:empty) {
+  background: rgba(29, 29, 31, 0.88);
+  color: #ffffff;
+  padding: 8px 14px;
+  font-size: 13px;
   border-radius: 10px;
 }
-#content .wallpaper-info-thumbnail { border-radius: 5px; }
-#content .wallpaper-detail-target-menu { border-radius: 8px; }
-#content .wallpaper-detail-target-menu button { color: var(--lume-text); font-size: 16px; border-radius: 5px; min-height: 40px; }
-#content .wallpaper-detail-target-menu button.is-cancel { color: #a21022; }
-#content .wallpaper-detail-target-menu button:hover { color: white; background: var(--key-blue); }
-#content .wallpaper-detail-notice:not(:empty) { background: var(--carbon); color: white; padding: 10px 18px; font-size: 16px; border-radius: 5px; }
-#content .wallpaper-preview-button { background: var(--key-blue); color: white; box-shadow: var(--key-shadow); border: 2px solid white; }
+#content .wallpaper-preview-button {
+  background: rgba(255, 255, 255, 0.86);
+  color: #1d1d1f;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
 @media (max-width: 1180px) {
-  .library-tools { right: 21%; gap: 12px; }
-  .library-tools .wallpaper-select { width: 168px; }
-  .library-tools .wallpaper-select-trigger { font-size: 15px; }
-  #content .wallpaper-library .banner-art { max-width: 24%; object-fit: contain; }
+  .library-tools { gap: 10px; }
+  .library-tools .wallpaper-select { width: 150px; }
+  .library-tools .wallpaper-select-trigger { font-size: 13px; }
+}
+@media (max-width: 1020px) {
+  #content .WallpaperLibraryLayout, #content .SearchResultsLayout { padding: 48px 28px 20px; }
 }
 @media (max-width: 950px) {
-  .library-tools { left: 41%; right: 4%; justify-content: flex-end; }
-  #content .wallpaper-library .banner-art { display: none; }
   #content .wallpaper-pagination { gap: 10px; }
-  #content .wallpaper-page-list { flex-wrap: wrap; }
-  #content .wallpaper-card .CardMeta { font-size: 12px; bottom: 6px; }
-  #content .wallpaper-card .CardTitle { padding: 26px 12px 21px; font-size: 15px; }
-  #content .wallpaper-import-card { gap: 4px; font-size: 16px; }
+  #content .wallpaper-card .CardMeta { font-size: 11px; bottom: 7px; }
+  #content .wallpaper-card .CardTitle { padding: 24px 12px 20px; font-size: 13px; }
+  #content .wallpaper-import-card { gap: 8px; font-size: 13px; }
   #content .search-module-group .Description { display: none; }
 }
-@media (max-width: 740px) {
-  #content .wallpaper-library .management-page-head { height: auto; }
-  #content .wallpaper-library .banner-frame { height: 16vw; }
-  #content .wallpaper-library .banner-art { display: block; max-width: 47%; }
-  .library-tools { position: static; justify-content: space-between; padding: calc(16vw + 10px) 5px 4px; }
-  .library-tools .management-result-count { color: var(--lume-text); text-shadow: none; }
-  #content .wallpaper-card { min-height: 98px; }
-  #content .wallpaper-page-list { gap: 6px; }
-  #content .wallpaper-pagination .wallpaper-page-button { padding-inline: 8px; min-width: 34px; height: 34px; }
+@media (max-width: 760px) {
+  #content .WallpaperLibraryLayout, #content .SearchResultsLayout { padding: 46px 16px 16px; }
+  #content .management-page-head { align-items: flex-start; }
+  #content .library-tools { justify-content: flex-start; }
+  #content .wallpaper-page-list { gap: 6px; flex-wrap: wrap; }
+  #content .wallpaper-pagination .wallpaper-page-button { padding-inline: 9px; min-width: 32px; height: 32px; }
   #content .wallpaper-detail .wallpaper-detail-bar {
-    grid-template-columns: 40px minmax(0,1fr) 40px 40px;
+    grid-template-columns: 36px minmax(0, 1fr) 36px 36px;
     grid-template-areas: "back info remove settings" "actions actions actions actions";
     gap: 10px;
   }
-  #content .wallpaper-detail :is(.wallpaper-detail-actions,.wallpaper-detail-apply-wrap,.wallpaper-apply) { width: 100%; }
+  #content .wallpaper-detail :is(.wallpaper-detail-actions, .wallpaper-detail-apply-wrap, .wallpaper-apply) { width: 100%; }
+  #content .wallpaper-info-sidebar { width: calc(100% - 32px); max-height: calc(100% - 170px); inset: 16px 16px auto auto; }
 }

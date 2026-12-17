@@ -122,6 +122,9 @@ export function reduce(state, event) {
       if (state.view === "search") return state;
       return {...state,wallpaperBrowse:{...state.wallpaperBrowse,local:{...state.wallpaperBrowse.local,page:event.page}}};
     }
+    case "search":
+      return state.view === "search" && typeof event.query === "string"
+        ? { ...state, query: event.query } : state;
     case "navigate":
       if(event.view==="musicDesktop"&&state.view==="musicDesktop")return state;
       return views.includes(event.view)

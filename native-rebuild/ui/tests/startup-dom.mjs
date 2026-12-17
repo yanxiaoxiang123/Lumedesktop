@@ -37,7 +37,9 @@ export function installStartupBrowserApis(view) {
     const readyCount = () => commands.filter(message => message === "v1|ready").length;
     await flushMicrotasks();
     assert.equal(readyCount(), 0, "ready waits for the initial fonts");
-    assert.deepEqual(decoded, [], "an empty wallpaper library does not decode bundled or remote covers");
+    const expectedArt = ["hero", "controls", "controls", "controls", "controls", "skyline"]
+      .map(name => new URL("assets/manager-y2k/" + name + ".webp", view.document.baseURI).href);
+    assert.deepEqual(decoded, expectedArt, "ready waits for all manager art and no wallpaper covers");
     assert.equal(view.document.querySelectorAll(".wallpaper-detail img, .wallpaper-card img").length, 0,
       "startup does not decode wallpaper covers before the library arrives");
     for (const page of ["wallpaperLocal","desktopBeauty","widgets","applicationSettings"])

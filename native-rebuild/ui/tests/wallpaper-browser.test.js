@@ -87,10 +87,11 @@ test("my wallpapers browser commands, snapshot updates and preview cleanup",{ski
       HTMLMediaElement.prototype.load=function(){};
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await page.waitForSelector('.lume-sidebar [data-view="wallpaperLocal"]');
+    await page.waitForFunction(()=>window.wallpaperCommands.includes("v1|ready"));
     assert.equal(await page.locator('.lume-nav-link.is-active').getAttribute('data-view'),'desktopBeauty','default page is desktop styles');
-    await page.locator('.lume-sidebar [data-view="wallpaperLocal"]').click();
+    await page.locator('.lume-tabs [data-view="wallpaperLocal"]').click();
     await page.waitForSelector('[data-wallpaper-library]');
+    await page.locator('.wallpaper-card[data-wallpaper-id="local-1"]').waitFor({timeout:5000});
     assert.equal(await page.locator('.wallpaper-card[data-wallpaper-id="local-1"]').count(),1);
     assert.equal(await page.locator('.wallpaper-card.wallpaper-import-card').count(),1);
     await page.locator('.wallpaper-card[data-wallpaper-id="local-1"]').click();

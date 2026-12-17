@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { isWindowDragTarget } from "../window-interaction.js";
 import { catalog, library, search, wallpaperDetail } from "../pages.js";
 import { initialState } from "../state.js";
+import { searchBox } from "../management.js";
 import { settingsFrame } from "../settings-frame.js";
 
 // Like dom-integration.mjs, reuse an external development dependency, never a
@@ -74,11 +75,10 @@ for (const widgets of [false, true]) {
   domTest(`${widgets ? "widget" : "module"} catalog margins drag but cards and their scrolling grid do not`, (t) => {
     const { root } = mount(t, catalog(initialState(), widgets));
     expectTargets(root, [
-      ".ExperienceRoot", ".MarketShell", ".DesktopBeautyLayout",
-      ...(widgets ? [".list-back"] : [".ModuleToolbar", ".toolbar-side"]),
+      ".ExperienceRoot", ".management-layout", ".management-page-head", ".management-groups",
     ], true);
     expectTargets(root, [
-      ".CardGrid", ".Card", ".OpenButton", ".Title", ".Description", ".Toggle",
+      ".management-list", ".management-row__settings", ".Card", ".OpenButton", ".Title", ".Description", ".Toggle",
     ], false);
   });
 }
@@ -88,7 +88,7 @@ for (const view of ["wallpaperLocal"]) {
     const { root } = mount(t, library(wallpaperState(view)));
     expectTargets(root, [
       ".ExperienceRoot", ".MarketShell", ".WallpaperLibraryLayout",
-      ".ModuleToolbar", ".toolbar-side", ".wallpaper-library-footer",
+      ".management-page-head", ".wallpaper-library-footer",
     ], true);
     expectTargets(root, [
       ".wallpaper-select", ".wallpaper-select-trigger span", ".wallpaper-select-menu",
@@ -100,13 +100,16 @@ for (const view of ["wallpaperLocal"]) {
 }
 
 domTest("search margins and header gaps drag without claiming results or the search field", (t) => {
-  const { root } = mount(t, search(wallpaperState("search")));
+  const { root, document } = mount(t, search(wallpaperState("search")));
+  document.querySelector("#titlebar").innerHTML = searchBox();
   expectTargets(root, [
     ".ExperienceRoot", ".MarketShell", ".SearchResultsLayout", ".SearchResultsHead",
   ], true);
   expectTargets(root, [
-    ".wallpaper-grid", ".wallpaper-card", ".ModuleSearch", ".ModuleSearch svg",
-    ".SearchInput", ".wallpaper-pagination", ".availability",
+    ".wallpaper-grid", ".wallpaper-card", ".NavigationBackButton", ".availability",
+  ], false);
+  expectTargets(document, [
+    ".ModuleSearch", ".ModuleSearch svg", ".SearchInput", ".SearchSubmit", ".SearchClear",
   ], false);
 });
 

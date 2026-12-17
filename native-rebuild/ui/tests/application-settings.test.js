@@ -45,7 +45,7 @@ test('设置 DOM 的保存状态、语言、返回与本地诊断回归',t=>{
   assert.equal(result.status,0,result.stdout+result.stderr);
   t.diagnostic(result.stdout.trim());
 });
-test('真实浏览器验证标题栏鼠标退出、无账号入口及五种尺寸设置页面',{
+test('真实浏览器验证标题栏、设置布局和界面缩放',{
   skip:process.env.LUME_UI_BROWSER_TESTS!=='1',
 },()=>{
   const playwright=process.env.LUME_PLAYWRIGHT_DIR ||

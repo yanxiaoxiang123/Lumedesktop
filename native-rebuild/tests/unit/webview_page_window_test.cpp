@@ -145,21 +145,24 @@ void CALLBACK CaptureFirstVisible(HWND,UINT,UINT_PTR id,DWORD) {
     }
     KillTimer(nullptr,id);firstSampleTimer=0;
     firstVisiblePixels=sample;
-    // Desktop styles uses dark neutral panels and light labels. Require both
-    // content and background in the first frame, rejecting flat loading fills.
-    unsigned panels=0, labels=0;
+    // Reject a flat loading fill. Require both banner colours, silver panels
+    // and dark ink together on the first visible frame.
+    unsigned silver=0, red=0, blue=0, ink=0;
     for(const auto pixel:firstVisiblePixels) {
-        const int low=std::min({GetRValue(pixel),GetGValue(pixel),GetBValue(pixel)});
-        const int high=std::max({GetRValue(pixel),GetGValue(pixel),GetBValue(pixel)});
-        if(low>=12&&high<=55&&high-low<18)++panels;
-        if(low>90&&high-low<45)++labels;
+        // The 32-bit BI_RGB DIB stores B,G,R,X, unlike a Win32 COLORREF.
+        const int r=(pixel>>16)&255, g=(pixel>>8)&255, b=pixel&255;
+        if(std::min({r,g,b})>=168&&std::max({r,g,b})-std::min({r,g,b})<60)++silver;
+        if(r>128&&r>g+65&&r>b+65)++red;
+        if(b>128&&b>r+65&&b>g+36)++blue;
+        if(r<60&&g<78&&b<115&&b>r+12)++ink;
     }
-    const double panelFraction=firstVisiblePixels.empty()?0:panels/static_cast<double>(firstVisiblePixels.size());
-    firstVisibleManager=IsWindowVisible(target)&&corner_test::Unoccluded(target,bounds)&&panelFraction>.60&&labels>=3;
+    const double total=static_cast<double>(firstVisiblePixels.size());
+    firstVisibleManager=IsWindowVisible(target)&&corner_test::Unoccluded(target,bounds)&&
+        silver>total*.20&&red>total*.045&&blue>total*.045&&ink>total*.02;
     corner_test::Diagnose(target,nullptr,bounds,-1,"first-visible.bmp");
     std::cout<<"first visible compositor sample delayMs="<<(sampleTick-firstShowTick)
         <<" precedingDesktopFrames="<<precedingDesktopFrames
-        <<" panelFraction="<<panelFraction<<" labelSamples="<<labels<<" ready="<<readyMessages
+        <<" silver="<<silver<<" red="<<red<<" blue="<<blue<<" ink="<<ink<<" ready="<<readyMessages
         <<" manager="<<firstVisibleManager<<'\n';
 }
 LRESULT CALLBACK ObserveFirstShow(int code,WPARAM wp,LPARAM lp) {
@@ -243,10 +246,8 @@ void CALLBACK CloseVerificationWindow(HWND, UINT, UINT_PTR id, DWORD) {
         DwmFlush();
         const auto settled=SampleManager(target);
         const double changedFraction=ChangedFraction(settled,firstVisiblePixels);
-        // The light-manager case deliberately applies a settings snapshot after
-        // Ready; its titlebar can change colour before the corner sample.
-        // Default mode still verifies an unchanged first manager frame.
-        if(changedFraction>.02&&!lightManager)firstVisibleManager=false;
+        // A legacy theme snapshot must not change the management surface.
+        if(changedFraction>.02)firstVisibleManager=false;
         std::cout<<"first visible versus settled manager changedFraction="<<changedFraction<<'\n';
         // A normal HWND_TOP cannot establish a screen-sampling fixture over
         // a topmost notification/tool window. Keep that regression reproducible.
@@ -321,8 +322,10 @@ int main(int argc,char** argv) {
         return std::wstring(L"{\"version\":1,\"type\":\"settings\",\"clock\":{\"enabled\":false,\"style\":\"mond\"},\"saved\":true}");
     },true,LR"JS(
       (async()=>{
-        const ready=()=>document.querySelector('.lume-sidebar [data-view="desktopBeauty"][aria-current="page"]') &&
-          document.querySelector('[data-management-item="taskbar"]') && document.querySelector('[data-management-item="dock"]');
+        const ready=()=>document.querySelector('.lume-tabs [data-view="desktopBeauty"][aria-current="page"]') &&
+          document.querySelectorAll('.desktop-catalog [data-management-item]').length===4 &&
+          document.querySelector('.banner-large img')?.naturalWidth>0 &&
+          document.querySelector('.manager-skyline img')?.naturalWidth>0;
         for(let frame=0;frame<60&&!ready();++frame)await new Promise(requestAnimationFrame);
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         chrome.webview.postMessage({scope:'surface-probe',desktopStyles:!!ready(),theme:document.documentElement.dataset.uiTheme,

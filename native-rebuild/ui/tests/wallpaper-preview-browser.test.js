@@ -55,8 +55,8 @@ test('local wallpaper detail preview loops, pauses on hide and releases its medi
         }}};
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await page.waitForSelector('.lume-sidebar [data-view="wallpaperLocal"]');
-    await page.locator('.lume-sidebar [data-view="wallpaperLocal"]').click();
+    await page.waitForFunction(()=>window.previewCommands.includes('v1|ready'));
+    await page.locator('.lume-tabs [data-view="wallpaperLocal"]').click();
     await page.locator('.wallpaper-card[data-wallpaper-id="preview-flow"]').click();
     await page.waitForFunction(()=>document.querySelector('.wallpaper-preview-video')?.dataset.ready==='true');
     assert.match(await page.locator('video').getAttribute('src'),/preview\.mp4$/);

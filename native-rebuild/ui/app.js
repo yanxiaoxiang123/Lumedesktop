@@ -14,6 +14,7 @@ import { mountTitlebar } from "./titlebar.js";
 import {
   catalog,
   syncMusicDesktopControls,
+  syncManagementRows,
   library,
   search,
   wallpaperDetail,
@@ -49,7 +50,7 @@ import { createWallpaperScrollMemory } from "./wallpaper-navigation.js";
 import { createNoticeController } from "./notice.js";
 import { setLanguage, t } from "./localization.js";
 import { DIAGNOSTICS_ENABLED, createDiagnosticsRecorder, buildDiagnosticReport, diagnosticReportText } from "./diagnostics.js";
-import { primaryShell } from "./management.js";
+import { desktopVersion } from "./management.js";
 const bridge = createBridge();
 const diagnosticsRecorder = createDiagnosticsRecorder({enabled:DIAGNOSTICS_ENABLED});
 const announcedDiagnosticMismatches=new Set();
@@ -63,7 +64,7 @@ const diagnostics = {
   },
   buildReport: options => buildDiagnosticReport({
     ...options,
-    version: "1.1.7",
+    version: desktopVersion,
     events: diagnosticsRecorder.list(),
     health: diagnosticsRecorder.health(),
     native: diagnosticsRecorder.native(),
@@ -148,6 +149,7 @@ function ensureComponentSettings() {
         root: content,
         showNotice,
         afterSync: (scope, nextState) => {
+          syncManagementRows(content, nextState, scope);
           if (scope === "dock" || scope === "all") dockSummonShortcut.sync();
           if (scope === "all") syncWallpaperControls(content, nextState, wallpaperPreview.playing);
           unmountChoice.refresh();
@@ -201,7 +203,24 @@ const titlebar = mountTitlebar(
   document.querySelector("#titlebar"),
   bridge,
   notify,
-  { onSettings: showApplicationSettings },
+  {
+    onSettings() {
+      notices.dismiss();
+      if (state.view !== "applicationSettings") showApplicationSettings();
+    },
+    onNavigate(view) {
+      if (state.view === view) return;
+      notices.dismiss();
+      tab = "settings";
+      dispatch({ type: "navigate", view });
+    },
+    onSearch(query) {
+      notices.dismiss();
+      if (state.view === "wallpaperLocal") dispatch({ type: "wallpaper-filter", query });
+      else if (state.view === "search") dispatch({ type: "search", query });
+      else dispatch({ type: "navigate", view: "search", query });
+    },
+  },
 );
 function applyLanguage(language) {
   const next = ["zh-CN", "zh-TW", "en"].includes(language) ? language : "zh-CN";
@@ -259,6 +278,7 @@ function dispatch(event) {
   if((event.type==='host'&&event.message.type==='dynamicIsland-state') ||
      (['request','unavailable'].includes(event.type)&&event.scope==='dynamicIsland')) {
     syncIslandControls(content,state);
+    syncManagementRows(content, state, "dynamicIsland");
     if(['error','unavailable','recovered'].includes(state.dynamicIslandStatus) &&
       !content.querySelector('[data-settings-scope="dynamicIsland"]'))showNotice(islandStatus(state));
     return;
@@ -314,16 +334,18 @@ function render() {
     ? {selectionId:previewItem.id,wantsPlay:true,failed:false} : null;
   app.classList.toggle("fullscreen", state.fullscreen);
   titlebar.update(state.fullscreen);
+  titlebar.setPage(state.view, state.view === "wallpaperLocal" ? state.wallpaperBrowse.local.query :
+    state.view === "search" ? state.query : "");
   switch (state.view) {
     case "applicationSettings":
       if (applicationSettings) applicationSettings.show(applicationSettingsSection);
       else content.innerHTML = `<div class="management-layout"><p class="management-page-head">${t("正在打开应用设置…","Opening app settings…")}</p></div>`;
       break;
     case "desktopBeauty":
-      content.innerHTML = primaryShell(state,catalog(state, false));
+      content.innerHTML = catalog(state, false);
       break;
     case "widgets":
-      content.innerHTML = primaryShell(state,catalog({...state,musicDesktop:musicDesktopState}, true));
+      content.innerHTML = catalog({...state,musicDesktop:musicDesktopState}, true);
       break;
     case "dynamicIsland":
       if (!componentSettings) { showComponentSettingsLoading(); break; }
@@ -333,10 +355,10 @@ function render() {
       content.innerHTML = musicDesktopPage(musicDesktopState,tab);
       break;
     case "wallpaperLocal":
-      content.innerHTML = primaryShell(state,library(state));
+      content.innerHTML = library(state);
       break;
     case "search":
-      content.innerHTML = primaryShell(state,search({...state,musicDesktop:musicDesktopState}));
+      content.innerHTML = search({...state,musicDesktop:musicDesktopState});
       break;
     case "wallpaperDetail":
       content.innerHTML = wallpaperDetail(state);
@@ -619,16 +641,7 @@ content.addEventListener("click", (event) => {
   } else if (componentCommands.action(button.dataset.action)) return;
   else if (button.dataset.action === "music-toggle" || button.dataset.musicAction === "desktop-enabled")
     musicDesktopController.setEnabled(!musicDesktopState.enabled);
-  else if (button.dataset.action === "clear") {
-    const input = button.closest("form").querySelector("input");
-    input.value = "";
-    input.focus();
-    button.hidden = true;
-    if (state.view==="wallpaperLocal") {
-      dispatch({type:"wallpaper-filter",query:""});
-      content.querySelector(".SearchInput")?.focus();
-    }
-  } else if (button.dataset.tab) {
+  else if (button.dataset.tab) {
     tab = button.dataset.tab;
     render();
     if(state.view==='dynamicIsland'&&tab==='notifications')sendIslandNotificationCommand({version:1,scope:'island-notifications',action:'snapshot'});
@@ -650,8 +663,8 @@ document.addEventListener("click",event=>{
 document.addEventListener("keydown",event=>{
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k") {
     event.preventDefault();
-    if(state.view==="search")content.querySelector(".SearchInput")?.focus();
-    else dispatch({type:"navigate",view:"search"});
+    if (state.view !== "search") dispatch({type:"navigate",view:"search"});
+    titlebar.focusSearch();
     return;
   }
   if (state.view!=="wallpaperDetail" || !state.wallpaperPanel) return;
@@ -675,16 +688,6 @@ content.addEventListener("input", (event) => {
     return;
   }
   if(componentCommands.input(event.target))return;
-  if (event.target.matches(".SearchInput"))
-    event.target.closest("form").querySelector(".SearchClear").hidden =
-      !event.target.value;
-});
-content.addEventListener("submit", (event) => {
-  if (!event.target.matches(".ModuleSearch")) return;
-  event.preventDefault();
-  const query = event.target.querySelector("input").value.trim();
-  if (state.view==="wallpaperLocal") dispatch({type:"wallpaper-filter",query});
-  else if (query) dispatch({ type: "navigate", view: "search", query });
 });
 content.addEventListener("change", (event) => {
   if(event.target.id==='dock-edge'){

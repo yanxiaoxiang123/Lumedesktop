@@ -1,5 +1,6 @@
 import {titlebarBackIcon} from './dom.js';
 import {syncSettingsControlBusy,syncSettingsPending} from './settings-frame.js';
+import {desktopVersion,pageBanner} from './management.js';
 import {LUME_LOGO} from './lume-brand.js';
 import {validApplicationSettingsState} from './application-settings-protocol.js';
 import {DIAGNOSTICS_ENABLED} from './diagnostics.js';
@@ -15,7 +16,7 @@ const defaultPerformanceSettings={fullscreenBehavior:'pause',focusBehavior:'igno
   displayPausePolicy:'per-display',algorithm:'grid'};
 const text={
   'zh-CN':{
-    settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',autostart:'开机启动',diagnostics:'诊断与维护',support:'本地诊断报告',about:'关于',agreement:'用户协议',
+    appSettings:'应用设置',settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',autostart:'开机启动',diagnostics:'诊断与维护',support:'本地诊断报告',about:'关于',agreement:'用户协议',
     supportDescription:'查看启动自检结果和运行日志，或将诊断报告保存到桌面。',
     supportPrivacy:'报告包含系统、显卡、组件状态、运行日志和崩溃记录。报告仅保存在本机，分享前请检查内容。',
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
@@ -65,7 +66,7 @@ const text={
     diagnosticClearConfirm:'确定清除问题记录和运行事件吗？',
   },
   en:{
-    settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',autostart:'Startup',diagnostics:'Diagnostics & maintenance',support:'Local reports',about:'About',agreement:'User agreement',
+    appSettings:'App settings',settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',autostart:'Startup',diagnostics:'Diagnostics & maintenance',support:'Local reports',about:'About',agreement:'User agreement',
     supportDescription:'Review startup checks and runtime logs or save a diagnostic report to your desktop.',
     supportPrivacy:'Reports include system and graphics information, component states, runtime logs and crash records. Review the local file before sharing it.',
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
@@ -155,8 +156,10 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   diagnostics=null,getDiagnosticsContext=()=>({})}={}) {
   const doc=host.ownerDocument,root=doc.createElement('div');
   root.className='application-settings';root.dataset.applicationSettings='';
-  root.innerHTML=`<button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-settings-back>${titlebarBackIcon}</button><aside class="application-settings__nav settings-side-nav"><div class="application-settings__title-row">
-    ${LUME_LOGO}<strong>Lume</strong><span data-settings-text="settings"></span></div>
+  root.innerHTML=`${pageBanner(text['zh-CN'].appSettings)}
+    <aside class="application-settings__nav settings-side-nav"><div class="application-settings__title-row">
+    <button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-settings-back>${titlebarBackIcon}</button>
+    <strong data-settings-text="categories"></strong></div>
     <nav class="settings-side-nav__links">${sections.map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span class="settings-side-nav__label" data-settings-text="${section}"></span></button>`).join('')}</nav></aside>
     <section class="application-settings__content"><h1 data-settings-heading></h1>
     <div class="application-settings__body"><div class="application-settings__panel" data-settings-panel="general">
@@ -183,7 +186,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <button type="button" class="application-settings__path-button" data-settings-action="chooseWallpaperDirectory" data-settings-text="changeFolder"></button></div>
     <p class="application-settings__description" data-settings-text="wallpaperFolderDescription"></p></div></div></div>
     <div class="application-settings__panel" data-settings-panel="performance" hidden>
-    <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="performance"></div>
+    <div class="application-settings__diagnostics-intro">
     <p class="application-settings__description" data-settings-text="performanceDescription"></p></div>
     <div class="application-settings__fields">
     ${['fullscreenBehavior','focusBehavior','batteryBehavior','powerSaverBehavior','remoteDesktopBehavior'].map((key,index)=>{
@@ -196,7 +199,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <label class="application-settings__field"><span class="application-settings__label" data-settings-text="pauseAlgorithm"></span><select data-performance-setting="algorithm"><option value="foreground" data-settings-text="algorithmForeground"></option><option value="all" data-settings-text="algorithmAll"></option><option value="grid" data-settings-text="algorithmGrid"></option></select></label>
     </div></div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="support" hidden>
-    <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="support"></div>
+    <div class="application-settings__diagnostics-intro">
     <p class="application-settings__description" data-settings-text="supportDescription"></p>
     <p class="application-settings__privacy" data-settings-text="supportPrivacy"></p></div>
     <div class="application-settings__diagnostics-actions">
@@ -226,7 +229,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     </div>
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
     <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">LumeDesktop</div>
-    <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.7</div>
+    <div class="application-settings__version"><span data-settings-text="version"></span> ${desktopVersion}</div>
     </div>
     <div class="application-settings__copyright">Copyright 2026 LumeDesktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
     <p class="application-settings__message" data-settings-message role="status" aria-live="polite"></p></section>`;
@@ -257,6 +260,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     root.querySelector('nav').setAttribute('aria-label',t.categories);
     root.querySelectorAll('[data-settings-text]').forEach(e=>{e.textContent=t[e.dataset.settingsText];});
     root.querySelectorAll('[data-settings-placeholder]').forEach(e=>{e.placeholder=t[e.dataset.settingsPlaceholder];});
+    $('.management-page-head h1').textContent=t.appSettings;
     $('[data-settings-heading]').textContent=t[section];
     $('[data-settings-back]').title=t.back;$('[data-settings-back]').setAttribute('aria-label',t.back);
     root.querySelectorAll('button[data-settings-section]').forEach(button=>{

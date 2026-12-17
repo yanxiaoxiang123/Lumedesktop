@@ -75,11 +75,11 @@ try {
   change('[data-setting="language"]','en');
   assert.deepEqual(commands.at(-1),['language',{value:'en'}]);
   assert.equal(find('[data-settings-heading]').textContent,'General');
-  assert.equal(document.querySelector('[data-titlebar-settings]').title,'Settings');
+  assert.equal(document.querySelector('[data-titlebar-settings]').title,'App settings');
   controller.handleMessage(snapshot(11,{language:'zh-CN',
     performanceSettings:performanceSettings({fullscreenBehavior:'ignore'}),error:'preferences-save'}));
   assert.equal(find('[data-settings-heading]').textContent,'通用');
-  assert.equal(document.querySelector('[data-titlebar-settings]').title,'设置');
+  assert.equal(document.querySelector('[data-titlebar-settings]').title,'应用设置');
   change('[data-setting="language"]','en');
   controller.handleMessage(snapshot(12,{language:'en',
     performanceSettings:performanceSettings({fullscreenBehavior:'ignore'})}));

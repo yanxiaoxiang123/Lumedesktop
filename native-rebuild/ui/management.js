@@ -1,32 +1,36 @@
-import { LUME_LOGO } from "./lume-brand.js";
 import { modules, widgets, localizedItem } from "./catalog.js";
 import { escapeHTML as h } from "./dom.js";
 import { t } from "./localization.js";
+import { GEAR_ICON_PATH } from "./icons.js";
 
-const iconPaths = {
-  wallpaperLocal: '<path d="M4 7.5h6l2-2h8v13H4z"/><path d="M8 11.5h8M12 11.5v5m-2-2 2 2 2-2"/>',
-  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
-  desktopBeauty: '<path d="M4 5h16v11H4zM8 20h8m-4-4v4"/><path d="m8.5 11 2.2-2.2 2 2 2.8-3"/>',
-  widgets: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><path d="M14 17h6m-3-3v6"/>',
-  applicationSettings: '<path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
-  taskbar: '<path d="M3 5h18v14H3zM3 15h18"/><path d="M7 17.5h.01m3 0h.01m3 0h.01"/>',
-  icons: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="m17 13 3 3m0-3-3 3"/>',
-  dock: '<rect x="3" y="5" width="18" height="5" rx="2"/><path d="M4 17h16m-13-3v3m5-3v3m5-3v3"/>',
-  dynamicIsland: '<rect x="4" y="7" width="16" height="10" rx="5"/><circle cx="16" cy="12" r="1.5"/><path d="M8 12h3"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
-  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/><path d="M8 14h2m4 0h2m-8 3h2m4 0h2"/>',
-  weather: '<path d="M8 18h9a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 8 18Z"/>',
-  todayTodo: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="m8 10 1.5 1.5L12 9m-4 7 1.5 1.5L12 15"/>',
-  almanac: '<path d="M5 4h14v17H5z"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',
-  pomodoro: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 3h6"/>',
-  moments: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m5 16 4.5-4.5 3.5 3 2.5-2.5 3.5 3.5"/><circle cx="8" cy="9" r="1.2"/>',
-  countdown: '<path d="M6 3h12M6 21h12M8 3c0 4 2 6 4 9-2 3-4 5-4 9m8-18c0 4-2 6-4 9 2 3 4 5 4 9"/>',
-  performance: '<path d="M4 17a9 9 0 1 1 16 0"/><path d="m12 13 4-4"/><circle cx="12" cy="13" r="1.5"/>',
-  music: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
-  spectrum: '<path d="M4 14v-4m4 7V7m4 10V5m4 11V8m4 6v-4"/>',
-  organizer: '<path d="M4 7h16v13H4zM3 7l2-3h6l2 3"/><path d="M9 12h6m-6 3h4"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/>',
+export const desktopVersion = "1.1.7";
+
+// Centres in the two transparent atlases. Reserve a square viewport per icon
+// so decoding an image can never shift the row's hit targets.
+const controls = {
+  taskbar:[321,341], icons:[325,926], dock:[915,346], dynamicIsland:[900,931],
 };
+const widgetIcons = {
+  clock:[205,209], calendar:[544,210], weather:[887,209], todayTodo:[1245,206],
+  almanac:[199,557], pomodoro:[545,547], countdown:[892,545], moments:[1252,547],
+  music:[187,881], spectrum:[543,880], performance:[891,876], organizer:[1251,883],
+};
+
+export function managementIcon(name) {
+  if (name === "settings") return `<svg class="management-icon" viewBox="-8 -20 528 552" fill="currentColor" aria-hidden="true"><path d="${GEAR_ICON_PATH}"/></svg>`;
+  const centre = controls[name] || widgetIcons[name];
+  if (centre) {
+    const [atlas, width, height, size] = controls[name]
+      ? ["controls", 1254, 1254, 500] : ["widgets", 1448, 1086, 332];
+    const percent = (value, span) => (100 * value / span).toFixed(2) + "%";
+    return `<img src="assets/manager-y2k/${atlas}.webp" alt="" draggable="false"
+      style="width:${percent(width, size)};transform:translate(-${percent(centre[0], width)},-${percent(centre[1], height)})">`;
+  }
+  const path = name === "search"
+    ? '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>'
+    : '<path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 3h6m-3-3v6"/>';
+  return `<svg class="management-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
 
 const moduleGroups = {
   desktopBeauty: [
@@ -40,25 +44,6 @@ const moduleGroups = {
   ],
 };
 
-const navGroups = [
-  ["browse", "浏览", "Browse", [
-    ["wallpaperLocal", "我的壁纸", "My wallpapers"],
-  ]],
-  ["desktop", "桌面", "Desktop", [
-    ["desktopBeauty", "桌面美化", "Desktop styles"],
-    ["widgets", "桌面组件", "Desktop widgets"],
-  ]],
-];
-
-export function managementIcon(name, { size = 20, className = "" } = {}) {
-  const paths = iconPaths[name] || iconPaths.applicationSettings;
-  return `<svg class="management-icon${className ? ` ${h(className)}` : ""}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-}
-
-export function managementPresentation(id) {
-  return { id, icon: iconPaths[id] ? id : "applicationSettings" };
-}
-
 export function managementGroups(kind) {
   const source = kind === "widgets" ? widgets : modules;
   const known = new Set();
@@ -68,41 +53,69 @@ export function managementGroups(kind) {
       const item = source.find((candidate) => candidate.id === id);
       if (!item) return [];
       known.add(id);
-      return [{ ...localizedItem(item), presentation: managementPresentation(id) }];
+      return [localizedItem(item)];
     });
     return { key, title: t(title, english), entries };
   }).filter((group) => group.entries.length);
   const remaining = source.filter((item) => !known.has(item.id))
-    .map((item) => ({ ...localizedItem(item), presentation: managementPresentation(item.id) }));
+    .map(localizedItem);
   if (remaining.length) {
     groups.push({ key: "other", title: t("其他", "Other"), entries: remaining });
   }
   return groups;
 }
 
-function navButton(view, label, { active = false, compact = false } = {}) {
-  return `<button type="button" class="lume-nav-link${active ? " is-active" : ""}" data-view="${h(view)}" aria-current="${active ? "page" : "false"}" title="${h(label)}" aria-label="${h(label)}"><span class="lume-nav-link__icon">${managementIcon(view, { size: 20 })}</span><span class="lume-nav-link__label">${h(label)}</span>${compact ? "" : ""}</button>`;
+const destinations = [
+  ["desktopBeauty", "桌面美化", "Desktop styles"],
+  ["wallpaperLocal", "我的壁纸", "My wallpapers"],
+  ["widgets", "桌面组件", "Desktop widgets"],
+  ["applicationSettings", "应用设置", "App settings"],
+];
+
+export function managementSection(view) {
+  if (view === "wallpaperDetail") return "wallpaperLocal";
+  if (view === "musicDesktop" || widgets.some(item => item.id === view)) return "widgets";
+  if (modules.some(item => item.id === view && item.toggle)) return "desktopBeauty";
+  return view;
 }
 
-export function primaryShell(state, pageMarkup) {
-  const active = state.view;
-  return `<div class="lume-workspace" data-lume-primary-shell>
-    <aside class="lume-sidebar" aria-label="${h(t("主导航", "Main navigation"))}">
-      <div class="lume-sidebar__brand" aria-label="Lume">
-        <span class="lume-sidebar__mark">${LUME_LOGO}</span><span class="lume-sidebar__brand-name">Lume</span>
-      </div>
-      ${navButton("search", t("搜索", "Search"), { active: active === "search" })}
-      <nav class="lume-sidebar__nav" aria-label="${h(t("浏览与桌面", "Browse and desktop"))}">
-        ${navGroups.map(([, title, english, items]) => `<section class="lume-nav-group" aria-label="${h(t(title, english))}">
-          <h2 class="lume-nav-group__title">${h(t(title, english))}</h2>
-          ${items.map(([view, label, labelEnglish]) => navButton(view, t(label, labelEnglish), { active: active === view })).join("")}
-        </section>`).join("")}
-      </nav>
-      <div class="lume-sidebar__footer">
-        ${navButton("applicationSettings", t("应用设置", "App settings"), { active: active === "applicationSettings" })}
-      </div>
-    </aside>
-    <div class="lume-stage" aria-label="${h(t("Lume 管理界面", "Lume management"))}">${pageMarkup}</div>
-  </div>`;
+// Mounted once in the window bar. Host snapshots can replace the page while
+// a user is composing a search, without detaching the input or losing focus.
+export function primaryNavigation() {
+  return `<nav class="lume-tabs" aria-label="${t("主导航", "Main navigation")}">
+    ${destinations.map(([view, zh, en]) => `<button type="button" class="lume-nav-link" data-view="${view}"${view === "applicationSettings" ? " data-titlebar-settings" : ""}><span class="lume-nav-link__label">${h(t(zh, en))}</span></button>`).join("")}
+  </nav>`;
 }
 
+export function updateNavigation(root, view, translate) {
+  root.setAttribute("aria-label", translate("主导航", "Main navigation"));
+  const section = managementSection(view);
+  for (const [id, zh, en] of destinations) {
+    const button = root.querySelector(`[data-view="${id}"]`);
+    const label = translate(zh, en);
+    const text = button.querySelector(".lume-nav-link__label");
+    if (text.textContent !== label) text.textContent = label;
+    button.classList.toggle("is-active", section === id);
+    button.setAttribute("aria-current", section === id ? "page" : "false");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+}
+
+export function searchBox() {
+  return `<form class="ModuleSearch" role="search">
+    <button type="submit" class="SearchSubmit">${managementIcon("search")}</button>
+    <input class="SearchInput" name="q" autocomplete="off" spellcheck="false">
+    <button type="button" class="SearchClear" data-action="clear" hidden>×</button>
+  </form>`;
+}
+
+export function pageBanner(title, { large = false, tools = "" } = {}) {
+  return `<header class="management-page-head ${large ? "banner-large" : "banner-short"}">
+    <div class="banner-frame"><div class="banner-face">
+      <img class="banner-art" src="assets/manager-y2k/hero.webp" alt="" draggable="false" fetchpriority="high">
+      <div class="banner-red" aria-hidden="true"></div>
+      <h1>${h(title)}</h1>
+    </div></div>${tools}
+  </header>`;
+}

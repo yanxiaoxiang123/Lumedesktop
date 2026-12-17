@@ -297,9 +297,10 @@ test("only my wallpaper exposes the native drop zone", () => {
   assert.doesNotMatch(detail,/data-wallpaper-drop-zone="local"/);
 });
 
-test("wallpaper import affordance is vertically centered in its card", async () => {
-  const css=await readFile(new URL("../app.css",import.meta.url),"utf8");
-  assert.match(css,/\.wallpaper-import-plus\s*\{[^}]*top:\s*50%[^}]*transform:\s*translate\(-50%,\s*-50%\)/s);
+test("wallpaper import icon and label are centered together in their card", async () => {
+  const css=await readFile(new URL("../manager-library.css",import.meta.url),"utf8");
+  assert.match(css,/\.wallpaper-import-card\s*\{[^}]*display:\s*grid[^}]*align-content:\s*center[^}]*justify-items:\s*center/);
+  assert.match(css,/\.wallpaper-import-plus\s*\{[^}]*position:\s*static[^}]*transform:\s*none/);
 });
 
 test("page drag wiring delegates only blank content surfaces to the native window", async () => {
@@ -323,7 +324,7 @@ test("wallpaper pagination uses the original text controls and page summary", ()
   assert.doesNotMatch(html,/>‹<\/button>|>›<\/button>/);
 });
 
-test("wallpaper filters render dark glass menus with native value hooks", () => {
+test("wallpaper filters retain their menu roles and native value hooks", () => {
   const localHtml=library(reduce(ready(),{type:"navigate",view:"wallpaperLocal"}));
   assert.match(localHtml,/data-wallpaper-select="wallpaper-kind"/);
   assert.match(localHtml,/data-wallpaper-option="wallpaper-kind" data-value="all"/);

@@ -2,80 +2,100 @@ import { escapeHTML as h, back, toggle } from "./dom.js";
 import { modules, widgets, localizedItem } from "./catalog.js";
 import { t } from "./localization.js";
 import { wallpaperCollection, selectedWallpaper,
-  wallpaperPages, wallpaperPageSize, wallpaperBytes, wallpaperNotice, wallpaperError,
+  wallpaperPages, wallpaperBytes, wallpaperNotice, wallpaperError,
   wallpaperThumbnailUrl } from "./wallpapers.js";
 import { searchCatalog, taskbarDisplayedPreferences, organizerDisplayedEnabled } from "./state.js";
 import { organizerStatus } from "./organizer.js";
-import { managementGroups, managementIcon, managementPresentation } from "./management.js";
-export function toolbar(active, query = "", kind = "all") {
-  const kindOptions=[["all",t("全部壁纸","All wallpapers")],["video",t("动态壁纸","Dynamic wallpapers")],["image",t("静态壁纸","Static wallpapers")]];
-  const kindValue=kindOptions.some(([value])=>value===kind) ? kind : kindOptions[0][0];
-  const filter=active==="wallpaperLocal" ? wallpaperSelect("wallpaper-kind",kindValue,kindOptions,t("壁纸类型","Wallpaper type")) : "";
-  return `<div class="ModuleToolbar"><div class="toolbar-side left">${filter}</div><div class="toolbar-side right">${searchBox(query)}</div></div>`;
+import { desktopVersion, managementGroups, managementIcon, pageBanner } from "./management.js";
+
+function wallpaperFilter(kind, total) {
+  const options = [["all",t("全部壁纸","All wallpapers")],["video",t("动态壁纸","Dynamic wallpapers")],["image",t("静态壁纸","Static wallpapers")]];
+  return `<div class="library-tools">
+    <p class="management-result-count" data-wallpaper-result-count>${h(wallpaperCount(total))}</p>
+    ${wallpaperSelect("wallpaper-kind", kind, options, t("壁纸类型","Wallpaper type"))}
+  </div>`;
 }
-export function searchBox(query = "") {
-  const label=t("搜索我的壁纸、桌面美化、模块","Search my wallpapers, desktop styles, and mods");
-  return `<form class="ModuleSearch" role="search"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7" fill="none" stroke="currentColor" stroke-width="2.8"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2.8"/></svg><input class="SearchInput" name="q" autocomplete="off" spellcheck="false" placeholder="${label}" aria-label="${label}" value="${h(query)}"><button type="button" class="SearchClear" data-action="clear" aria-label="${t("清除搜索","Clear search")}" ${query ? "" : "hidden"}>×</button></form>`;
-}
-export function card(item, state, isWidget = false) {
-  const display=localizedItem(item);
-  const supported = ["clock","calendar","performance","pomodoro","countdown","moments","spectrum","almanac","todayTodo","weather","organizer","icons","taskbar","dock","dynamicIsland","music"].includes(item.id);
-  const preferences = item.id==='music'?state.musicDesktop:item.id==='taskbar'?taskbarDisplayedPreferences(state):state[item.id];
-  const enabled = item.id==='organizer'?organizerDisplayedEnabled(state):supported && !!preferences?.enabled;
-  const status = item.id === "clock" ? state.status : state[`${item.id}Status`];
-  const pending = item.id==='music'?!!preferences?.pending:
-    status === "saving" || (["taskbar","dock","dynamicIsland"].includes(item.id) && status === "loading");
-  const action = item.id === "clock" ? "toggle" : supported ? `${item.id}-toggle` : "unsupported";
-  const busyLabel=item.id==='organizer'?`<span class="organizer-pending" data-organizer-pending role="status" ${pending?'':'hidden'}>${pending?h(organizerStatus(state)):''}</span>`:'';
-  const control=toggle(enabled, display.title, action, supported ? pending : true);
-  const organizerControl=item.id==='organizer'?control.replace('<button ',`<button aria-busy="${pending}" title="${pending?h(organizerStatus(state)):''}" `):control;
-  return `<article class="Card" aria-label="${h(display.title)}${isWidget ? t("组件"," widget") : t("模块"," module")}${t("卡片"," card")}"><button class="OpenButton" data-open="${item.id}" aria-label="${h(t(`打开${display.title}设置`,`Open ${display.title} settings`))}"><h3 class="Title">${h(display.title)}</h3><p class="Description">${h(display.description)}</p></button>${isWidget || item.toggle ? `<div class="Toggle">${busyLabel}${organizerControl}</div>` : ""}</article>`;
-}
+const wallpaperCount = total => t(`共 ${total} 张壁纸`, `${total} ${total === 1 ? "wallpaper" : "wallpapers"}`);
+
 export function catalog(state, isWidgets) {
-  const kind=isWidgets?"widgets":"desktopBeauty";
-  const title=isWidgets?t("桌面组件","Desktop widgets"):t("桌面美化","Desktop styles");
-  const description=isWidgets
-    ?t("按用途管理桌面上的时间、内容与系统组件。","Manage time, content and system widgets by purpose.")
-    :t("开启、关闭并调整桌面上的基础系统与增强功能。","Enable, disable and configure core system and desktop enhancements.");
-  return `<div class="ExperienceRoot management-page${isWidgets ? " widget-catalog" : ""}">${isWidgets ? "" : toolbar("desktopBeauty")}<div class="MarketShell"><section class="management-layout" role="region" aria-label="${h(title)}">
-    <header class="management-page-head"><div><p class="management-page-kicker">Lume</p><h1>${h(title)}</h1><p>${h(description)}</p></div></header>
-    <div class="management-groups">${managementGroups(kind).map(group=>`<section class="management-group" aria-labelledby="management-${h(group.key)}">
-      <h2 id="management-${h(group.key)}">${h(group.title)}</h2>
-      <div class="management-list">${group.entries.map(item=>managementRow(item,state,isWidgets)).join("")}</div>
-    </section>`).join("")}</div>
-  </section></div></div>`;
+  const kind = isWidgets ? "widgets" : "desktopBeauty";
+  const title = isWidgets ? t("桌面组件","Desktop widgets") : t("桌面美化","Desktop styles");
+  const footer = isWidgets ? "" : `<div class="manager-skyline" aria-hidden="true">
+    <img src="assets/manager-y2k/skyline.webp" alt="" draggable="false">
+  </div><footer class="manager-version">Lume Desktop <span>${desktopVersion}</span></footer>`;
+  return `<div class="ExperienceRoot management-page ${isWidgets ? "widget-catalog" : "desktop-catalog"}">
+    <section class="management-layout" aria-label="${h(title)}">
+      ${pageBanner(title, { large: !isWidgets })}
+      <div class="management-groups">${managementGroups(kind).map(group => `
+        <section class="management-group" aria-labelledby="management-${h(group.key)}">
+          <h2 id="management-${h(group.key)}">${h(group.title)}</h2>
+          <div class="management-list">${group.entries.map(item => card(item,state,isWidgets)).join("")}</div>
+        </section>`).join("")}
+      </div>${footer}
+    </section>
+  </div>`;
 }
 
-function managementRow(item, state, isWidget=false) {
-  const display=localizedItem(item);
-  const supported=["clock","calendar","performance","pomodoro","countdown","moments","spectrum","almanac","todayTodo","weather","organizer","icons","taskbar","dock","dynamicIsland","music"].includes(item.id);
-  const preferences=item.id==='music'?state.musicDesktop:item.id==='taskbar'?taskbarDisplayedPreferences(state):state[item.id];
-  const enabled=item.id==='organizer'?organizerDisplayedEnabled(state):supported && !!preferences?.enabled;
-  const status=item.id==="clock"?state.status:state[`${item.id}Status`];
-  const pending=item.id==='music'?!!preferences?.pending:
-    status==="saving" || (["taskbar","dock","dynamicIsland"].includes(item.id) && status==="loading");
-  const unavailable=!supported || status==="unavailable" || status==="error";
-  const stateLabel=pending?t("保存中…","Saving…"):unavailable?t("不可用","Unavailable"):
-    enabled?t("已开启","On"):t("已关闭","Off");
-  const action=item.id==="clock"?"toggle":supported?`${item.id}-toggle`:"unsupported";
-  const control=toggle(enabled,display.title,action,supported?pending:true);
-  const organizerControl=item.id==="organizer"?control.replace('<button ',`<button aria-busy="${pending}" title="${pending?h(organizerStatus(state)):''}" `):control;
-  const icon=(item.presentation||managementPresentation(item.id)).icon;
-  const controlMarkup=isWidget||item.toggle?`<div class="Toggle">${item.id==='organizer'?`<span class="organizer-pending" data-organizer-pending role="status" ${pending?'':'hidden'}>${pending?h(organizerStatus(state)):''}</span>`:''}${organizerControl}</div>`:"";
-  return `<article class="Card management-row${enabled ? " is-enabled" : ""}${unavailable ? " is-unavailable" : ""}" data-management-item="${h(item.id)}">
-    <button class="OpenButton management-row__open" data-open="${h(item.id)}" aria-label="${h(t(`打开${display.title}设置`,`Open ${display.title} settings`))}">
-      <span class="management-row__icon">${managementIcon(icon,{size:20})}</span>
-      <span class="management-row__copy"><span class="Title">${h(display.title)}</span><span class="Description">${h(display.description)}</span></span>
+function rowStatus(id, state, enabled) {
+  const status = id === "clock" ? state.status : state[id + "Status"];
+  const loading = status === "loading" && ["taskbar","dock","dynamicIsland"].includes(id);
+  const pending = id === "music" ? !!state.musicDesktop?.pending : loading || status === "saving";
+  const unavailable = status === "unavailable";
+  const key = pending ? "pending" : unavailable ? "unavailable" : enabled ? "on" : "off";
+  const label = loading ? t("加载中…","Loading…") : pending ? t("保存中…","Saving…")
+    : unavailable ? t("不可用","Unavailable") : enabled ? t("已开启","On") : t("已关闭","Off");
+  return { key, label, pending, unavailable };
+}
+
+export function card(item, state, isWidget = false) {
+  const {id} = item, display = localizedItem(item);
+  const preferences = id === "music" ? state.musicDesktop : id === "taskbar" ? taskbarDisplayedPreferences(state) : state[id];
+  const enabled = id === "organizer" ? organizerDisplayedEnabled(state) : !!preferences?.enabled;
+  const {key,label,pending,unavailable} = rowStatus(id, state, enabled);
+  const action = id === "clock" ? "toggle" : id + "-toggle";
+  const control = toggle(enabled, display.title, action, pending);
+  const busy = id === "organizer" && pending ? h(organizerStatus(state)) : "";
+  const organizer = id === "organizer" ?
+    `<span class="organizer-pending" data-organizer-pending role="status" ${pending ? "" : "hidden"}>${busy}</span>` +
+    control.replace('<button ', `<button aria-busy="${pending}" title="${busy}" `) : control;
+  const switches = isWidget || item.toggle ?
+    `<span class="management-row__status" data-state="${key}">${h(label)}</span><div class="Toggle">${organizer}</div>` : "";
+  const openLabel = id === "widgets" ? display.title : t(`打开${display.title}设置`, `Open ${display.title} settings`);
+  return `<article class="Card management-row${enabled ? " is-enabled" : ""}${unavailable ? " is-unavailable" : ""}" data-management-item="${h(id)}">
+    <button type="button" class="OpenButton management-row__open" data-open="${h(id)}" aria-label="${h(openLabel)}" title="${h(display.description || display.title)}">
+      <span class="management-row__icon" aria-hidden="true">${managementIcon(id)}</span>
+      <span class="management-row__copy"><span class="Title">${h(display.title)}</span><span class="Description">${h(display.description || "")}</span></span>
     </button>
-    <div class="management-row__controls"><span class="management-row__status" data-state="${pending?"pending":unavailable?"unavailable":enabled?"on":"off"}">${h(stateLabel)}</span>${controlMarkup}<button type="button" class="management-row__settings" data-settings-entry="${h(item.id)}" aria-label="${h(t(`设置${display.title}`,`${display.title} settings`))}" title="${h(t("设置","Settings"))}">${managementIcon("settings",{size:18})}</button></div>
+    <div class="management-row__controls">${switches}
+      <button type="button" class="management-row__settings" data-settings-entry="${h(id)}" aria-label="${h(openLabel)}" title="${h(openLabel)}">${managementIcon("settings")}</button>
+    </div>
   </article>`;
 }
+
+// Controllers update switches in place after a host reply. Read the resulting
+// value, including rollback, without replacing focused rows or their scroll area.
+export function syncManagementRows(root, state, scope) {
+  const rows = scope === "all" ? root.querySelectorAll("[data-management-item]")
+    : root.querySelectorAll(`[data-management-item="${scope}"]`);
+  for (const row of rows) {
+    const badge = row.querySelector(".management-row__status");
+    if (!badge) continue;
+    const enabled = row.querySelector('[role="switch"]').getAttribute("aria-checked") === "true";
+    const {key, label, unavailable} = rowStatus(row.dataset.managementItem, state, enabled);
+    row.classList.toggle("is-enabled", enabled);
+    row.classList.toggle("is-unavailable", unavailable);
+    badge.dataset.state = key;
+    if (badge.textContent !== label) badge.textContent = label;
+  }
+}
+
 export function syncMusicDesktopControls(root,state,action='music-toggle') {
   root.querySelectorAll(`[data-action="${action}"]`).forEach(button=>{
     button.classList.toggle('checked',state.enabled);
     button.setAttribute('aria-checked',String(state.enabled));
     button.disabled=state.pending;
   });
+  syncManagementRows(root, { musicDesktop: state }, "music");
 }
 /*
  * Original Lume detail icons, copied without path changes from the historical
@@ -162,7 +182,7 @@ export function wallpaperPagination(page,pages,total) {
   return `<div class="wallpaper-pagination" aria-label="${t("壁纸分页","Wallpaper pages")}"><div class="wallpaper-page-list"><button class="wallpaper-page-button wallpaper-page-previous" data-wallpaper-page="${page-1}" aria-label="${t("上一页","Previous page")}"${disabled(page<=1)}>${t("上一页","Previous page")}</button>${wallpaperPages(page,pages).map(value=>value==="…"?'<span class="wallpaper-page-ellipsis">…</span>':`<button class="wallpaper-page-button${value===page?" active":""}" data-wallpaper-page="${value}" ${value===page?'aria-current="page"':""}>${value}</button>`).join("")}<button class="wallpaper-page-button wallpaper-page-next" data-wallpaper-page="${page+1}" aria-label="${t("下一页","Next page")}"${disabled(page>=pages)}>${t("下一页","Next page")}</button></div><label class="wallpaper-page-jump"><span class="wallpaper-page-summary">${t(`共 ${pages} 页，跳至`,`${pages} ${pages===1?"page":"pages"}, go to`)}</span><input id="wallpaper-page-jump" inputmode="numeric" type="number" min="1" max="${pages}" value="${page}" aria-label="${t("跳转到页码","Page number")}">${t("页","page")}</label></div>`;
 }
 function wallpaperImportCard(state) {
-  return `<button class="wallpaper-card wallpaper-import-card" data-wallpaper-action="import" aria-label="${t("添加壁纸","Add wallpaper")}" title="${t("添加壁纸","Add wallpaper")}"${disabled(wallpaperBusy(state))}><div class="wallpaper-import-plus" aria-hidden="true">${wallpaperIcon("plus")}</div></button>`;
+  return `<button class="wallpaper-card wallpaper-import-card" data-wallpaper-action="import" aria-label="${t("添加壁纸","Add wallpaper")}" title="${t("添加壁纸","Add wallpaper")}"${disabled(wallpaperBusy(state))}><div class="wallpaper-import-plus" aria-hidden="true">${wallpaperIcon("plus")}</div>${t("添加壁纸","Add wallpaper")}</button>`;
 }
 function wallpaperGrid(state,collection) {
   const {items,query,kind,page}=collection;
@@ -184,17 +204,23 @@ function wallpaperLibraryFooter(state,collection) {
 export function library(state) {
   const collection=wallpaperCollection(state);
   const title=t("我的壁纸","My wallpapers");
-  const description=t("管理已导入并应用到桌面的壁纸。","Manage imported wallpapers for your desktop.");
-  return `<div class="ExperienceRoot wallpaper-library" data-wallpaper-library>${toolbar(state.view,collection.query,collection.kind)}<div class="MarketShell"><section class="WallpaperLibraryLayout" data-wallpaper-drop-zone="local"><header class="management-page-head management-page-head--library"><div><p class="management-page-kicker">${h(t("壁纸库","Wallpaper library"))}</p><h1>${h(title)}</h1><p>${h(description)}</p></div><p class="management-result-count" data-wallpaper-result-count>${h(t(`共 ${collection.total} 张壁纸`,`${collection.total} wallpapers`))}</p></header><div class="wallpaper-grid" role="region" aria-label="${h(title)}">${wallpaperGrid(state,collection)}</div><div class="wallpaper-library-footer">${wallpaperLibraryFooter(state,collection)}</div></section></div></div>`;
+  const tools=wallpaperFilter(collection.kind,collection.total);
+  return `<div class="ExperienceRoot wallpaper-library" data-wallpaper-library>
+    <div class="MarketShell"><section class="WallpaperLibraryLayout" data-wallpaper-drop-zone="local">
+      ${pageBanner(title, {tools})}
+      <div class="wallpaper-grid" role="region" aria-label="${h(title)}">${wallpaperGrid(state,collection)}</div>
+      <div class="wallpaper-library-footer">${wallpaperLibraryFooter(state,collection)}</div>
+    </section></div>
+  </div>`;
 }
 export function search(state) {
   const local=state.wallpaper.library.map(item=>({...item,source:"local"}));
   const result=searchCatalog([...local,...modules,...widgets],state.query);
   const wallpaperItems=result.filter(item=>item.source);
   const moduleItems=result.filter(item=>!item.source);
-  const moduleMarkup=moduleItems.length?`<section class="management-group search-module-group" aria-label="${h(t("桌面功能","Desktop features"))}"><h2>${t("桌面功能","Desktop features")}</h2><div class="management-list">${moduleItems.map(item=>managementRow(item,state,widgets.some(widget=>widget.id===item.id))).join("")}</div></section>`:"";
+  const moduleMarkup=moduleItems.length?`<section class="management-group search-module-group" aria-label="${h(t("桌面功能","Desktop features"))}"><h2>${t("桌面功能","Desktop features")}</h2><div class="management-list">${moduleItems.map(item=>card(item,state,widgets.some(widget=>widget.id===item.id))).join("")}</div></section>`:"";
   const wallpaperMarkup=wallpaperItems.length?`<div class="wallpaper-grid">${wallpaperItems.map(item=>wallpaperCard(item,"local")).join("")}</div>`:"";
-  return `<div class="ExperienceRoot search-page"><div class="MarketShell"><section class="SearchResultsLayout wallpaper-search-results"><div class="SearchResultsHead">${back(t("返回上一页","Back"))}<div class="SearchResultsSearch">${searchBox(state.query)}</div></div><div class="search-results-content">${result.length?`${moduleMarkup}${wallpaperMarkup}`:`<div class="empty">${t("没有找到匹配的内容","No matching content found")}</div>`}</div><p class="availability">${t("搜索范围：我的壁纸与桌面功能","Search scope: My wallpapers and desktop features")}</p></section></div></div>`;
+  return `<div class="ExperienceRoot search-page"><div class="MarketShell"><section class="SearchResultsLayout wallpaper-search-results"><div class="SearchResultsHead">${back(t("返回上一页","Back"))}<h1>${t("搜索结果","Search results")}</h1><span class="management-result-count">${h(t(`共 ${result.length} 项`,`${result.length} results`))}</span></div><div class="search-results-content">${result.length?`${moduleMarkup}${wallpaperMarkup}`:`<div class="empty">${t("没有找到匹配的内容","No matching content found")}</div>`}</div><p class="availability">${t("搜索范围：我的壁纸与桌面功能","Search scope: My wallpapers and desktop features")}</p></section></div></div>`;
 }
 function wallpaperMetadata(item) {
   const values=[
@@ -272,7 +298,7 @@ export function updateWallpaperDetailLayout(root) {
   };
   const contentWidth=Math.max(width(title),width(meta));
   // Include the back, remove, settings and apply buttons plus gaps and padding.
-  bar.style.setProperty("--wallpaper-detail-width",`${Math.min(760,Math.max(520,280+Math.ceil(contentWidth)))}px`);
+  bar.style.setProperty("--wallpaper-detail-width",`${Math.min(820,Math.max(578,326+Math.ceil(contentWidth)))}px`);
 }
 
 const wallpaperRenderCache=new WeakMap();
@@ -320,7 +346,7 @@ export function syncWallpaperControls(root,state,previewPlaying=false) {
     const jumpValue=focused?.id==="wallpaper-page-jump" ? focused.value : null;
     list.querySelector(".wallpaper-library-footer").innerHTML=wallpaperLibraryFooter(state,collection);
     const resultCount=list.querySelector("[data-wallpaper-result-count]");
-    if(resultCount)resultCount.textContent=t(`共 ${collection.total} 张壁纸`,`${collection.total} wallpapers`);
+    if(resultCount)resultCount.textContent=wallpaperCount(collection.total);
     if (jumpValue!==null) {
       const input=list.querySelector("#wallpaper-page-jump");
       input.value=jumpValue;

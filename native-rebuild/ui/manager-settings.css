@@ -1,0 +1,433 @@
+/* Shared detail frame and secondary navigation. The manager is the only
+   document that imports this file. Keep live and sample media self-styled. */
+#content :is(.settings--sidebar,.application-settings) {
+  --beauty-panel: #f4f7ff;
+  --beauty-control: #fbfcff;
+  --component-control: var(--beauty-control);
+  --component-panel: var(--lume-panel);
+  --choice-surface: var(--beauty-control);
+  --detail-padding: clamp(16px,1.6vw,34px);
+  --detail-heading: clamp(56px,7.6vh,90px);
+  --detail-line: #aabbd3;
+  --pane: linear-gradient(115deg,#fff,#f3f7ff 50%,#ebf2fd);
+  --pane-shadow: inset 0 1px 1px white,0 2px 3px #294d8324;
+  --input-border: #8599b6;
+  --input-shadow: inset 0 2px 3px #263e601f,0 1px 0 white;
+  --label-size: clamp(16px,1.26vw,26px);
+  --detail-size: clamp(14px,1.06vw,22px);
+  --panel-radius: 8px;
+  display: grid;
+  grid-template-columns: clamp(216px,18vw,376px) minmax(0,1fr);
+  gap: var(--inset);
+  padding: var(--inset) var(--inset) max(17px,var(--inset));
+  min-height: 0;
+  color: var(--lume-text);
+  background: transparent;
+  font-size: var(--detail-size);
+}
+#content .application-settings { grid-template-rows: auto minmax(0,1fr); }
+.application-settings > .management-page-head { grid-column: 1/-1; }
+#content :is(.settings-side-nav,.settings-card,.application-settings__content) {
+  min-width: 0;
+  min-height: 0;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid #4c638a;
+  border-radius: 14px;
+  color: var(--lume-text);
+  background: var(--silver);
+  box-shadow: inset 0 0 0 2px #fff, inset 0 -5px 2px #859abd, var(--panel-shadow);
+}
+#content .settings-side-nav {
+  display: grid;
+  grid-template-rows: var(--detail-heading) minmax(0,1fr);
+  grid-template-columns: minmax(0,1fr);
+  position: relative;
+  isolation: isolate;
+}
+#content .settings-side-nav__title, .application-settings__title-row,
+#content .settings-body > .settings-component-title, #content .application-settings__content > h1,
+#content .SearchResultsHead, #content .island-inspector-title, #content .island-component-workspace__head,
+#content .in-page-head, #content .island-tools > .settings-component-title, #content .tb-head {
+  display: flex;
+  align-items: center;
+  min-height: var(--detail-heading,64px);
+  padding: 6px var(--detail-padding,20px);
+  margin: 0;
+  background: var(--blue-panel);
+  box-shadow: var(--bevel-shadow);
+  color: white;
+  font-size: clamp(22px,1.92vw,38px);
+  font-weight: 800;
+  line-height: 1.16;
+  text-shadow: 0 2px 1px #0a1237,0 4px 3px #080f2777;
+  clip-path: polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 12px);
+}
+#content .settings-side-nav__title, .application-settings__title-row {
+  grid-area: 1 / 1;
+  gap: 14px;
+  padding-inline: 66px 12px;
+  background: var(--red-panel);
+  font-size: clamp(20px,1.52vw,32px);
+  overflow-wrap: break-word;
+}
+#content .settings-side-nav__title:lang(en), .application-settings__title-row:lang(en) { font-size: clamp(16px,1.3vw,28px); }
+#content .settings-side-nav > .settings-side-nav__back {
+  grid-area: 1 / 1;
+  justify-self: start;
+  align-self: center;
+  margin-left: 12px;
+  z-index: 2;
+}
+#content .application-settings__title-row { padding-left: 12px; }
+#content .settings-side-nav__links {
+  display: flex;
+  flex-direction: column;
+  grid-area: 2 / 1;
+  gap: 10px;
+  padding: clamp(12px,1.15vw,20px) 8px;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#content .settings-side-nav__links button {
+  flex: none;
+  height: clamp(46px,6.6vh,74px);
+  padding-inline: clamp(12px,1vw,24px);
+  gap: 12px;
+  border: 1px solid #94a6c3;
+  border-radius: 7px;
+  background: linear-gradient(#fcfdff,#dde6f5);
+  color: var(--lume-text);
+  box-shadow: inset 0 1px white,0 2px #8193af,0 4px 5px #051d4521;
+  font-size: var(--label-size);
+}
+#content .settings-side-nav__label { font-weight: 700; }
+#content .settings-side-nav__links :is(svg,.lume-ui-icon) { width: 1.2em; height: 1.2em; flex-basis: 1.2em; }
+#content .settings-side-nav__links button:hover { border-color: #3379d4; color: var(--lume-accent); background: #f8fbff; }
+#content .settings-side-nav__links button:is([aria-current="page"],[aria-selected="true"]) {
+  color: white;
+  background: var(--key-blue);
+  text-shadow: 0 1px 1px #081742;
+  border-color: #043585;
+}
+#content :is(.settings-side-nav,.island-appearance__segments) > [data-lume-motion-indicator],
+#content .settings-side-nav__links > [data-lume-motion-indicator] {
+  background: var(--key-blue) !important;
+  box-shadow: inset 0 2px 2px #9ad4ff,inset 0 -3px 2px #092466,0 2px 3px #253e6666 !important;
+}
+#content .settings-side-nav__links button[data-lume-motion-selected] { background: transparent !important; box-shadow: none; }
+#content .settings-body {
+  --row-pad: clamp(14px,1.4vw,26px);
+  --row-control: min(420px,50%);
+  --row-line: var(--detail-line);
+  --row-muted: var(--lume-muted);
+  --panel-radius: 8px;
+  padding: var(--detail-padding);
+  background: transparent;
+}
+#content .settings-body > .settings-component-title, #content .in-page-head, #content .island-tools > .settings-component-title, #content .tb-head {
+  margin: calc(-1 * var(--detail-padding)) calc(-1 * var(--detail-padding)) 18px;
+}
+#content .settings-body > .settings-component-title {
+  padding-right: 184px;
+}
+#content .settings-body .settings-reset-card {
+  top: calc((var(--detail-heading) - 36px) / 2);
+  right: 24px;
+}
+#content .settings-card > .status, #content .application-settings__message {
+  padding: 10px 20px;
+  margin: 0;
+  background: #e6f1ff;
+  color: #143e8c;
+  font-size: var(--detail-size);
+  font-weight: 600;
+  border-top: 1px solid var(--lume-line);
+}
+#content :is(.status.error,.application-settings__message.error,.glass-settings__note--error,
+  .dock-shortcut-error,.application-settings__diagnostics-evidence-item[data-check-status="problem"]) { color: #b51224; }
+#content .application-settings__message:empty { display: none; }
+#content .settings-body :is(.settings-group,.glass-settings) { margin-bottom: 18px; }
+#content :is(.settings-group__head,.glass-settings__head) { margin: 0 0 8px; }
+#content :is(.settings-group__head h2,.glass-settings__head h2,.application-settings__panel > h2,
+  .island-settings__section > h2,.island-appearance__head h2,.in-module__head h2,.island-styles > h2) {
+  padding-left: 11px;
+  border-left: 5px solid #d10d22;
+  color: #142956;
+  font-size: clamp(17px,1.38vw,28px);
+  font-weight: 800;
+  line-height: 1.2;
+  text-shadow: 0 1px white;
+  letter-spacing: normal;
+}
+#content :where(.settings-group__body,.glass-settings__panel,.settings-details,.application-settings__fields,
+  .application-settings__diagnostics-intro,.application-settings__panel > .application-settings__field,
+  .application-settings__brand,.application-settings__copyright,.application-settings__legal-text) {
+  border: 1px solid var(--detail-line);
+  border-radius: var(--panel-radius);
+  color: var(--lume-text);
+  background: var(--pane);
+  box-shadow: var(--pane-shadow);
+}
+#content .settings-body > .setting-row {
+  border-color: var(--detail-line);
+  background-color: var(--beauty-panel);
+  min-height: clamp(60px,8vh,88px);
+  padding-block: 12px;
+}
+#content .settings-body .settings-group .setting-row { min-height: clamp(60px,7.6vh,90px); }
+#content .settings-body :is(.setting-row > label,.setting-row__label,.setting-range-head label,
+  .glass-settings__label,.dock-display-row > span,.settings-details h3,.island-appearance__label),
+#content .application-settings :is(.application-settings__label,.setting-range-head label) {
+  color: var(--lume-text);
+  font-size: var(--label-size);
+  font-weight: 650;
+}
+#content .settings-body .setting-help:not([hidden]) {
+  display: block !important;
+  flex: 1 0 100%;
+  margin: 2px 0;
+  color: var(--lume-muted);
+  font-size: var(--detail-size);
+  line-height: 1.45;
+}
+#content .settings-body :is(.settings-details p,.settings-screen-name,.glass-settings__note:not(.glass-settings__note--error),
+  .weather-city-search__hint,.setting-range-entry,.setting-range-head output,.setting-range-scale),
+#content .application-settings :is(.application-settings__description,.setting-range-entry,.setting-range-head output,
+  .setting-range-scale,.application-settings__diagnostics-events,.application-settings__diagnostics-evidence-item:not([data-check-status="problem"])) {
+  color: var(--lume-muted);
+  font-size: var(--detail-size);
+  line-height: 1.52;
+}
+#content .settings-body .settings-details p { font-size: var(--label-size); line-height: 1.8; }
+#content .settings-body .settings-details h3 { font-size: 1.45em; }
+#content .settings-details p:last-child { margin-bottom: 0; }
+#content .glass-settings__row { border-color: var(--detail-line); }
+#content :is(.glass-settings__tabs,.island-appearance__segments) {
+  padding: 4px;
+  border-radius: 8px;
+  background: #d3deef;
+  box-shadow: inset 0 1px 2px #2a3e6480,0 1px 1px white;
+}
+#content :is(.glass-settings__tabs,.island-appearance__segments) button {
+  border-radius: 5px;
+  font-size: var(--detail-size);
+  font-weight: 650;
+  min-height: 34px;
+  color: var(--lume-text);
+}
+#content :is(.glass-settings__tabs,.island-appearance__segments) button:hover { background: #f1f6ff; }
+#content :is(.glass-settings__tabs,.island-appearance__segments) button:is([aria-selected="true"],[aria-pressed="true"]) {
+  background: var(--key-blue);
+  color: white;
+  text-shadow: 0 1px #05216a;
+}
+
+/* Menus mounted at body level share the manager's form palette. */
+#content :is(.settings-choice__trigger,.setting-select-trigger,.dock-shortcut-field,.calendar-color-control,
+  .setting-number,.glass-settings__number,.glass-settings__color,.application-settings__path,.organizer-title-input,
+  .application-settings__diagnostics textarea,.weather-city-search__controls input),
+#content .settings-body .glass-settings .glass-settings__number {
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  color: var(--lume-text);
+  background: var(--beauty-control);
+  box-shadow: var(--input-shadow);
+  font-size: var(--detail-size);
+  font-weight: 570;
+}
+#content .settings-body .glass-settings .glass-settings__number {
+  height: 32px;
+  padding-right: 9px;
+}
+#content .setting-range-entry .setting-number {
+  min-width: 64px;
+  height: 36px;
+  text-align: center;
+}
+#content :is(.settings-choice__trigger,.setting-select-trigger,.dock-shortcut-field,.calendar-color-control) {
+  height: auto;
+  min-height: 42px;
+  padding-inline: 13px;
+}
+#content :is(.settings-choice__trigger,.setting-select-trigger,.calendar-color-control) {
+  font-weight: 650;
+  background: linear-gradient(white,#e3ecfa);
+  box-shadow: inset 1px 1px white,0 2px 2px #11285533;
+}
+#content :is(.settings-choice__trigger,.setting-select-trigger,.calendar-color-control):is(:hover,:focus-visible,[aria-expanded="true"]),
+#content .settings-body .glass-settings .glass-settings__number:is(:hover,:focus) {
+  border-color: #1358c9;
+  color: #0b3580;
+  background: white;
+}
+#content :is(.settings-choice__trigger,.setting-select-trigger) svg { color: var(--lume-accent); width: 18px; height: 18px; }
+#content .setting-select-options, #content .wallpaper-select-menu, .settings-choice-popup {
+  color: var(--lume-text);
+  color-scheme: light;
+  font: 580 clamp(15px,1.09vw,22px)/1.4 "Inter","Noto Sans SC",sans-serif;
+  background: #f8fbff;
+  border: 1px solid #61789f;
+  border-radius: 8px;
+  box-shadow: 0 8px 18px #051a4166, inset 0 0 0 2px white;
+  backdrop-filter: none;
+}
+#content :is(.setting-select-options button,.wallpaper-select-option), .settings-choice-popup .settings-choice__option {
+  color: var(--lume-text);
+  border-radius: 5px;
+  min-height: 39px;
+  font: inherit;
+}
+#content :is(.setting-select-options button,.wallpaper-select-option):is(:hover,:focus-visible) {
+  color: var(--lume-text);
+  background: var(--choice-hover);
+}
+#content :is(.setting-select-options button,.wallpaper-select-option)[aria-selected="true"],
+.settings-choice-popup .settings-choice__option[aria-selected="true"], .settings-choice__actions [data-settings-choice-apply] {
+  color: white;
+  background: var(--key-blue);
+}
+#content .setting-select-options button[aria-selected="true"] span { color: inherit; }
+.settings-choice__heading { color: var(--lume-muted); font-size: 15px; }
+.settings-choice__actions :is(button,[data-settings-choice-cancel]):not([data-settings-choice-apply]) { background: var(--metal-key); }
+#content .dock-shortcut-record { color: var(--lume-text); font-size: var(--detail-size); }
+#content .dock-shortcut-record[data-empty] { color: var(--lume-muted); }
+#content .dock-shortcut-record[aria-pressed="true"] { color: #064abd; }
+#content .setting-range input[type="range"] { height: 24px; }
+#content .setting-range input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(to right,#125ad7 0 var(--range-progress),#bccae1 var(--range-progress) 100%);
+  height: 8px;
+  border-radius: 6px;
+  box-shadow: inset 0 2px 2px #08265766, 0 1px 0 white;
+}
+#content .setting-range input[type="range"]::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -7px;
+  border: 2px solid #0a49ad;
+  background: var(--metal-key);
+  box-shadow: 0 2px 3px #1c37645e,inset 0 0 0 2px white;
+}
+#content :is(.settings-reset-button,.application-settings__path-button,.application-settings__diagnostics-actions button,
+  .weather-city-search__results button,[data-weather-location-recovery] button,.clock-position button) {
+  min-height: 36px;
+  height: auto;
+  min-width: 0;
+  border: 1px solid #51688b;
+  border-radius: 6px;
+  padding: 6px 16px;
+  background: var(--metal-key);
+  box-shadow: var(--key-shadow);
+  color: var(--lume-text);
+  font-size: var(--detail-size);
+  font-weight: 670;
+}
+#content .settings-reset-button, #content .application-settings__diagnostics-actions button:first-child {
+  color: white;
+  border-color: #172c58;
+  background: var(--key-blue);
+  box-shadow: inset 0 1px 1px #badaff,0 2px 2px #02183988;
+}
+#content .settings-reset-card .settings-reset-button {
+  color: var(--lume-text);
+  border-color: #253553;
+  background: var(--metal-key);
+}
+#content :is(.settings-reset-button,.application-settings__path-button,.application-settings__diagnostics-actions button,
+  .weather-city-search__results button,[data-weather-location-recovery] button,.clock-position button):hover:enabled {
+  filter: brightness(1.1);
+  border-color: var(--lume-accent);
+}
+#content .settings-body .settings-reset-button:focus-visible { outline-color: var(--lume-accent); }
+#content .settings-reset-card .settings-reset-button:focus-visible { outline-color: white; }
+
+/* Preferences use one independently scrolling panel per category. */
+#content .application-settings__panel {
+  padding: 18px var(--detail-padding) 24px;
+  scrollbar-gutter: auto;
+}
+#content .application-settings__panel > h2 { margin: 16px 0 8px; }
+#content .application-settings__panel > h2:first-child { margin-top: 0; }
+#content .application-settings__fields { padding: 0 20px; gap: 0; }
+#content .application-settings__field { min-height: 60px; padding: 10px 0; gap: 10px; align-items: center; }
+#content .application-settings__fields > .application-settings__field {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+#content .application-settings__fields:not(.locations) > label {
+  grid-template-columns: 1fr minmax(0,min(420px,50%));
+  gap: 18px;
+}
+#content .application-settings__fields > .application-settings__field + .application-settings__field {
+  border-top: 1px solid var(--detail-line);
+}
+#content .application-settings__panel > .application-settings__field { padding: 16px 20px; }
+#content .application-settings__diagnostics-intro { padding: 18px 20px; gap: 10px; margin-bottom: 16px; }
+#content .application-settings__diagnostics-actions button { padding: 11px 16px; font-size: var(--label-size); }
+#content .application-settings__privacy {
+  padding: 12px 15px;
+  font-size: var(--detail-size);
+  color: var(--lume-text);
+  background: #e3edff;
+  border-color: var(--lume-accent);
+  border-radius: 4px;
+}
+#content .application-settings__diagnostics-events { margin: 12px 0; }
+#content .application-settings__diagnostics-evidence { gap: 10px; }
+#content .application-settings__path { font-family: "Inter","Noto Sans SC",sans-serif; font-weight: 500; }
+#content .application-settings input[type="checkbox"][role="switch"]::after { margin: 0; }
+#content [data-interface-scale-control] { grid-template-columns: auto minmax(0,1fr); column-gap: 20px; }
+#content [data-interface-scale-control] .scale-sample {
+  grid-row: span 2;
+  width: 134px;
+  text-align: center;
+  color: var(--lume-text);
+  font-size: 19px;
+  font-weight: 800;
+}
+.scale-sample svg { display: block; margin: 0 auto 2px; width: 60px; height: 60px; }
+#content [data-interface-scale-control] .setting-range { gap: 0; }
+#content .application-settings__about { gap: 14px; }
+#content .application-settings__brand {
+  flex: 1 0 auto;
+  min-height: 230px;
+  gap: 10px;
+  background: var(--carbon);
+  box-shadow: inset 0 0 0 2px #07122d,inset 0 0 0 4px #d6e1f7;
+}
+#content .application-settings__brand-name { font-size: clamp(30px,2.6vw,56px); font-style: italic; }
+#content .application-settings__version { font-size: var(--label-size); color: #e0eaff; }
+#content .application-settings__copyright { padding: 14px; font-size: var(--detail-size); }
+#content .application-settings__legal { font-weight: 700; color: #104bb6; }
+#content .application-settings__legal-text { flex: 1 0 220px; margin: 0; font-size: var(--detail-size); }
+#content .application-settings__legal-text:not([hidden]) { user-select: text; }
+@media (max-width: 900px) {
+  #content :is(.settings--sidebar,.application-settings) { grid-template-columns: 68px minmax(0,1fr); }
+  #content .settings-side-nav__title, .application-settings__title-row strong, #content .settings-side-nav__label { display: none; }
+  #content .settings-side-nav > .settings-side-nav__back { justify-self: center; margin: 0; }
+  #content .application-settings__title-row { justify-content: center; background: none; clip-path: none; padding: 0; box-shadow: none; }
+  #content .settings-side-nav__links { padding-inline: 4px; }
+  #content .settings-side-nav__links button { padding: 0; justify-content: center; }
+  #content .application-settings__path { flex-basis: 0; }
+  #content .application-settings__path-row { flex-wrap: nowrap; }
+  #content .settings-body { --row-control: min(310px,55%); }
+}
+@media (max-width: 680px) {
+  #content :is(.settings--sidebar,.application-settings) { --detail-padding: 10px; --detail-heading: 52px; grid-template-columns: 54px minmax(0,1fr); }
+  #content .settings-side-nav { --button-size: 34px; }
+  #content .settings-body > .settings-component-title { padding-right: 12px; font-size: 20px; }
+  #content .settings-body .settings-reset-card { position: static; display: flex; justify-content: flex-end; margin-block: 8px; }
+  #content .application-settings__fields:not(.locations) > label,
+  #content [data-interface-scale-control] { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  #content .application-settings__fields { padding-inline: 10px; }
+  #content [data-interface-scale-control] .scale-sample { grid-row: auto; justify-self: center; }
+  #content .application-settings__path-row { flex-wrap: wrap; }
+  #content .application-settings__path { flex-basis: 100%; }
+  #content .settings-body .setting-row :is(.setting-range-controls,.setting-range-head label) { grid-area: auto; }
+  #content .settings-body .setting-row > [data-setting-range] { grid-template-columns: 1fr; gap: 6px; }
+  #content .settings-body .setting-row:has(.setting-select,.settings-choice) { align-items: stretch; flex-direction: column; }
+  #content .settings-body .setting-row > :is(.setting-select,.settings-choice) { width: 100%; }
+  #content .settings-body .setting-row:has(.setting-select,.settings-choice) > label { flex: none; }
+}

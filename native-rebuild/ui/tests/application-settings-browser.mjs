@@ -69,7 +69,12 @@ try {
   browser=await chromium.launch({headless:true,channel:process.env.LUME_BROWSER_EXECUTABLE?undefined:'msedge',
     executablePath:process.env.LUME_BROWSER_EXECUTABLE,
     args:['--disable-breakpad','--disable-crash-reporter']});
-  for(const viewport of [{width:1536,height:864},{width:1280,height:720},{width:960,height:540},{width:800,height:600},{width:680,height:864}]) {
+  const sizes=[{width:1536,height:864},{width:1280,height:720},{width:960,height:540},{width:800,height:600},{width:680,height:864}];
+  const selected=process.env.LUME_UI_TEST_VIEWPORT;
+  const viewports=selected?sizes.filter(v=>String(v.width)===selected):sizes;
+  assert.ok(viewports.length,'choose a supported settings test width');
+  const selectedViewport=selected?viewports[0]:null;
+  for(const viewport of viewports) {
     // Exercise settings state deterministically; shared transitions have their own real-browser suite.
     const page=await browser.newPage({viewport,reducedMotion:'reduce'});
     page.setDefaultTimeout(10000);
@@ -84,56 +89,71 @@ try {
       ['reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css',
         'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','design-system.css']);
     await page.locator('[data-titlebar-settings]').click();
+    await page.locator('button[data-settings-section="general"]').waitFor();
     assert.equal(await page.locator('[data-setting="updateReminders"]').count(),0);
     await page.evaluate(()=>harness.settingsSnapshot({gamePrograms:['C:/Games/Example.exe']}));
     assert.equal(await page.locator('[data-game-settings]').count(),0);
-    await page.locator('[data-settings-section="performance"]').click();
+    await page.locator('button[data-settings-section="performance"]').click();
     assert.equal(await page.locator('[data-performance-setting="fullscreenBehavior"]').locator('xpath=..')
       .locator('[data-settings-choice-trigger]').isVisible(),true);
-    await page.locator('[data-settings-section="general"]').click();
+    await page.locator('button[data-settings-section="general"]').click();
     await page.evaluate(()=>harness.settingsSnapshot({gamePrograms:[]}));
     for(const section of ['general','performance',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about']) {
       await page.locator(`button[data-settings-section="${section}"]`).click();
       const geometry=await page.evaluate(section=>{
         const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
         const panel=document.querySelector(`[data-settings-panel="${section}"]`);
-        return {nav:box('.application-settings__nav'),titlebar:box('[data-lume-shared-titlebar]'),
+        return {nav:box('.application-settings__nav'),titlebar:box('#titlebar'),banner:box('.banner-short'),
           panel:box(`[data-settings-panel="${section}"]`),horizontalOverflow:panel.scrollWidth>panel.clientWidth,
           activeNav:(()=>{const node=document.querySelector('.application-settings__nav button.active');const style=getComputedStyle(node);
-            return {text:node.textContent.trim(),background:style.backgroundColor,boxShadow:style.boxShadow};})()};
+            const selected=node.hasAttribute('data-lume-motion-selected')
+              ? node.closest('.application-settings__nav').querySelector('[data-lume-motion-indicator]') : node;
+            return {text:node.textContent.trim(),background:getComputedStyle(selected).backgroundImage,color:style.color,
+              current:node.getAttribute('aria-current'),section:node.dataset.settingsSection};})()};
       },section);
-      const expectedNav=viewport.width<=900?64:232;
+      const expectedNav=viewport.width<=680?54:viewport.width<=900?68:Math.min(376,Math.max(216,.18*viewport.width));
       assert.ok(Math.abs(geometry.nav.width-expectedNav)<1,'application settings use the shared responsive sidebar');
-      assert.equal(geometry.activeNav.background,'rgb(36, 44, 42)','selected navigation stays neutral instead of accent-filled');
-      assert.equal(geometry.titlebar.height,35);
+      assert.equal(geometry.activeNav.section,section);
+      assert.equal(geometry.activeNav.current,'page');
+      assert.equal(geometry.activeNav.color,'rgb(255, 255, 255)');
+      assert.match(geometry.activeNav.background,/linear-gradient.*rgb\(9, 105, 244\)/);
+      assert.ok(geometry.titlebar.height>=58 && geometry.titlebar.height<=112);
+      assert.ok(geometry.banner.height>0 && geometry.banner.y>=geometry.titlebar.height);
+      assert.ok(geometry.nav.y>=geometry.banner.y+geometry.banner.height);
+      assert.ok(geometry.panel.x>=geometry.nav.x+geometry.nav.width);
       assert.equal(geometry.horizontalOverflow,false,`${viewport.width}/${section} 横向溢出`);
       const back=await page.locator('[data-settings-back]').boundingBox();
-      assert.equal(back.width,46);assert.equal(back.height,35);assert.equal(back.y,0);
+      assert.equal(back.width,viewport.width<=680?34:42);assert.equal(back.height,back.width);
+      assert.ok(back.x>=geometry.nav.x && back.x+back.width<=geometry.nav.x+geometry.nav.width &&
+        back.y>=geometry.nav.y && back.y+back.height<=geometry.nav.y+geometry.nav.height);
       if(section==='general') {
         const surface=await page.locator(`[data-settings-panel="${section}"]`).evaluate(panel=>({
           descriptions:panel.querySelectorAll('.application-settings__description').length,
           cards:[...panel.querySelectorAll('.application-settings__field')].map(card=>{
             const box=card.getBoundingClientRect(),style=getComputedStyle(card);
-            return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundColor,
+            return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundImage,
               scale:card.hasAttribute('data-interface-scale-control')};
           }),
           groups:[...panel.querySelectorAll('.application-settings__fields')].map(group=>{
             const box=group.getBoundingClientRect(),style=getComputedStyle(group);
-            return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundColor};
+            return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundImage};
           }),
-          width:panel.clientWidth,
+          width:panel.clientWidth-parseFloat(getComputedStyle(panel).paddingLeft)-parseFloat(getComputedStyle(panel).paddingRight),
           switches:[...panel.querySelectorAll('[role="switch"]')].map(control=>{
             const box=control.getBoundingClientRect();return {width:box.width,height:box.height};
           }),
         }));
         assert.ok(surface.descriptions>=2,'general keeps explanatory small text beside controls');
-        assert.equal(surface.cards.length,6);
+        assert.equal(surface.cards.length,5,'language, startup, scale, data and wallpaper locations');
+        assert.equal(surface.groups.length,2);
+        assert.equal(surface.switches.length,1);
         for(const card of surface.cards){
-          assert.equal(card.radius,card.scale?14:0);
-          assert.equal(card.background,card.scale?'rgb(27, 34, 32)':'rgba(0, 0, 0, 0)');
+          assert.equal(card.radius,card.scale?8:0);
+          if(card.scale)assert.match(card.background,/linear-gradient/);
+          else assert.equal(card.background,'none');
         }
-        for(const group of surface.groups){assert.ok(Math.abs(group.width-surface.width)<1);assert.equal(group.radius,14);assert.equal(group.background,'rgb(27, 34, 32)');}
-        for(const control of surface.switches){assert.equal(control.width,40);assert.equal(control.height,22);}
+        for(const group of surface.groups){assert.ok(Math.abs(group.width-surface.width)<1);assert.equal(group.radius,8);assert.match(group.background,/linear-gradient/);}
+        for(const control of surface.switches){assert.equal(control.height,30);assert.ok(Math.abs(control.width-1.93*control.height)<1);}
         geometry.surface=surface;
       }
       if(section==='support') assert.equal(await page.locator('[data-support-note]').count(),0);
@@ -166,7 +186,7 @@ try {
         await page.screenshot({path:path.join(output,`${viewport.width}-${section}.png`)});
     }
     if(!DIAGNOSTICS_ENABLED) {
-      assert.equal(await page.locator('[data-settings-section="diagnostics"]').count(),0);
+      assert.equal(await page.locator('button[data-settings-section="diagnostics"]').count(),0);
       await page.evaluate(()=>{harness.navigate('diagnostics');document.querySelector('#notice').textContent='unchanged';
         harness.diagnostics({events:[{at:1700000000000,module:'dock',kind:'error',error:'test-fault'}],
           mismatches:[{component:'dock',expected:'visible',actual:'hidden',confidence:'confirmed',reason:'test'}]});});
@@ -179,7 +199,7 @@ try {
     await page.evaluate(()=>{harness.navigate('performance');harness.navigate('autostart');});
     assert.equal(await page.locator('[data-settings-panel="general"] [data-setting="autostart"]').isVisible(),true);
     await page.evaluate(()=>{harness.navigate('general');harness.settingsSnapshot({language:'en'});});
-    assert.equal(await page.locator('[data-titlebar-settings]').getAttribute('aria-label'),'Settings');
+    assert.equal(await page.locator('[data-titlebar-settings]').getAttribute('aria-label'),'App settings');
     await page.evaluate(()=>harness.receive({version:1,type:'window',fullscreen:true}));
     await page.mouse.move(viewport.width-20,viewport.height-20);
     await page.waitForFunction(()=>document.querySelector('[data-lume-shared-titlebar]').dataset.visible==='false');
@@ -192,12 +212,12 @@ try {
       harness.navigate('about');
     });
     assert.equal(await page.locator('[data-settings-panel="about"] [data-settings-action],[data-support-action="open-help"]').count(),0);
-    assert.match(await page.locator('.application-settings__version').textContent,/1\.1\.7/);
+    assert.match(await page.locator('.application-settings__version').textContent(),/1\.1\.7/);
     await page.close();
   }
   assert.deepEqual(errors,[]);
   assert.deepEqual(remoteRequests,[],'UI 不得直接访问 HTTP 账号服务');
-  const restored=await browser.newPage({viewport:{width:960,height:540}});
+  const restored=await browser.newPage({viewport:selectedViewport||{width:960,height:540}});
   restored.on('pageerror',e=>errors.push(e.message));
   await restored.addInitScript(installNativeFixture,{language:'en',performanceSettings:{fullscreenBehavior:'ignore',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},error:'performance-runtime'});
   await restored.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -205,12 +225,12 @@ try {
   assert.equal(await restored.locator('[data-view="desktopBeauty"]').textContent(),'Desktop styles');
   await restored.locator('[data-titlebar-settings]').click();
   assert.equal(await restored.locator('[data-settings-heading]').textContent(),'General');
-  await restored.locator('[data-settings-section="performance"]').click();
+  await restored.locator('button[data-settings-section="performance"]').click();
   assert.equal(await restored.locator('[data-performance-setting="fullscreenBehavior"]').inputValue(),'ignore');
   assert.match(await restored.locator('[data-settings-message]').textContent(),/performance settings/i);
-  await restored.screenshot({path:path.join(output,'960-en-restored-error.png')});
+  await restored.screenshot({path:path.join(output,`${restored.viewportSize().width}-en-restored-error.png`)});
   await restored.close();
-  const fixedTheme=await browser.newPage({viewport:{width:1280,height:720},reducedMotion:'reduce',colorScheme:'light'});
+  const fixedTheme=await browser.newPage({viewport:selectedViewport||{width:1280,height:720},reducedMotion:'reduce',colorScheme:'light'});
   fixedTheme.on('pageerror',e=>errors.push(e.message));
   await fixedTheme.addInitScript(installNativeFixture,{language:'zh-TW',uiTheme:'light-blue'});
   let releaseEntry;
@@ -218,14 +238,15 @@ try {
   await fixedTheme.route('**/app.js',async route=>{await entryReady;await route.continue();});
   try {
     await fixedTheme.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'commit'});
-    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(17, 21, 20)');
+    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(182, 203, 234)');
     const firstPaint=await fixedTheme.evaluate(()=>({
       theme:document.documentElement.dataset.uiTheme,
+      root:getComputedStyle(document.documentElement).backgroundColor,
       declaredScheme:document.querySelector('meta[name="color-scheme"]').content,
       scheme:getComputedStyle(document.documentElement).colorScheme,
       page:getComputedStyle(document.querySelector('#app')).backgroundColor,
     }));
-    assert.deepEqual(firstPaint,{theme:'dark-violet',declaredScheme:'dark',scheme:'dark',page:'rgb(17, 21, 20)'});
+    assert.deepEqual(firstPaint,{root:'rgba(0, 0, 0, 0)',theme:'light-blue',declaredScheme:'light',scheme:'light',page:'rgb(182, 203, 234)'});
   } finally {releaseEntry();}
   await fixedTheme.waitForFunction(()=>document.documentElement.lang==='zh-TW');
   await fixedTheme.locator('[data-titlebar-settings]').click();
@@ -233,17 +254,17 @@ try {
   assert.equal(await fixedTheme.locator('[data-settings-text="language"]').textContent(),'語言');
   assert.equal(await fixedTheme.locator('[data-setting="uiTheme"], [data-settings-text="uiTheme"]').count(),0);
   await fixedTheme.evaluate(()=>harness.settingsSnapshot({uiTheme:'light-blue',performanceSettings:{fullscreenBehavior:'ignore',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'}}));
-  await fixedTheme.locator('[data-settings-section="performance"]').click();
+  await fixedTheme.locator('button[data-settings-section="performance"]').click();
   assert.equal(await fixedTheme.locator('[data-performance-setting="fullscreenBehavior"]').inputValue(),'ignore');
   assert.deepEqual(await fixedTheme.evaluate(()=>({
     theme:document.documentElement.dataset.uiTheme,
     scheme:getComputedStyle(document.documentElement).colorScheme,
     accent:getComputedStyle(document.documentElement).getPropertyValue('--beauty-accent').trim(),
     themeCommands:harness.commands.filter(command=>command?.action==='uiTheme').length,
-  })),{theme:'dark-violet',scheme:'dark',accent:'#58b9a6',themeCommands:0});
-  await fixedTheme.screenshot({path:path.join(output,'1280-zh-TW-ink-night.png')});
+  })),{theme:'light-blue',scheme:'light',accent:'#084ec7',themeCommands:0});
+  await fixedTheme.screenshot({path:path.join(output,`${fixedTheme.viewportSize().width}-zh-TW-console.png`)});
   await fixedTheme.close();
-  const scalePage=await browser.newPage({viewport:{width:1536,height:864}});
+  const scalePage=await browser.newPage({viewport:selectedViewport||{width:1536,height:864}});
   scalePage.on('pageerror',e=>errors.push(e.message));
   await scalePage.addInitScript(installNativeFixture,{interfaceScale:75});
   await scalePage.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -291,8 +312,8 @@ try {
   await number.blur();
   await scalePage.screenshot({path:path.join(output,'interface-scale-general-75.png')});
   await scalePage.close();
-  for(const width of [1536,680]){
-    const islandPage=await browser.newPage({viewport:{width,height:864}});
+  for(const width of selectedViewport?[selectedViewport.width]:[1536,680]){
+    const islandPage=await browser.newPage({viewport:selectedViewport||{width,height:864}});
     islandPage.on('pageerror',e=>errors.push(e.message));
     await islandPage.addInitScript(installNativeFixture);
     await islandPage.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -333,7 +354,7 @@ try {
   }
   assert.deepEqual(errors,[]);
   fs.writeFileSync(path.join(output,'layout.json'),JSON.stringify({entry:'index.html + app.js',results,errors,remoteRequests},null,2));
-  console.log(`实际 app.js Edge 验证通过：${results.length} 组四栏几何，完整 index/CSP/11 个样式表，5 个视口，中英切换；缩放真实拖动、单次提交、范围校验、数字预览、Escape 及失败回退通过。`);
+  console.log(`实际 app.js Edge 验证通过：${results.length} 组设置布局，${viewports.length} 个主视口，简繁英切换；缩放真实拖动、单次提交、范围校验、数字预览、Escape 及失败回退通过。`);
 } finally {
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));

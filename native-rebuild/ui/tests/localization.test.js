@@ -8,7 +8,8 @@ import { initialState, searchCatalog } from "../state.js";
 import * as catalogData from "../catalog.js";
 import * as pages from "../pages.js";
 import { back } from "../dom.js";
-import { primaryShell } from "../management.js";
+import { primaryNavigation, searchBox } from "../management.js";
+import { mountTitlebar } from "../titlebar.js";
 import { clockPage, syncClockControls } from "../clock.js";
 import { calendarPage, calendarStatus, calendarNotice, syncCalendarControls } from "../calendar.js";
 import { performancePage, performanceStatus, performanceNotice, syncPerformanceControls } from "../performance.js";
@@ -40,9 +41,17 @@ const componentTitles = {
 // Optional DOM coverage uses the same existing development dependency as other UI tests.
 const jsdomPath = process.env.LUME_JSDOM_PATH || process.env.LUME_JSDOM;
 
+// Components and app settings are imported only when their routes first open.
+async function waitForRoute(document, selector) {
+  const deadline = Date.now() + 3000;
+  while (!document.querySelector(selector) && Date.now() < deadline)
+    await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(document.querySelector(selector), selector);
+}
+
 function renderCases(state = initialState()) {
   const cases = {
-    toolbar: () => pages.toolbar("wallpaperLocal", "天气 & <图标>"),
+    toolbar: () => primaryNavigation() + searchBox(),
     catalog: () => pages.catalog(state, false),
     widgets: () => pages.catalog(state, true),
     library: () => pages.library({ ...state, view: "wallpaperLocal" }),
@@ -55,30 +64,30 @@ function renderCases(state = initialState()) {
   return cases;
 }
 
-// 中文渲染基线：内页移除重复主开关，音乐卡片接通开关，图标卡片文案与默认值同步当前要求。
+// 中文渲染基线覆盖管理栏、分组卡片、壁纸筛选和各设置页。
 const chineseBaseline = {
-  "toolbar": "6d3f270fbbac61bb29b7807e125ae137fc866c9f5dadf3e07e711dccdabe4eca",
-  "catalog": "c3f405ed519ad5d4aa27dd04b4b0c84461d6f9659272ad2f2f6c6ab206dd8bb2",
-  "widgets": "a46ee0074df7ff4644186f4338159fe3f4e577c070f5baa420ad5bd5e69405f6",
-  "library": "1753f78f64347dc36a203475ed63cd57486151d7f153a3988d6933952fdb38e5",
-  "search": "5ad12936f4793aff45cfa20d09e33b29cc9293fd7e3aa3fe913b55e9c0405b0d",
+  "toolbar": "19a43ab0a7691beef916aa98a82e31424d43e77304dc6188ea42ed987200ae5d",
+  "catalog": "6c1e755ae55e2749658ebdda7124ee0ab1da6d2835728ed4389bb6c9f03c3ac0",
+  "widgets": "c58be90cb16ead9df5b973e1204dcb1510e2cf564c4d4d091c48e5f0174a3d26",
+  "library": "5ca0386cc8a493573bbc1d1c1530902d9d97b4e2917cae4bd0885c2bf1d8b4e9",
+  "search": "ae11823d7c0de7a8aa452e5b1c70919b62f95b22cd93b02f833d36eff3362784",
   "detail": "3d5eae2117dbd705f995e0a428532f0e66cf92f6513bf7db67ad54833eef6484",
-  "clock-settings": "8f3f4d7702272b91ba63c96b92304196c3a75392d8097c3da10d7a32f75cfa43",
-  "clock-details": "9769e9f541c1228eb95606231656b15c4025f257390778fe150f165d7908a282",
-  "calendar-settings": "942b36c8b6e08543f802b893f894708c0ed620d64ef41429f204e070378d11f5",
-  "calendar-details": "72b4597a984e2d5245fd9b9ed716bf54e7df7307b2d37f82824642ab94f48d8a",
-  "performance-settings": "546048707f5953792cb33896a5c1e4146d924d1abdf750d3c8e2b8914fb2bdd2",
-  "performance-details": "69bdf00a089e90cc9227808add0435e383a9e90a141269147c33b1c9b5ba3d89",
-  "almanac-settings": "fa96b64f0298b16236343242b7ff10a948563f4526c7c012d94dad57ee63d0ec",
-  "almanac-details": "ec370937ceb9ebb55af2ee3eb559cbd448d82a2cd92e62a826c0fdfaad73ed2f",
-  "weather-settings": "1c82848dd5d8ee746924ca51de879921765ef44c7246dc8e33383c3df85e0a59",
-  "weather-details": "ecd8da4bbd9d7b1970adcd8369b612a26d341eb3f452d8489cbf33f7753dce21",
-  "organizer-settings": "d9ac3f3d13c0dc32075092b8c60104a9e2d39f763be50331b27464d63f1b24fb",
-  "organizer-details": "03e2f28d703b0665bec2708ecb98789b3675e197d08b767f9564afd979a165e0",
-  "icons-settings": "9543a2147c654c98eaccc80820873602b8d130acb2fc3100c66912cc2fdc8341",
-  "icons-details": "68592b1869d5e61a94e83fe0f7663ec72c1b698348aad6a5dad55722d30952db",
-  "taskbar-settings": "6ee691626f52b6b9dbeb8ae517d71ceb58d376953414f0e4a453a5a7c5e43ede",
-  "taskbar-details": "5774927f7d0199bb809fcdc444b0a451ad73e577e19ad6218c169169e25afa55",
+  "clock-settings": "59a85d526b43fcde99c914739951dc67450f91203462a385608f9b1807e0de60",
+  "clock-details": "f01d28a2a60e0c79f11f930deae84bd66d9c8c82df89bd25dc1c313ca29112be",
+  "calendar-settings": "e6ab4e5a84cdca6bbed756050584b1ae5288f3518b5f34a97dc9f703e9bdaf2f",
+  "calendar-details": "25ff88cd3644475c713abed2e25222d15cfb08c89206e7c94057e85d10989493",
+  "performance-settings": "e9c0ebe1448e7de7460e24d2d72fa54665c5390e4c78a0cdc6c5144dbef3366e",
+  "performance-details": "5b8f9e0d33f9e124252a408f8453bc33a5a03e4e12c8fac64d0114ce364e9682",
+  "almanac-settings": "b6b6dd2489a7da497afaae787b297559c304116e41fc131618dace1ac827c4a8",
+  "almanac-details": "70df98ce25ac240992bba11e26a3e6798c11b527116f920650b94f031f51b405",
+  "weather-settings": "666057b4c4fdc3868ff8bd77fe3679bcd07d4a093e082f8d7e9d8ebc593d25fd",
+  "weather-details": "ad562045a41d61ed8a9416e207902823c438da50aa16afc6e018ec8318129222",
+  "organizer-settings": "f18c4242476d20c174c960c3b0e06bf18ebfd43c9152a3fa07bad49eb1fbaf7b",
+  "organizer-details": "3bdcc8817635dfa19602bbe71668535e08d117ef0838d6fdc85356ac7e1f068e",
+  "icons-settings": "b242a7cf3dec3af21450a01ce6cca6a2e4705dc20f3645b5841657f0e0511729",
+  "icons-details": "c9915a51259bf52578f96b07d63cbf52701fc2dcc9f0c041f1ef19d6225862fc",
+  "taskbar-settings": "fd3acdaa4a1fc5df4b1f713ff29c8c91815c050907cafc6174e51d67dde179d4",
+  "taskbar-details": "124d8af09e9af19327877ff136436160198f57a5edfd9fd59585076ef118100d",
   "minimize-settings": "0d95992f516ee141a7e4c971053331bcdb6f69acc5c6749a5344148844376586",
   "minimize-details": "1fadc9bc301427a8eea370e64ff4bb579a57196d785fa121977e4c3f4f901eaf",
 };
@@ -128,18 +137,43 @@ test("默认中文渲染与已确认的页面快照逐字节一致", () => {
 });
 
 test("English navigation, search and wallpaper type controls keep their original selectors", () => {
-  const chinese = pages.toolbar("wallpaperLocal", "我的壁纸");
+  const state = { ...initialState(), view: "wallpaperLocal" };
+  const chinese = primaryNavigation() + searchBox() + pages.library(state);
   setLanguage("en");
-  const html = pages.toolbar("wallpaperLocal", "我的壁纸");
-  for (const label of ["All wallpapers", "Dynamic wallpapers", "Static wallpapers", "Clear search"]) assert.ok(html.includes(label), label);
-  assert.match(html, /placeholder="Search my wallpapers, desktop styles, and mods"/);
-  assert.match(html, /value="我的壁纸"/);
+  const navigation = primaryNavigation();
+  const html = navigation + searchBox() + pages.library(state);
+  for (const label of ["All wallpapers", "Dynamic wallpapers", "Static wallpapers"]) assert.ok(html.includes(label), label);
   assert.deepEqual(selectors(html), selectors(chinese));
-  const navigation = primaryShell(initialState(), "");
-  for (const label of ["Search", "Browse", "My wallpapers",
-    "Desktop", "Desktop styles", "Desktop widgets", "App settings"]) assert.ok(navigation.includes(label), label);
+  for (const label of ["Main navigation", "My wallpapers", "Desktop styles",
+    "Desktop widgets", "App settings"]) assert.ok(navigation.includes(label), label);
   assert.doesNotMatch(navigation, /Home|Official wallpapers/);
   assert.match(back(), /aria-label="Back"/);
+});
+
+test("titlebar localizes search without parsing or translating user input", {skip: !jsdomPath}, () => {
+  const { JSDOM } = createRequire(import.meta.url)(jsdomPath);
+  const dom = new JSDOM("<header></header>", {url: "https://lume.local/"});
+  const host = dom.window.document.querySelector("header");
+  const titlebar = mountTitlebar(host);
+  try {
+    const input = host.querySelector(".SearchInput");
+    const query = '我的壁纸 & <img src="x">';
+    titlebar.setPage("wallpaperLocal", query);
+    titlebar.setLanguage("en");
+    assert.equal(input.placeholder, "Search my wallpapers");
+    assert.equal(host.querySelector(".SearchClear").getAttribute("aria-label"), "Clear search");
+    assert.equal(input.value, query);
+    assert.equal(host.querySelector("img"), null);
+    titlebar.setPage("search", query);
+    assert.equal(input.placeholder, "Search Lume");
+    titlebar.setLanguage("zh-TW");
+    assert.equal(input.placeholder, "搜索壁紙和功能");
+    assert.equal(input.value, query);
+    assert.equal(host.querySelector(".SearchInput"), input);
+  } finally {
+    titlebar.dispose();
+    dom.window.close();
+  }
 });
 
 test("catalog localizes only known module display fields and never mutates Chinese search data", () => {
@@ -177,7 +211,7 @@ test("wallpaper pagination and detail actions translate without changing names, 
   assert.match(detail, /data-wallpaper-action="apply"[^>]*data-wallpaper-display="1"/);
   assert.equal(state.wallpaper.displays[0].name, "工作显示器");
   assert.deepEqual(selectors(detail), selectors(chineseDetail));
-  assert.match(pages.toolbar("wallpaperLocal"), /Dynamic wallpapers/);
+  assert.match(pages.library({ ...state, view: "wallpaperLocal" }), /Dynamic wallpapers/);
   assert.match(pages.library({ ...state, view: "wallpaperLocal" }), /title="Add wallpaper"/);
   assert.match(pages.library({ ...state, view: "wallpaperLocal" }), /天气 &amp; &lt;我的收藏&gt;/);
   assert.match(pages.search({ ...state, query: "天气" }), /天气 &amp; &lt;我的收藏&gt;/);
@@ -324,7 +358,7 @@ test("empty, unavailable and static wallpaper surfaces translate only their owne
   assert.match(pages.unavailablePage("Custom <name>"), /Custom &lt;name&gt; is not available in this version/);
   const imageState = wallpaperState();
   imageState.wallpaper.library[0].kind = "image";
-  assert.match(pages.toolbar("wallpaperLocal"), /Static wallpapers/);
+  assert.match(pages.library(state), /Static wallpapers/);
   assert.match(pages.wallpaperCard(imageState.wallpaper.library[0]), /Image wallpaper/);
   assert.doesNotMatch(pages.wallpaperDetail(imageState), /<video /);
   assert.match(pages.wallpaperCard({ ...imageState.wallpaper.library[0], missing: true }), /File missing/);
@@ -543,10 +577,16 @@ test("running component DOM retains language through pending, error and confirme
         }
         if (scope === "weather") assert.ok(root.querySelector("#weather-location-mode"));
         if (scope === "clock") assert.equal(root.querySelector("#clock-style span").textContent, english ? "Style 2" : "样式二");
-        if (scope === "calendar") assert.equal(root.querySelector("#calendar-theme span").textContent, english ? "Spacious" : "舒展");
+        if (scope === "calendar") assert.equal(root.querySelector("#calendar-theme span").textContent, english ? "Style 2" : "样式二");
         const material = root.querySelector(`#${scope}-material span`);
-        if (material) assert.equal(material.textContent, state[scope].material === "frosted-glass"
-          ? english ? "Frosted glass" : "磨砂玻璃" : english ? "Liquid glass" : "液态玻璃", scope);
+        if (material) {
+          const labels = {
+            none: ["无材质", "No material"], solid: ["普通", "Standard"],
+            "frosted-glass": ["磨砂玻璃", "Frosted glass"],
+            "liquid-glass": ["液态玻璃", "Liquid glass"], acrylic: ["亚克力材质", "Acrylic"],
+          };
+          assert.equal(material.textContent, labels[state[scope].material][Number(english)], scope);
+        }
       }
     }
   } finally {
@@ -596,6 +636,7 @@ test("real app language callbacks rerender every component and roll back failed 
     await Promise.resolve();
     for (const scope of Object.keys(componentPages)) {
       receive({ version: 1, type: "navigate", page: scope });
+      await waitForRoute(document, `[data-settings-scope="${scope}"]`);
       for (const language of ["en", "zh-CN"]) {
         receive(snapshot(language));
         assert.equal(getLanguage(), language, scope);
@@ -606,6 +647,8 @@ test("real app language callbacks rerender every component and roll back failed 
     }
     receive({ version: 1, type: "navigate", page: "clock" });
     find("[data-titlebar-settings]").click();
+    await waitForRoute(document, '[data-setting="language"]');
+    receive(snapshot());
     const settingsRoot = find(".application-settings"), languageControl = find('[data-setting="language"]');
     const changeLanguage = language => {
       languageControl.value = language;
@@ -743,13 +786,14 @@ test("real app fixed feedback and unavailable module titles switch languages wit
       assert.equal(document.querySelector("[data-titlebar-music]"),null);
       assert.equal(find('[data-settings-scope="music-desktop"] .settings-component-title').textContent,
         english?"Desktop music":"桌面音乐");
-      navigate("music");
+      assert.equal(validHostMessage({version: 1, type: "navigate", page: "music"}), false);
       assert.ok(find('[data-settings-scope="music-desktop"]'),"the legacy player route is ignored");
       assert.equal(document.querySelector(".MusicRoot"),null);
     }
     assert.ok(commands.some(command=>command?.scope==="music-desktop" && command.action==="snapshot"));
     assert.ok(!commands.some(command=>["music","music-online","music-library"].includes(command?.scope)));
     navigate("clock");
+    await waitForRoute(document, '[data-settings-scope="clock"]');
     find('[data-action="back"]').click();
     const unknown = find('[data-open="music"]');
     unknown.dataset.open = "unknown-module";
@@ -799,7 +843,6 @@ test("real app fixed feedback and unavailable module titles switch languages wit
       clock("runtime");
       assert.equal(find("#notice").hidden, true, "inline component errors suppress global notifications");
       find('[data-action="back"]').click();
-      find('[data-action="back"]').click();
       wallpaper();
       find('[data-view="wallpaperLocal"]').click();
       for (const [length, chinese, translated] of [
@@ -817,7 +860,12 @@ test("real app fixed feedback and unavailable module titles switch languages wit
       notice(english ? "Host disconnected. Preview playback is unavailable." : "宿主未连接，无法播放预览");
       assert.equal(find("h2").textContent, "时间", "the user wallpaper name is not the localized Clock label");
       offline(false);
+      // A late error from the disconnected preview must not override the notice.
       find(".wallpaper-preview-video").dispatchEvent(new Event("error"));
+      notice(english ? "Host disconnected. Preview playback is unavailable." : "宿主未连接，无法播放预览");
+      find('[data-wallpaper-action="preview"]').click();
+      wallpaper();
+      await flushFeedback();
       notice(english ? "Preview playback failed. Check the media file." : "预览播放失败，请检查媒体文件");
       find('[data-wallpaper-action="preview"]').click();
       wallpaper({ error: "WALLPAPER_MEDIA_SERVER" });

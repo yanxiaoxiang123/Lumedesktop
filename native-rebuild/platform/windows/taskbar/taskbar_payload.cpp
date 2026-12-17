@@ -97,6 +97,36 @@ bool StageFile(const std::filesystem::path& source, const std::filesystem::path&
     if (!ok) DeleteFileW(temporary.c_str());
     return ok;
 }
+std::filesystem::path TemporaryDllDirectory(const std::filesystem::path& base) {
+    auto directory = base;
+    if (directory.empty()) {
+        std::array<wchar_t, 32768> buffer{};
+        const DWORD length = GetTempPathW(static_cast<DWORD>(buffer.size()), buffer.data());
+        if (!length || length >= buffer.size()) return {};
+        directory = std::filesystem::path(std::wstring(buffer.data(), length));
+    }
+    return directory / L"Lume Taskbar Core";
+}
+bool AlignTemporaryDll(const std::filesystem::path& source,
+                       const std::filesystem::path& temporaryRoot,
+                       const char* hash) {
+    const auto temporary = temporaryRoot / source.filename();
+    if (!NoReparse(source) || !NoReparse(temporary) || !HashMatches(temporary, hash)) return true;
+    WIN32_FILE_ATTRIBUTE_DATA sourceInfo{};
+    if (!GetFileAttributesExW(source.c_str(), GetFileExInfoStandard, &sourceInfo) ||
+        (sourceInfo.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+        return false;
+    const HANDLE file = CreateFileW(temporary.c_str(), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool aligned = GetFileInformationByHandle(file, &info) &&
+        !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+        SetFileTime(file, nullptr, nullptr, &sourceInfo.ftLastWriteTime);
+    CloseHandle(file);
+    return aligned;
+}
 }  // namespace
 taskbar::Error VerifyTaskbarPayload(const std::filesystem::path& root, bool arm64) {
     if (root.empty() || !NoReparse(root)) return taskbar::Error::MissingPayload;
@@ -111,7 +141,8 @@ taskbar::Error VerifyTaskbarPayload(const std::filesystem::path& root, bool arm6
 }
 taskbar::Error StageTaskbarPayload(const TaskbarPaths& paths, bool arm64,
                                   const std::atomic_bool& cancel,
-                                  std::filesystem::path& executable) {
+                                  std::filesystem::path& executable,
+                                  const std::filesystem::path& temporaryBase) {
     if (cancel) return taskbar::Error::Cancelled;
     const auto verified = VerifyTaskbarPayload(paths.payloadRoot, arm64);
     if (verified != taskbar::Error::None) return verified;
@@ -127,6 +158,16 @@ taskbar::Error StageTaskbarPayload(const TaskbarPaths& paths, bool arm64,
     }
     if (!StageFile(paths.payloadRoot / L"settings.json", destination / L"settings.json", SettingsHash))
         return taskbar::Error::PayloadIntegrity;
+    const auto temporaryRoot = TemporaryDllDirectory(temporaryBase);
+    if (!temporaryRoot.empty() && !NoReparse(temporaryRoot)) return taskbar::Error::PayloadIntegrity;
+    for (const auto* name : {L"ExplorerHooks.dll", L"ExplorerTAP.dll"}) {
+        const char* expected = nullptr;
+        for (const auto& entry : Files)
+            if (std::wstring_view(entry.file) == name) expected = ExpectedHash(entry, arm64);
+        if (expected && !temporaryRoot.empty() &&
+            !AlignTemporaryDll(destination / name, temporaryRoot, expected))
+            return taskbar::Error::PayloadIntegrity;
+    }
     executable = destination / L"LumeTaskbarCore.exe";
     return taskbar::Error::None;
 }

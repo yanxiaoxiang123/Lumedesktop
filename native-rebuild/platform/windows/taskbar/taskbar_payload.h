@@ -16,6 +16,7 @@ struct TaskbarPaths {
 // returning the executable path. Writes only inside the explicit cache root.
 taskbar::Error StageTaskbarPayload(const TaskbarPaths&, bool arm64,
                                   const std::atomic_bool& cancel,
-                                  std::filesystem::path& executable);
+                                  std::filesystem::path& executable,
+                                  const std::filesystem::path& temporaryBase = {});
 taskbar::Error VerifyTaskbarPayload(const std::filesystem::path&, bool arm64);
 }  // namespace lume::platform::windows

@@ -1,6 +1,7 @@
 #include "platform/windows/taskbar/taskbar_payload.h"
 #include "vendor/nlohmann/json.hpp"
 #include <windows.h>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -108,15 +109,38 @@ int main(int count, char** args) {
         (L"lume-taskbar-payload-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
     Check(root.is_absolute() && fs::equivalent(root.parent_path(), fs::temp_directory_path()) && fs::create_directory(root),
           "test owns a new explicit temporary directory");
+    const auto temporaryBase = root / L"temporary";
+    Check(fs::create_directory(temporaryBase), "test owns an isolated temporary DLL directory");
     TaskbarPaths paths{"", source, root}; cancelled = false;
-    Check(StageTaskbarPayload(paths, false, cancelled, executable) == lume::taskbar::Error::None &&
+    Check(StageTaskbarPayload(paths, false, cancelled, executable, temporaryBase) == lume::taskbar::Error::None &&
           fs::is_regular_file(executable), "verified core staged without executing it");
     const auto stamp = fs::last_write_time(executable);
-    Check(StageTaskbarPayload(paths, false, cancelled, executable) == lume::taskbar::Error::None &&
+    Check(StageTaskbarPayload(paths, false, cancelled, executable, temporaryBase) == lume::taskbar::Error::None &&
           fs::last_write_time(executable) == stamp, "unchanged verified core is reused");
+    const auto tap = executable.parent_path() / L"ExplorerTAP.dll";
+    const auto temporaryDirectory = temporaryBase / L"Lume Taskbar Core";
+    fs::create_directories(temporaryDirectory);
+    const auto temporaryTap = temporaryDirectory / L"ExplorerTAP.dll";
+    const auto temporaryHooks = temporaryDirectory / L"ExplorerHooks.dll";
+    fs::copy_file(tap, temporaryTap);
+    const auto oldTime = fs::last_write_time(tap) - std::chrono::hours(48);
+    fs::last_write_time(temporaryTap, oldTime);
+    { std::ofstream unrelated(temporaryHooks, std::ios::binary | std::ios::trunc); unrelated << "different loaded module"; }
+    fs::last_write_time(temporaryHooks, oldTime);
+    const HMODULE loadedTap = LoadLibraryExW(temporaryTap.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    Check(loadedTap != nullptr, "isolated Explorer DLL can be pinned for the reuse fixture");
+    Check(StageTaskbarPayload(paths, false, cancelled, executable, temporaryBase) == lume::taskbar::Error::None &&
+          fs::last_write_time(temporaryTap) == fs::last_write_time(tap),
+          "matching loaded Explorer DLL reuses the verified cache timestamp instead of copying");
+    std::error_code copyError;
+    const bool copied = fs::copy_file(tap, temporaryTap, fs::copy_options::update_existing, copyError);
+    Check(!copied && !copyError, "the core timestamp check skips copy of the pinned verified DLL");
+    Check(FreeLibrary(loadedTap) != FALSE, "release the isolated pinned DLL after reuse verification");
+    Check(fs::last_write_time(temporaryHooks) == oldTime,
+          "an unrelated temporary payload is never treated as the verified module");
     const auto dll = executable.parent_path() / L"ExplorerHooks.dll";
     { std::ofstream corrupt(dll, std::ios::binary | std::ios::app); corrupt << "corrupt"; }
-    Check(StageTaskbarPayload(paths, false, cancelled, executable) == lume::taskbar::Error::None &&
+    Check(StageTaskbarPayload(paths, false, cancelled, executable, temporaryBase) == lume::taskbar::Error::None &&
           fs::file_size(dll) == fs::file_size(source / L"x64/ExplorerHooks.dll"), "damaged staged dependency repaired from verified source");
     for (const auto* name : {L"msvcp140.dll", L"msvcp140_atomic_wait.dll", L"vcruntime140.dll", L"vcruntime140_1.dll"})
         Check(fs::is_regular_file(executable.parent_path() / name), "x64 staging carries each required Microsoft runtime");
@@ -124,17 +148,17 @@ int main(int count, char** args) {
         const auto staged = executable.parent_path() / L"frameworks" / name;
         Check(fs::is_regular_file(staged), "x64 staging carries offline framework packages");
         { std::ofstream corrupt(staged, std::ios::binary | std::ios::app); corrupt << "tampered"; }
-        Check(StageTaskbarPayload(paths, false, cancelled, executable) == lume::taskbar::Error::None &&
+        Check(StageTaskbarPayload(paths, false, cancelled, executable, temporaryBase) == lume::taskbar::Error::None &&
               fs::file_size(staged) == fs::file_size(source / L"x64/frameworks" / name),
               "tampered cached framework is repaired before deployment");
     }
     const auto runtime = executable.parent_path() / L"msvcp140.dll";
     { std::ofstream corrupt(runtime, std::ios::binary | std::ios::app); corrupt << "corrupt-runtime"; }
-    Check(StageTaskbarPayload(paths, false, cancelled, executable) == lume::taskbar::Error::None &&
+    Check(StageTaskbarPayload(paths, false, cancelled, executable, temporaryBase) == lume::taskbar::Error::None &&
           fs::file_size(runtime) == fs::file_size(source / L"x64/msvcp140.dll"),
           "tampered runtime is repaired using its compiled hash");
     fs::path arm64Executable;
-    Check(StageTaskbarPayload(paths, true, cancelled, arm64Executable) == lume::taskbar::Error::None &&
+    Check(StageTaskbarPayload(paths, true, cancelled, arm64Executable, temporaryBase) == lume::taskbar::Error::None &&
           fs::is_regular_file(arm64Executable), "ARM64 dependencies stage without executing ARM64 code");
     for (const auto* name : {L"msvcp140.dll", L"msvcp140_atomic_wait.dll", L"vcruntime140.dll"})
         Check(fs::is_regular_file(arm64Executable.parent_path() / name), "ARM64 staging carries each required Microsoft runtime");

@@ -16,10 +16,10 @@ test('tools controller subscribes only while visible, preserves history, validat
   const harness=await createBrowserHarness(output),context=await harness.browser.newContext({viewport:{width:1280,height:900},serviceWorkers:'block'});
   try {
     const page=await context.newPage();
-    await page.route('**/island-tools-fixture.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head>'+['reference.css','titlebar.css','app.css','settings-frame.css','dynamic-island.css','island-tools.css','interaction-motion.css'].map(name=>'<link rel="stylesheet" href="/'+name+'">').join('')+'</head><body><main id="app"></main></body></html>'}));
+    await page.route('**/island-tools-fixture.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head>'+['reference.css','titlebar.css','app.css','settings-frame.css','dynamic-island.css','island-tools.css','interaction-motion.css','atelier.css'].map(name=>'<link rel="stylesheet" href="/'+name+'">').join('')+'</head><body><div id="app"><main id="content"></main></div></body></html>'}));
     await page.goto(harness.origin+'/island-tools-fixture.html');
     await page.evaluate(async()=>{
-      const tools=await import('/island-tools.js'),{settingsFrame}=await import('/settings-frame.js'),root=document.querySelector('#app');
+      const tools=await import('/island-tools.js'),{settingsFrame}=await import('/settings-frame.js'),root=document.querySelector('#content');
       root.innerHTML=settingsFrame({title:'灵动岛',tab:'tools',variant:'island',scope:'dynamicIsland',navigationPages:[['tools','工具','settings']],body:tools.islandToolsPage()});
       const commands=[];let fail=false;
       window.toolsFixture={commands,controller:tools.mountIslandTools(root,{send:command=>{commands.push(command);return !fail;}}),setFail:value=>fail=value};
@@ -38,13 +38,13 @@ test('tools controller subscribes only while visible, preserves history, validat
     await page.evaluate(value=>toolsFixture.controller.receive(value),message(2,{result:'applied',error:'save'}));
     assert.equal(await switchControl.getAttribute('aria-checked'),'true','failed save restores confirmed setting');
     await switchControl.click();
-    await page.evaluate(value=>toolsFixture.controller.receive(value),message(3,{preferences:{...defaults(),clipboardEnabled:false},result:'applied',saved:true}));
+    await page.evaluate(value=>toolsFixture.controller.receive(value),message(3,{preferences:{...defaults(),clipboardEnabled:true},result:'applied',saved:true}));
     assert.equal(await page.locator('[data-island-tool-item]').count(),3);
     await number.fill('1001');await number.blur();
     assert.equal(await number.inputValue(),'20');assert.match(await page.locator('[data-island-tool-status]').textContent(),/1 到 1000/);
     await number.fill('1000');await number.blur();
     assert.deepEqual(await page.evaluate(()=>toolsFixture.commands.at(-1)),{version:1,scope:'island-tools',action:'set',key:'clipboardLimit',value:1000});
-    await page.evaluate(value=>toolsFixture.controller.receive(value),message(4,{preferences:{...defaults(),clipboardEnabled:false,clipboardLimit:1000},result:'applied',saved:true}));
+    await page.evaluate(value=>toolsFixture.controller.receive(value),message(4,{preferences:{...defaults(),clipboardEnabled:true,clipboardLimit:1000},result:'applied',saved:true}));
     await page.locator('[data-island-tool-action="copy"][data-island-tool-id="2"]').click();
     assert.deepEqual(await page.evaluate(()=>toolsFixture.commands.at(-1)),{version:1,scope:'island-tools',action:'copy',id:'2'});
     assert.doesNotMatch(await page.locator('[data-island-tool-status]').textContent(),/已拷贝/);
@@ -59,7 +59,7 @@ test('tools controller subscribes only while visible, preserves history, validat
       await page.waitForTimeout(220);
       await page.screenshot({path:path.join(output,theme+'-tools.png')});
       const sample=await page.locator('.island-tools').evaluate(element=>({overflow:element.scrollWidth>element.clientWidth+1,color:getComputedStyle(element).color,switchWidth:element.querySelector('[role="switch"]').getBoundingClientRect().width,switchHeight:element.querySelector('[role="switch"]').getBoundingClientRect().height,rowDirection:getComputedStyle(element.querySelector('.setting-row')).flexDirection}));
-      assert.equal(sample.overflow,false);assert.equal(sample.switchWidth,34);assert.equal(sample.switchHeight,20);assert.equal(sample.rowDirection,'row');
+      assert.equal(sample.overflow,false);assert.equal(sample.switchWidth,44);assert.equal(sample.switchHeight,24);assert.equal(sample.rowDirection,'row');
       if(theme==='light-blue')assert.equal(sample.color,'rgb(29, 29, 31)');
     }
     await page.setViewportSize({width:680,height:900});

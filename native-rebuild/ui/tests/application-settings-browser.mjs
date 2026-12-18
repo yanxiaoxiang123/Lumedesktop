@@ -87,7 +87,7 @@ try {
       '登录入口与账号面板已移除');
     assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href')??link.dataset.url)),
       ['reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css',
-        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css']);
+        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css','atelier.css']);
     await page.locator('[data-titlebar-settings]').click();
     await page.locator('button[data-settings-section="general"]').waitFor();
     assert.equal(await page.locator('[data-setting="updateReminders"]').count(),0);
@@ -103,29 +103,45 @@ try {
       const geometry=await page.evaluate(section=>{
         const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
         const panel=document.querySelector(`[data-settings-panel="${section}"]`);
-        return {nav:box('.application-settings__nav'),titlebar:box('.lume-titlebar__top'),banner:box('.banner-short'),
+        return {nav:box('.application-settings__nav'),content:box('.application-settings__content'),
+          contentStyle:(()=>{const style=getComputedStyle(document.querySelector('.application-settings__content'));
+            return {borderTopWidth:style.borderTopWidth,backgroundColor:style.backgroundColor};})(),
+          titlebar:box('.lume-titlebar__top'),banner:box('.banner-short'),
           panel:box(`[data-settings-panel="${section}"]`),horizontalOverflow:panel.scrollWidth>panel.clientWidth,
+          tabs:[...document.querySelectorAll('.application-settings__nav button[data-settings-section]')].map(button=>{
+            const r=button.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}),
           activeNav:(()=>{const node=document.querySelector('.application-settings__nav button.active');const style=getComputedStyle(node);
             const selected=node.hasAttribute('data-lume-motion-selected')
               ? node.closest('.application-settings__nav').querySelector('[data-lume-motion-indicator]') : node;
             return {text:node.textContent.trim(),background:getComputedStyle(selected).backgroundColor,color:style.color,
               current:node.getAttribute('aria-current'),section:node.dataset.settingsSection};})()};
       },section);
-      const expectedNav=viewport.width<=680?54:viewport.width<=900?68:Math.min(376,Math.max(216,.18*viewport.width));
-      assert.ok(Math.abs(geometry.nav.width-expectedNav)<1,'application settings use the shared responsive sidebar');
+      assert.ok(Math.abs(geometry.nav.x-geometry.content.x)<1,'category bar and content share one left line');
+      assert.ok(geometry.nav.width<=geometry.content.width,'the compact segmented control never exceeds the content column');
+      assert.ok(geometry.nav.width>=280 && geometry.nav.width<=geometry.content.width,'categories form a compact segmented control');
+      assert.equal(Math.round(geometry.nav.height),44,'categories form a single 44px segmented track');
+      assert.ok(geometry.tabs.length>=4 && geometry.tabs.every(tab=>Math.abs(tab.y-geometry.tabs[0].y)<1 &&
+        Math.abs(tab.height-geometry.tabs[0].height)<1),'settings categories are horizontal tabs');
+      assert.ok(geometry.tabs.every((tab,index)=>index===0||tab.x>=geometry.tabs[index-1].x+geometry.tabs[index-1].width-1),
+        'settings category tabs flow left to right');
       assert.equal(geometry.activeNav.section,section);
       assert.equal(geometry.activeNav.current,'page');
       assert.equal(geometry.activeNav.color,'rgb(0, 122, 255)');
-      assert.equal(geometry.activeNav.background,'rgba(0, 122, 255, 0.12)');
+      assert.equal(geometry.activeNav.background,'rgb(255, 255, 255)');
       assert.equal(geometry.titlebar.height,44,'the clean window strip keeps its height');
       assert.ok(geometry.banner.height>0 && geometry.banner.y>=geometry.titlebar.height);
       assert.ok(geometry.nav.y>=geometry.banner.y+geometry.banner.height);
-      assert.ok(geometry.panel.x>=geometry.nav.x+geometry.nav.width);
+      assert.ok(geometry.content.y>=geometry.nav.y+geometry.nav.height,'content column sits below the category bar');
+      assert.deepEqual(geometry.contentStyle,{borderTopWidth:'0px',backgroundColor:'rgba(0, 0, 0, 0)'},
+        'content column stays flat on the page canvas instead of nesting another card');
+      assert.ok(geometry.panel.x>=geometry.content.x && geometry.panel.x+geometry.panel.width<=geometry.content.x+geometry.content.width+1,
+        'settings panel stays inside the content column');
       assert.equal(geometry.horizontalOverflow,false,`${viewport.width}/${section} 横向溢出`);
       const back=await page.locator('[data-settings-back]').boundingBox();
-      assert.equal(back.width,viewport.width<=680?34:42);assert.equal(back.height,back.width);
-      assert.ok(back.x>=geometry.nav.x && back.x+back.width<=geometry.nav.x+geometry.nav.width &&
-        back.y>=geometry.nav.y && back.y+back.height<=geometry.nav.y+geometry.nav.height);
+      assert.equal(back.width,viewport.width<=760?32:(viewport.width<=1020?24:30));assert.equal(back.height,back.width);
+      assert.ok(back.x<geometry.banner.x || viewport.width<=760,'back control sits in the left gutter beside the page title');
+      assert.ok(back.y>=geometry.banner.y-2 && back.y+back.height<=geometry.banner.y+geometry.banner.height+2,
+        'back control aligns with the page title');
       if(section==='general') {
         const surface=await page.locator(`[data-settings-panel="${section}"]`).evaluate(panel=>({
           descriptions:panel.querySelectorAll('.application-settings__description').length,
@@ -138,6 +154,12 @@ try {
             const box=group.getBoundingClientRect(),style=getComputedStyle(group);
             return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundImage};
           }),
+          sections:[...panel.querySelectorAll('.application-settings__section')].map(section=>{
+            const heading=section.querySelector('h2'),card=section.querySelector('.application-settings__fields, .application-settings__field');
+            const hb=heading.getBoundingClientRect(),cb=card.getBoundingClientRect(),style=getComputedStyle(heading);
+            return {headingX:hb.x,headingBottom:hb.bottom,cardX:cb.x,cardTop:cb.top,cardRadius:parseFloat(getComputedStyle(card).borderRadius),
+              fontSize:style.fontSize,fontWeight:style.fontWeight};
+          }),
           width:panel.clientWidth-parseFloat(getComputedStyle(panel).paddingLeft)-parseFloat(getComputedStyle(panel).paddingRight),
           switches:[...panel.querySelectorAll('[role="switch"]')].map(control=>{
             const box=control.getBoundingClientRect();return {width:box.width,height:box.height};
@@ -146,12 +168,20 @@ try {
         assert.ok(surface.descriptions>=2,'general keeps explanatory small text beside controls');
         assert.equal(surface.cards.length,5,'language, startup, scale, data and wallpaper locations');
         assert.equal(surface.groups.length,2);
+        assert.equal(surface.sections.length,3,'preferences, interface scale and storage form three captioned sections');
         assert.equal(surface.switches.length,1);
         for(const card of surface.cards){
-          assert.equal(card.radius,card.scale?12:0,'the interface-scale preview keeps its own card');
+          assert.equal(card.radius,card.scale?16:0,'cards use the 16px catalog radius; grouped rows stay flush');
           assert.equal(card.background,'none');
         }
-        for(const group of surface.groups){assert.ok(Math.abs(group.width-surface.width)<1);assert.equal(group.radius,12);assert.equal(group.background,'none');}
+        for(const group of surface.groups){assert.ok(Math.abs(group.width-surface.width)<1);assert.equal(group.radius,16);assert.equal(group.background,'none');}
+        for(const item of surface.sections){
+          assert.ok(Math.abs(item.headingX-item.cardX)<1,'section captions share the card left line');
+          assert.ok(item.headingBottom<=item.cardTop,'section caption sits above its card');
+          assert.equal(item.cardRadius,16);
+          assert.equal(item.fontSize,'13px');
+          assert.equal(item.fontWeight,'600');
+        }
         for(const control of surface.switches){assert.equal(control.height,24);assert.equal(control.width,44);}
         geometry.surface=surface;
       }
@@ -237,7 +267,7 @@ try {
   await fixedTheme.route('**/app.js',async route=>{await entryReady;await route.continue();});
   try {
     await fixedTheme.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'commit'});
-    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(255, 255, 255)');
+    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(245, 246, 250)');
     const firstPaint=await fixedTheme.evaluate(()=>({
       theme:document.documentElement.dataset.uiTheme,
       root:getComputedStyle(document.documentElement).backgroundColor,
@@ -245,7 +275,7 @@ try {
       scheme:getComputedStyle(document.documentElement).colorScheme,
       page:getComputedStyle(document.querySelector('#app')).backgroundColor,
     }));
-    assert.deepEqual(firstPaint,{root:'rgba(0, 0, 0, 0)',theme:'light-blue',declaredScheme:'light',scheme:'light',page:'rgb(255, 255, 255)'});
+    assert.deepEqual(firstPaint,{root:'rgba(0, 0, 0, 0)',theme:'light-blue',declaredScheme:'light',scheme:'light',page:'rgb(245, 246, 250)'});
   } finally {releaseEntry();}
   await fixedTheme.waitForFunction(()=>document.documentElement.lang==='zh-TW');
   await fixedTheme.locator('[data-titlebar-settings]').click();

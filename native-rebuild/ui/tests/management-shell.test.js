@@ -75,7 +75,7 @@ test("bundled management fonts, licenses and final theme are wired into the page
   assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match => match[1]),
     ["reference.css", "titlebar.css", "app.css", "settings-frame.css", "lume-icons.css",
       "interaction-motion.css", "settings-choice.css", "manager-settings.css",
-      "manager-library.css", "manager-widgets.css", "design-system.css"],
+      "manager-library.css", "manager-widgets.css", "design-system.css", "atelier.css"],
     "manager stylesheets load in parallel in their original cascade order");
   assert.doesNotMatch(html, /preferences\.css/);
   for (const relative of [

@@ -2,7 +2,6 @@
 .application-settings { width: 100%; height: 100%; min-width: 0; color: #1d1d1f; letter-spacing: 0; }
 .application-settings * { box-sizing: border-box; }
 .application-settings[hidden], .application-settings [hidden] { display: none !important; }
-.application-settings__title-row { min-width: 0; }
 .application-settings__nav .settings-side-nav__links button.active { background: rgba(0, 122, 255, 0.12); color: #007aff; }
 .application-settings__nav .settings-side-nav__links button > svg { color: currentColor; }
 .application-settings__glyph { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-size: 16px; line-height: 1; }

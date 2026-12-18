@@ -132,9 +132,9 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
           'the compact option row has no explanatory subtitle');
         const optionBox=await toggle.evaluate(button=>{const frame=getComputedStyle(button.closest('.settings-group__body'));
           return {radius:frame.borderRadius,background:frame.backgroundColor,checked:getComputedStyle(button).backgroundColor};});
-        assert.equal(optionBox.radius,'18px');
-        assert.equal(optionBox.background,'rgb(25, 27, 32)');
-        assert.equal(optionBox.checked,'rgb(91, 123, 234)');
+        assert.equal(optionBox.radius,'16px');
+        assert.equal(optionBox.background,'rgb(255, 255, 255)');
+        assert.equal(optionBox.checked,'rgb(0, 122, 255)');
         const groups=await page.locator('[data-settings-scope="dock"] .settings-group__body').evaluateAll(boxes=>boxes.map(box=>
           [...box.querySelectorAll('[data-action],[data-dock-material],[data-dock-summon-shortcut]')].map(control=>
             control.dataset.action||control.dataset.dockMaterial||'shortcut')));

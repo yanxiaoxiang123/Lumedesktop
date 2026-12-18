@@ -43,11 +43,14 @@ test('production pages preserve transparent corners and native slider fill at ev
       const page=await harness.browser.newPage({viewport:{width:1536,height:864},reducedMotion:'no-preference'});
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
       await page.addInitScript(nativeFixture,{theme});await page.goto(harness.origin);
-      assert.equal(await page.evaluate(()=>document.documentElement.dataset.uiTheme),'dark-violet');
+      assert.equal(await page.evaluate(()=>document.documentElement.dataset.uiTheme),'light-blue');
       await page.evaluate(()=>document.fonts.ready);
       for(const route of ['home','wallpaperLocal','desktopBeauty','applicationSettings','dock','dynamicIsland']) {
         if(route!=='home')await page.evaluate(route=>surfaceFixture.emit({version:1,type:'navigate',page:route,
           ...(route==='applicationSettings'?{section:'general'}:{})}),route);
+        if(route==='applicationSettings')await page.locator('button[data-settings-section="general"]').waitFor({state:'visible'});
+        if(route==='dock')await page.locator('#dock-bottom-offset').waitFor({state:'visible'});
+        if(route==='dynamicIsland')await page.locator('[data-settings-scope="dynamicIsland"]').waitFor({state:'visible'});
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         // Pixel alpha proves the desktop can show through; CSS radius alone cannot.
         const buffer=await page.screenshot({omitBackground:true});
@@ -79,7 +82,7 @@ test('production pages preserve transparent corners and native slider fill at ev
           const selector=route==='dock'?'#dock-icon-scale':'#application-interface-scale';
           const r=await page.locator(selector).boundingBox(),x=Math.round(r.x+r.width*.9),y=Math.round(r.y+r.height/2);
           const image=PNG.sync.read(buffer),offset=(y*image.width+x)*4;
-          const rgb=[...image.data.subarray(offset,offset+3)],expected=[72,72,78];
+          const rgb=[...image.data.subarray(offset,offset+3)],expected=[229,229,234];
           assert.ok(rgb.every((value,index)=>Math.abs(value-expected[index])<=3),
             `${theme}/${route}: the unfilled track must be solid gray rather than the page surface; got ${rgb}`);
           entry.unfilledTrack=rgb;

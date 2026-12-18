@@ -16,6 +16,7 @@ const defaultPerformanceSettings={fullscreenBehavior:'pause',focusBehavior:'igno
 const text={
   'zh-CN':{
     appSettings:'应用设置',settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',autostart:'开机启动',diagnostics:'诊断与维护',support:'本地诊断报告',about:'关于',agreement:'用户协议',
+    appSettingsSubtitle:'语言、性能与维护设置',
     supportDescription:'查看启动自检结果和运行日志，或将诊断报告保存到桌面。',
     supportPrivacy:'报告包含系统、显卡、组件状态、运行日志和崩溃记录。报告仅保存在本机，分享前请检查内容。',
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
@@ -66,6 +67,7 @@ const text={
   },
   en:{
     appSettings:'App settings',settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',autostart:'Startup',diagnostics:'Diagnostics & maintenance',support:'Local reports',about:'About',agreement:'User agreement',
+    appSettingsSubtitle:'Language, performance and maintenance',
     supportDescription:'Review startup checks and runtime logs or save a diagnostic report to your desktop.',
     supportPrivacy:'Reports include system and graphics information, component states, runtime logs and crash records. Review the local file before sharing it.',
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
@@ -145,6 +147,24 @@ const sectionIcon={
   about:icon('circle-info','M256 512a256 256 0 1 0 0-512 256 256 0 1 0 0 512zM224 160a32 32 0 1 1 64 0 32 32 0 1 1 -64 0zm-8 64l48 0c13.3 0 24 10.7 24 24l0 88 8 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-80 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l24 0 0-64-24 0c-13.3 0-24-10.7-24-24s10.7-24 24-24z'),
 };
 
+const fieldIcon={
+  globe:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.5-4-9s1.4-6.5 4-9Z"/></svg>',
+  power:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M7.1 5.6a8 8 0 1 0 9.8 0"/></svg>',
+  folder:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg>',
+};
+const laptopIllustration=`<svg class="laptop-illustration" viewBox="0 0 168 118" role="presentation">
+  <rect x="32" y="8" width="104" height="76" rx="8" fill="#1f2430"/>
+  <rect x="37" y="13" width="94" height="66" rx="4" fill="#0d7ef0"/>
+  <path d="M37 13h94v66H37Z" fill="#0d7ef0"/>
+  <path d="M37 13h50c-8 15-22 26-50 35Z" fill="#3ba4ff"/>
+  <path d="M131 13v40c-20-7-34-19-42-40Z" fill="#52b4ff"/>
+  <path d="M37 79V58c18 2 33 9 46 21Z" fill="#1976e8"/>
+  <path d="M131 79H89c8-13 21-22 42-26Z" fill="#0b68d6"/>
+  <path d="M74 79c4-6 10-9 16-9s12 3 16 9Z" fill="#5bbcff"/>
+  <rect x="16" y="84" width="136" height="7" rx="3.5" fill="#d7dbe3"/>
+  <path d="M16 87.5h136c0 3-2 5-5 5H21c-3 0-5-2-5-5Z" fill="#bfc5d0"/>
+  <rect x="68" y="84" width="32" height="3" rx="1.5" fill="#aab0bc"/>
+</svg>`;
 /**
  * 主线程接口：mountApplicationSettings(host,{bridge,onBack,onLanguage})。
  * render(section?) 复用/重新挂接现有 DOM；show(section='general') 显示并首次请求 snapshot；
@@ -158,35 +178,48 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   diagnostics=null,getDiagnosticsContext=()=>({})}={}) {
   const doc=host.ownerDocument,root=doc.createElement('div');
   root.className='application-settings';root.dataset.applicationSettings='';
-  root.innerHTML=`${pageBanner(text['zh-CN'].appSettings)}
-    <aside class="application-settings__nav settings-side-nav"><div class="application-settings__title-row">
+  root.innerHTML=`${pageBanner(text['zh-CN'].appSettings, {subtitle: text['zh-CN'].appSettingsSubtitle})}
+    <aside class="application-settings__nav settings-side-nav">
     <button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-settings-back>${titlebarBackIcon}</button>
-    <strong data-settings-text="categories"></strong></div>
+    <span class="application-settings__nav-divider" aria-hidden="true"></span>
     <nav class="settings-side-nav__links">${sections.map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span class="settings-side-nav__label" data-settings-text="${section}"></span></button>`).join('')}</nav></aside>
     <section class="application-settings__content"><h1 data-settings-heading></h1>
-    <div class="application-settings__body"><div class="application-settings__panel" data-settings-panel="general">
+    <div class="application-settings__body">
+    <div class="application-settings__panel" data-settings-panel="general">
+    <section class="application-settings__section">
     <h2 data-settings-text="preferences"></h2>
-    <div class="application-settings__fields"><label class="application-settings__field"><span class="application-settings__label" data-settings-text="language"></span>
+    <div class="application-settings__fields">
+    <label class="application-settings__field application-settings__field--icon">
+    <span class="application-settings__icon application-settings__icon--language" aria-hidden="true">${fieldIcon.globe}</span>
+    <span class="application-settings__copy"><span class="application-settings__label" data-settings-text="language"></span><span class="application-settings__description" data-settings-text="languageDescription"></span></span>
     <select data-setting="language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
-    <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="autostartLabel"></span>
+    <div class="application-settings__field application-settings__field--icon"><label class="application-settings__switch-row">
+    <span class="application-settings__icon application-settings__icon--power" aria-hidden="true">${fieldIcon.power}</span>
+    <span class="application-settings__copy"><span class="application-settings__label" data-settings-text="autostartLabel"></span><span class="application-settings__description" data-settings-text="autostartDescription"></span></span>
     <input type="checkbox" role="switch" data-setting="autostart"></label></div>
-    </div>
+    </div></section>
+    <section class="application-settings__section">
     <h2 data-settings-text="interfaceScale"></h2>
-    <div class="application-settings__field" data-interface-scale-control>
-    <div class="scale-sample" aria-hidden="true"><span>${LUME_LOGO}Lume</span></div>
+    <div class="application-settings__field application-settings__scale" data-interface-scale-control>
+    <div class="scale-sample" aria-hidden="true">${laptopIllustration}</div>
     <p class="application-settings__description" data-settings-text="scaleHint"></p>
-    ${settingsRange('application-interface-scale','缩放比例',75,50,75,'%',true,'app-settings','interfaceScale')}</div>
+    ${settingsRange('application-interface-scale','缩放比例',75,50,75,'%',true,'app-settings','interfaceScale')}</div></section>
+    <section class="application-settings__section">
     <h2 data-settings-text="storage"></h2><div class="application-settings__fields locations">
-    <div class="application-settings__field"><div class="application-settings__label" data-settings-text="dataFolder"></div>
-    <div class="application-settings__path-row"><code class="application-settings__path" data-settings-path="data">—</code>
-    <button type="button" class="application-settings__path-button" data-settings-action="chooseDataDirectory" data-settings-text="changeFolder"></button></div>
+    <div class="application-settings__field application-settings__field--icon">
+    <span class="application-settings__icon application-settings__icon--folder" aria-hidden="true">${fieldIcon.folder}</span>
+    <div class="application-settings__copy application-settings__copy--location"><div class="application-settings__label" data-settings-text="dataFolder"></div>
+    <code class="application-settings__path" data-settings-path="data">—</code></div>
+    <button type="button" class="application-settings__path-button" data-settings-action="chooseDataDirectory" data-settings-text="changeFolder"></button>
     <p class="application-settings__message error" data-directory-error role="alert" hidden></p>
     <div class="application-settings__description application-settings__directory-note" role="status">
     <div data-directory-notice></div><div data-settings-text="dataFolderCancel" hidden></div></div></div>
-    <div class="application-settings__field"><div class="application-settings__label" data-settings-text="wallpaperFolder"></div>
-    <div class="application-settings__path-row"><code class="application-settings__path" data-settings-path="wallpaper">—</code>
-    <button type="button" class="application-settings__path-button" data-settings-action="chooseWallpaperDirectory" data-settings-text="changeFolder"></button></div>
-    <p class="application-settings__description" data-settings-text="wallpaperFolderDescription"></p></div></div></div>
+    <div class="application-settings__field application-settings__field--icon">
+    <span class="application-settings__icon application-settings__icon--folder" aria-hidden="true">${fieldIcon.folder}</span>
+    <div class="application-settings__copy application-settings__copy--location"><div class="application-settings__label" data-settings-text="wallpaperFolder"></div>
+    <code class="application-settings__path" data-settings-path="wallpaper">—</code></div>
+    <button type="button" class="application-settings__path-button" data-settings-action="chooseWallpaperDirectory" data-settings-text="changeFolder"></button>
+    <p class="application-settings__description" data-settings-text="wallpaperFolderDescription"></p></div></div></section></div>
     <div class="application-settings__panel" data-settings-panel="performance" hidden>
     <div class="application-settings__diagnostics-intro">
     <p class="application-settings__description" data-settings-text="performanceDescription"></p></div>
@@ -286,6 +319,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     root.querySelectorAll('[data-settings-text]').forEach(e=>{e.textContent=t[e.dataset.settingsText];});
     root.querySelectorAll('[data-settings-placeholder]').forEach(e=>{e.placeholder=t[e.dataset.settingsPlaceholder];});
     $('.management-page-head h1').textContent=t.appSettings;
+    const subtitle=$('.management-page-subtitle');
+    if(subtitle)subtitle.textContent=t.appSettingsSubtitle;
     $('[data-settings-heading]').textContent=t[section];
     $('[data-settings-back]').title=t.back;$('[data-settings-back]').setAttribute('aria-label',t.back);
     root.querySelectorAll('button[data-settings-section]').forEach(button=>{
@@ -303,6 +338,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     const target=state.pendingDataDirectory,folderError=$('[data-directory-error]');
     $('[data-directory-notice]').textContent=target
       ? t.dataFolderPending.replace('{path}',()=>target) : t.dataFolderDescription;
+    const directoryNote=$('.application-settings__directory-note');
+    if(directoryNote)directoryNote.classList.toggle('is-pending',!!target);
     $('[data-settings-text="dataFolderCancel"]').hidden=!target;
     folderError.hidden=!state.dataDirectoryError;
     folderError.textContent=state.dataDirectoryError ? (t[state.dataDirectoryError] || t.failure) : '';

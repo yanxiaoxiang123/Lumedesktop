@@ -69,7 +69,7 @@ test('production app watches live tools history and renders matte catalog cards'
             const style=getComputedStyle(node);return {background:style.backgroundColor,radius:style.borderRadius};
           });
           assert.equal(list.background,'rgb(255, 255, 255)');
-          assert.equal(list.radius,'14px');
+          assert.equal(list.radius,'16px');
           report.push({theme,cards,list});await page.screenshot({path:path.join(output,theme+'-desktop-beauty.png')});
         }
         await page.evaluate(()=>toolsEntry.navigate('dynamicIsland'));

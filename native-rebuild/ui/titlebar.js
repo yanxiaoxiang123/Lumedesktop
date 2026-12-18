@@ -11,8 +11,8 @@ const windowLabel = {
   minimize: ["最小化", "Minimize"], maximize: ["全屏", "Fullscreen"],
   restore: ["还原", "Restore"], close: ["关闭", "Close"],
 };
-// Soft gradient app icon shown at the top of the sidebar.
-const brandMark = `<svg viewBox="0 0 36 36" aria-hidden="true"><defs><linearGradient id="lume-brand-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E7CFF"/><stop offset=".55" stop-color="#E86BD8"/><stop offset="1" stop-color="#FF9A62"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#lume-brand-gradient)"/><path d="M17.5 8.5c.8 5.4 3.4 8 8.8 8.8-5.4.8-8 3.4-8.8 8.8-.8-5.4-3.4-8-8.8-8.8 5.4-.8 8-3.4 8.8-8.8Z" fill="#fff"/><circle cx="26" cy="10.5" r="1.5" fill="#fff" opacity=".92"/></svg>`;
+// Flat brand tile: one accent surface and a single spark glyph, no gradient.
+const brandMark = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c.75 4.4 3.35 7 7.75 7.75-4.4.75-7 3.35-7.75 7.75-.75-4.4-3.35-7-7.75-7.75 4.4-.75 7-3.35 7.75-7.75Z" fill="currentColor"/></svg>`;
 
 export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = {}) {
   const doc = host.ownerDocument, win = doc.defaultView;

@@ -105,7 +105,7 @@ test('真实 Edge：中英文折叠收纳的大数量回执解除等待，材质
         const checkSettings=async count=>{
           const panel=page.locator('[data-settings-scope="organizer"]');await panel.waitFor();
           assert.doesNotMatch(await panel.textContent(),/已收纳项目|Collected items|\d+ 个项目|\d+ items?/);
-          assert.equal(await panel.locator('.setting-row').count(),2);
+          assert.equal(await panel.locator('.setting-row').count(),6);
           assert.equal(await panel.locator('#organizer-material').count(),1);
           assert.equal(await panel.locator('#organizer-icon-scale').inputValue(),String(iconScale));
           assert.equal(await panel.locator('[data-action="organizer-reset"]').isEnabled(),true);

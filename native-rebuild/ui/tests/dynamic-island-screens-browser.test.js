@@ -95,15 +95,14 @@ test('real settings entry: display, expansion and animation settings follow nati
             });
             assert.ok(Object.values(columns).every(column=>column.overflow<=1),'each column fits without horizontal scrolling');
             if(viewport.width>=960) {
-              assert.ok(columns.nav.right<columns.main.x&&columns.main.right<columns.settings.x,'navigation, components and settings follow the reference column order');
-              if(viewport.width>=1280) {
-                const total=columns.nav.width+columns.main.width+columns.settings.width;
-                for(const [name,share] of [['nav',.16],['main',.64],['settings',.20]])
-                  assert.ok(Math.abs(columns[name].width/total-share)<.025,`${name} keeps its reference proportion`);
-              }
-            } else assert.ok(columns.settings.y>columns.main.y,'small surfaces stack the inspector instead of squeezing three columns');
+              assert.ok(columns.nav.y+columns.nav.height<=columns.main.y+1,'segmented categories sit above the workspace');
+              assert.ok(Math.abs(columns.nav.x-columns.main.x)<1,'categories and workspace share the content left line');
+              assert.ok(columns.main.right<columns.settings.x,'workspace and settings inspector sit side by side');
+              assert.ok(columns.main.width>columns.settings.width,'workspace takes the wider column');
+              assert.ok(columns.settings.width>=260,'settings inspector keeps a readable width');
+            } else assert.ok(columns.settings.y>columns.main.y,'small surfaces stack the inspector below the workspace');
             report.layouts.push({viewport,columns});
-            await page.screenshot({path:path.join(harness.output,`${viewport.width}-${language}-three-columns.png`)});
+            await page.screenshot({path:path.join(harness.output,`${viewport.width}-${language}-top-tabs.png`)});
           }
           await page.setViewportSize({width,height:864});
           for(const tab of ['todo','notifications'])assert.equal(await page.locator(`[data-tab="${tab}"]`).count(),1,'implemented sidebar pages are visible');
@@ -119,7 +118,7 @@ test('real settings entry: display, expansion and animation settings follow nati
             const right=document.querySelector('.island-home__main');
             const rect=element=>{const {top,bottom}=element.getBoundingClientRect();return {top,bottom};};
             return {left:{height:left.clientHeight,content:left.scrollHeight},right:{height:right.clientHeight,content:right.scrollHeight},
-              title:rect(document.querySelector('.settings-side-nav__title')),
+              title:rect(document.querySelector('.settings-component-title')),
               styles:rect(document.querySelector('[data-island-styles]'))};
           });
           assert.ok(scrollLayout.left.content>scrollLayout.left.height,'settings have their own overflowing scroll area');
@@ -131,7 +130,7 @@ test('real settings entry: display, expansion and animation settings follow nati
           await page.waitForFunction(()=>document.querySelector('.island-appearance__scroll').scrollTop>0);
           const afterLeft=await page.evaluate(()=>({left:document.querySelector('.island-appearance__scroll').scrollTop,
             right:document.querySelector('.island-home__main').scrollTop,
-            title:document.querySelector('.settings-side-nav__title').getBoundingClientRect().top,
+            title:document.querySelector('.settings-component-title').getBoundingClientRect().top,
             styles:document.querySelector('[data-island-styles]').getBoundingClientRect().top}));
           assert.ok(afterLeft.left>0);assert.equal(afterLeft.right,0,'left wheel input does not move the component list');
           assert.ok(Math.abs(afterLeft.title-scrollLayout.title.top)<1,'the island title stays fixed while settings scroll');
@@ -142,7 +141,7 @@ test('real settings entry: display, expansion and animation settings follow nati
           await page.waitForFunction(()=>document.querySelector('.island-home__main').scrollTop>0);
           const afterRight=await page.evaluate(()=>({left:document.querySelector('.island-appearance__scroll').scrollTop,
             right:document.querySelector('.island-home__main').scrollTop,
-            title:document.querySelector('.settings-side-nav__title').getBoundingClientRect().top,
+            title:document.querySelector('.settings-component-title').getBoundingClientRect().top,
             styles:document.querySelector('[data-island-styles]').getBoundingClientRect().top}));
           assert.equal(afterRight.left,afterLeft.left,'right wheel input leaves the settings position unchanged');
           assert.ok(afterRight.right>0,'the restored component gallery scrolls');

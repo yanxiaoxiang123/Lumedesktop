@@ -59,7 +59,7 @@ test('expanded widgets and static styles preserve ordering, acknowledgements and
         await page.evaluate(()=>document.fonts.ready);
         await page.waitForFunction(()=>[...document.querySelectorAll('.island-expanded-icon')].every(image=>image.complete&&image.naturalWidth>0&&(image.src.endsWith('.svg')||image.naturalWidth===256)));
         assert.equal(await page.locator('[data-island-native-preview],[data-island-preview-mode],[data-island-compact-widget]').count(),0);
-        assert.deepEqual(await page.locator('.settings-side-nav [data-tab]').evaluateAll(nodes=>nodes.map(node=>node.dataset.tab)),['home','todo','notifications','settings','details']);
+        assert.deepEqual(await page.locator('.settings-side-nav [data-tab]').evaluateAll(nodes=>nodes.map(node=>node.dataset.tab)),['home','todo','notifications','tools','settings','details']);
         assert.deepEqual(await page.locator('[data-island-style-widget]').evaluateAll(nodes=>nodes.map(node=>node.dataset.islandStyleWidget)),['music','calendar-weather','todos','clock','system','countdown']);
         const categoriesBefore=await page.evaluate(()=>window.expandedFixture.commands.length);
         const waitImages=()=>page.waitForFunction(()=>[...document.querySelectorAll('[data-island-style-card] img')].every(image=>image.complete&&image.naturalWidth>0));
@@ -179,11 +179,11 @@ test('expanded widgets and static styles preserve ordering, acknowledgements and
         if(width>=1536)assert.ok(cardGeometry.slice(0,4).every(card=>Math.abs(card.y-cardGeometry[0].y)<1)&&cardGeometry[4].y>cardGeometry[0].y,'wide windows fill four compact columns before wrapping the new styles');
         else assert.ok(cardGeometry[2].y>cardGeometry[0].y,'narrow windows wrap style cards without enlarging them');
         const titleStyle=await page.locator('[data-island-style-title]').evaluate(node=>{const style=getComputedStyle(node);return {size:parseFloat(style.fontSize),weight:Number(style.fontWeight),color:style.color};});
-        assert.deepEqual(titleStyle,{size:14,weight:700,color:'rgb(224, 231, 240)'});
+        assert.deepEqual(titleStyle,{size:16,weight:700,color:'rgb(29, 29, 31)'});
         const sectionTitles=await page.locator('[data-island-component-title],.island-styles > h2').evaluateAll(nodes=>nodes.map(node=>{
           const style=getComputedStyle(node);return {size:parseFloat(style.fontSize),weight:Number(style.fontWeight),color:style.color};
         }));
-        assert.deepEqual(sectionTitles,Array(2).fill({size:18,weight:700,color:'rgb(244, 246, 250)'}),
+        assert.deepEqual(sectionTitles,[{size:22,weight:700,color:'rgb(29, 29, 31)'},{size:18,weight:700,color:'rgb(29, 29, 31)'}],
           'main section headings take the previous category emphasis in wide and narrow layouts');
         assert.deepEqual(await page.locator('.island-styles').evaluate(node=>{
           const style=getComputedStyle(node);return {margin:style.marginTop,padding:style.paddingTop,transform:style.transform};

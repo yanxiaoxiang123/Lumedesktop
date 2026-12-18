@@ -40,9 +40,10 @@ test('data folder cancellation, pending migration, errors and applied path in th
       const error=page.locator('[data-directory-error]');
       const reply=fields=>page.evaluate(fields=>folders.reply(fields),fields);
       const downloads=page.locator('[data-settings-text="wallpaperFolderDescription"]');
-      await notice.waitFor();
+      await notice.waitFor({state:'attached'});
       assert.match(await notice.textContent(),/设置、待办/);
-      assert.match(await downloads.textContent(),/下次启动.*新下载.*已有壁纸不会移动/);
+      assert.equal(await notice.isVisible(),false,'the default folder description stays quiet until a change is pending');
+      assert.match(await downloads.textContent(),/下次启动.*新导入.*已有壁纸不会移动/);
       await data.click();await wallpaper.click();await data.click();
       assert.deepEqual(await page.evaluate(()=>folders.commands),['chooseDataDirectory','chooseWallpaperDirectory','chooseDataDirectory']);
       await data.evaluate(el=>el.scrollIntoView({block:'end'}));
@@ -66,7 +67,7 @@ test('data folder cancellation, pending migration, errors and applied path in th
       assert.equal(await page.locator('[data-settings-text="dataFolderCancel"]').isVisible(),false);
       await reply({dataDirectoryError:'data-directory-unavailable'});
       assert.match(await error.textContent(),/fallback folder.*original drive.*fully quit and restart Lume/);
-      assert.match(await downloads.textContent(),/restart Lume.*new wallpapers/);
+      assert.match(await downloads.textContent(),/restart Lume.*new imports.*Existing wallpapers/);
       await reply({language:'zh-CN'});
       assert.match(await error.textContent(),/本次使用备用目录.*磁盘.*完全退出 Lume 后再启动/);
       await reply({dataDirectory:target,dataDirectoryError:''});

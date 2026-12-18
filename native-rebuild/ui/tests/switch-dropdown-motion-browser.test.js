@@ -73,7 +73,7 @@ async function sampleSwitch(page,selector,name,output) {
   const [start,middle,bounce,end]=sample.samples.map(item=>item.x),direction=Math.sign(end-start);
   assert.ok(Math.abs(start-sample.before)<1,`${name}: motion begins at the old position`);
   assert.ok(direction*(middle-start)>1&&direction*(middle-end)<0,`${name}: intermediate slide is visible`);
-  assert.ok(direction*(bounce-middle)>0&&direction*(bounce-end)<0,`${name}: thumb keeps sliding before settling`);
+  assert.ok(direction*(bounce-middle)>0&&direction*(bounce-end)<0,`${name}: thumb keeps sliding before settling ${JSON.stringify({name,start,middle,bounce,end})}`);
   assert.ok(sample.duration>=150,`${name}: the slide is visible`);
   await control.screenshot({path:path.join(output,name+'-bounce.png')});
   await page.evaluate(()=>window.switchAnimation.finish());

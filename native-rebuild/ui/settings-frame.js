@@ -25,12 +25,11 @@ export function settingsFrame({title,description,tab,body,status='',error=false,
     </nav>
   </aside>`;
   const regionLabel=navigationPages?` ${currentLabel||''}`:tab==='settings'?t('设置',' settings'):tab==='home'?t('主页',' home'):tab==='todo'?t('待办',' to-dos'):tab==='notifications'?t('通知',' notifications'):t('详情',' details');
-  // The settings tab of a kind with several widgets starts with their switch;
-  // the page controller fills it in from the state.
-  const headingTitle=pageTitle??(workspace&&currentLabel?currentLabel:title);
-  const heading=(pageTitle!==undefined||['settings','details'].includes(tab)?`<h1 class="settings-component-title">${h(headingTitle)}</h1>`:'')+
-    (tab==='settings'&&instanceScopes.includes(scope)?settingsInstances(scope):'');
-  return `<div class="settings settings--sidebar${island?' settings--island':''}" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
+  // The component name is always the page title above the tab bar; the
+  // active tab names the section, matching the manager's other settings pages.
+  const heading=(tab==='settings'&&instanceScopes.includes(scope)?settingsInstances(scope):'');
+  const header=`<header class="settings-page-head"><h1 class="settings-component-title">${h(title)}</h1></header>`;
+  return `<div class="settings settings--sidebar${island?' settings--island':''}" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${header}${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
 }
 
 // A row whose button shows a colour and opens the native colour picker:

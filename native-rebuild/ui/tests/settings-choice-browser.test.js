@@ -119,12 +119,12 @@ async function inspectPopup(page,popup,report,name) {
     Math.abs(appearance.trigger.top-appearance.rect.bottom))<=14,name+' stays anchored next to its trigger under interface scaling');
   assert.ok(appearance.selected.length>0,name+' exposes the selected value');
   assert.equal(appearance.backgroundImage,'none',name+' has no menu background gradient');
-  assert.ok(['rgb(34, 34, 34)','rgb(36, 36, 36)'].includes(appearance.background),
-    name+' keeps a neutral dark menu background: '+appearance.background);
+  assert.ok(['rgb(255, 255, 255)'].includes(appearance.background),
+    name+' keeps a flat white menu background: '+appearance.background);
   for(const selected of appearance.selected) {
     const purple=!appearance.desktopBeauty&&(appearance.kind==='legacy'||selected.column==='minute');
     assert.equal(selected.image,'none',name+' selected row has no mixed gradient');
-    assert.equal(selected.background,appearance.desktopBeauty?appearance.desktopSelection:purple?'rgb(121, 84, 201)':'rgb(22, 119, 255)',
+    assert.equal(selected.background,appearance.desktopBeauty?(appearance.kind==='legacy'?'rgb(0, 122, 255)':appearance.desktopSelection):purple?'rgb(121, 84, 201)':'rgb(22, 119, 255)',
       name+' selected row uses its desktop-style or application accent');
   }
   if(appearance.kind==='time')assert.deepEqual(appearance.selected.map(selected=>selected.column),['hour','minute'],

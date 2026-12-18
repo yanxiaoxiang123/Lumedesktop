@@ -74,7 +74,7 @@ test('real entry: navigation, confirmed segments and anchored menus',{
         await page.locator('[data-open="dynamicIsland"]').click();
         await page.locator('.settings-side-nav__links[data-lume-motion-group]').waitFor();
         const sidebar=await sampleSlide(page,'.settings-side-nav__links','[data-tab="settings"]',path.join(harness.output,`${width}-${language}-sidebar-mid.png`));
-        assert.ok(sidebar.replaced&&between(sidebar.middle.y,sidebar.start.y,sidebar.end.y),'sidebar highlight slides vertically across the real page switch');
+        assert.ok(sidebar.replaced&&between(sidebar.middle.x,sidebar.start.x,sidebar.end.x),'tab highlight slides horizontally across the real page switch');
         await page.locator('[data-tab="home"]').click();
         await page.locator('[aria-labelledby="island-material-label"][data-lume-motion-group]').waitFor();
         await page.evaluate(()=>document.querySelector('[data-island-preference="material"][data-value="frosted-glass"]').click());
@@ -86,11 +86,12 @@ test('real entry: navigation, confirmed segments and anchored menus',{
           const indicator=document.querySelector('[aria-labelledby="island-material-label"] [data-lume-motion-indicator]');
           const animation=indicator.getAnimations()[0];if(!animation)throw new Error('Confirmed segment did not animate');
           animation.pause();const duration=animation.effect.getTiming().duration;
-          animation.currentTime=0;const start=indicator.getBoundingClientRect().x;
-          animation.currentTime=duration/2;const middle=indicator.getBoundingClientRect().x;
-          animation.currentTime=duration;const end=indicator.getBoundingClientRect().x;animation.finish();return {start,middle,end};
+          const point=()=>{const r=indicator.getBoundingClientRect();return {x:r.x,y:r.y};};
+          animation.currentTime=0;const start=point();
+          animation.currentTime=duration/2;const middle=point();
+          animation.currentTime=duration;const end=point();animation.finish();return {start,middle,end};
         });
-        assert.ok(between(material.middle,material.start,material.end));
+        assert.ok(between(material.middle.x,material.start.x,material.end.x)||between(material.middle.y,material.start.y,material.end.y));
         await page.evaluate(()=>document.querySelector('[data-island-preference="material"][data-value="none"]').click());
         await page.evaluate(()=>window.motionHost.reply(true));
         assert.equal(await page.locator('[data-island-preference="material"][data-value="frosted-glass"]').getAttribute('aria-pressed'),'true');
@@ -124,7 +125,7 @@ test('real entry: navigation, confirmed segments and anchored menus',{
         await page.locator('[data-titlebar-settings]').click();
         await page.locator('.application-settings__nav[data-lume-motion-group]').waitFor();
         const application=await sampleSlide(page,'.application-settings__nav','[data-settings-section="about"]');
-        assert.ok(between(application.middle.y,application.start.y,application.end.y),'application settings categories use the vertical slide');
+        assert.ok(between(application.middle.x,application.start.x,application.end.x),'application settings categories slide horizontally along the top bar');
         report.application=application;
         assert.deepEqual(errors,[]);
       }finally{await page.close();}

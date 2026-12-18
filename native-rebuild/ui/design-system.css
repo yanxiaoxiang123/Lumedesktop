@@ -6,6 +6,24 @@
   --lume-sidebar-width: 232px;
   --bar-height: 44px;
   --inset: 20px;
+  /* Content pages: 4/8 spacing steps, 64px rows, 40px icon tiles and
+     concentric card radii (inner 8 = outer 16 - 8 padding). */
+  --lume-page-pad-inline: 40px;
+  --lume-page-pad-top: 48px;
+  --lume-page-pad-bottom: 32px;
+  --lume-page-gap: 24px;
+  --lume-card-radius: var(--lume-radius-16);
+  --lume-control-radius: var(--lume-radius-8);
+  --lume-row-height: 64px;
+  --lume-row-pad: 16px;
+  --lume-icon-tile: var(--lume-size-40);
+  --lume-icon-glyph: var(--lume-size-24);
+  --lume-font-page-title: 24px;
+  --lume-font-panel-title: 20px;
+  --lume-font-row-title: 16px;
+  --lume-font-body: 14px;
+  --lume-font-description: 12px;
+  --lume-font-section: 13px;
 
   --lume-text: #1d1d1f;
   --lume-muted: #6e6e73;
@@ -132,18 +150,18 @@
   outline-offset: 1px;
 }
 
-/* Page header: a large title with an optional quiet subtitle. The old banner
-   illustration and octagonal frames are retired. */
+/* Page header: a 24px title with an optional quiet subtitle, aligned to the
+   same left line as the cards below. The old banner frames stay retired. */
 .management-page-head {
   position: relative;
   z-index: 3;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--lume-space-16, 16px);
   min-width: 0;
   height: auto;
-  margin: 0 0 22px;
+  margin: 0 0 var(--lume-space-24, 24px);
   padding: 0;
   isolation: auto;
   min-height: 0;
@@ -152,7 +170,7 @@
 .management-page-head h1 {
   margin: 0;
   color: #1d1d1f;
-  font-size: 26px;
+  font-size: var(--lume-font-page-title, 24px);
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.01em;
@@ -163,19 +181,19 @@
   text-shadow: none;
 }
 .banner-large h1,
-.banner-short h1 { font-size: 26px; }
+.banner-short h1 { font-size: var(--lume-font-page-title, 24px); }
 .management-page-subtitle {
-  margin: 4px 0 0;
+  margin: var(--lume-space-4, 4px) 0 0;
   color: #6e6e73;
-  font-size: 13px;
+  font-size: var(--lume-font-body, 14px);
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 .management-page-head__tools {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: var(--lume-space-12, 12px);
   flex: none;
   min-width: 0;
 }
@@ -183,7 +201,9 @@
 .banner-red::before, .banner-red::after { display: none !important; }
 .management-page-head::before, .management-group::after { display: none !important; }
 
-/* Catalog pages (Desktop styles / Desktop widgets) */
+/* Catalog pages (Desktop styles / Desktop widgets): white 16px-radius cards
+   on 64px rows. Icons use one 40px flat tile with a 24px glyph; title and
+   description share a 4px-free rhythm (20px + 4px + 16px = 40px). */
 .management-page {
   height: 100%;
   min-height: 0;
@@ -194,7 +214,7 @@
   min-height: 0;
   display: block;
   overflow-y: auto;
-  padding: 52px 40px 32px;
+  padding: var(--lume-page-pad-top) var(--lume-page-pad-inline) var(--lume-page-pad-bottom);
   scrollbar-width: thin;
   scrollbar-color: #d1d1d6 transparent;
 }
@@ -203,9 +223,9 @@
 .management-groups {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: var(--lume-page-gap);
   margin: 0;
-  max-width: 860px;
+  max-width: 880px;
   min-height: 0;
 }
 .management-group {
@@ -219,13 +239,13 @@
 .management-group::before { display: none !important; }
 .management-group > h2 {
   display: block;
-  margin: 0 0 8px;
-  padding: 0 4px;
+  margin: 0 0 var(--lume-space-8, 8px);
+  padding: 0;
   background: none;
   box-shadow: none;
   color: #6e6e73;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--lume-font-section, 13px);
+  font-weight: 600;
   line-height: 1.4;
   clip-path: none;
   text-shadow: none;
@@ -238,7 +258,7 @@
   padding: 0;
   background: #ffffff;
   border: 1px solid #e5e5ea;
-  border-radius: 14px;
+  border-radius: var(--lume-card-radius);
   box-shadow: none;
   clip-path: none;
   overflow: hidden;
@@ -247,11 +267,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--lume-space-16, 16px);
   min-width: 0;
-  min-height: 64px;
+  min-height: var(--lume-row-height);
   aspect-ratio: auto;
-  padding: 10px 14px 10px 18px;
+  padding: var(--lume-space-12, 12px) var(--lume-row-pad);
   border: 0;
   border-radius: 0;
   color: var(--lume-text);
@@ -263,23 +283,23 @@
   border-top: 1px solid #f0f0f3;
   box-shadow: none;
 }
-.management-row:is(:hover, :focus-within) { background: #fafafc; border-color: #f0f0f3; }
+.management-row:is(:hover, :focus-within) { background: #f5f5f7; border-color: #f0f0f3; }
 .management-row__open {
   position: static;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 14px;
+  gap: var(--lume-space-12, 12px);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   height: auto;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--lume-radius-12);
   background: transparent;
   color: inherit;
-  font-size: 15px;
+  font-size: var(--lume-font-row-title, 16px);
   text-align: left;
 }
 .management-row__open:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }
@@ -288,53 +308,55 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: var(--lume-icon-tile);
+  height: var(--lume-icon-tile);
+  border-radius: var(--lume-radius-12);
   overflow: hidden;
   pointer-events: none;
   color: #ffffff;
-  background: linear-gradient(145deg, #9aa0a6, #6e6e73);
-  transition: transform 0.16s ease-out;
+  background: #8e8e93;
 }
 .management-row__icon img { display: none; }
 .management-row__icon svg {
-  width: 20px;
-  height: 20px;
+  width: var(--lume-icon-glyph);
+  height: var(--lume-icon-glyph);
   color: #ffffff;
   stroke-width: 1.9;
 }
-.management-row__icon[data-icon="taskbar"] { background: linear-gradient(145deg, #59a7ff, #0071e3); }
-.management-row__icon[data-icon="icons"] { background: linear-gradient(145deg, #9aa8bd, #64748b); }
-.management-row__icon[data-icon="dock"] { background: linear-gradient(145deg, #8b7cf6, #3b82f6); }
-.management-row__icon[data-icon="dynamicIsland"] { background: linear-gradient(145deg, #ffa66f, #ff6b4a); }
-.management-row__icon[data-icon="clock"] { background: linear-gradient(145deg, #5ac8fa, #007aff); }
-.management-row__icon[data-icon="calendar"] { background: linear-gradient(145deg, #ff7a8a, #e53935); }
-.management-row__icon[data-icon="weather"] { background: linear-gradient(145deg, #64d2ff, #0a84ff); }
-.management-row__icon[data-icon="todayTodo"] { background: linear-gradient(145deg, #30d158, #248a3d); }
-.management-row__icon[data-icon="almanac"] { background: linear-gradient(145deg, #ffab40, #e5484d); }
-.management-row__icon[data-icon="performance"] { background: linear-gradient(145deg, #40c8e0, #0071e3); }
-.management-row__icon[data-icon="music"] { background: linear-gradient(145deg, #ff6482, #e0245e); }
-.management-row__icon[data-icon="spectrum"] { background: linear-gradient(145deg, #64d2ff, #3b82f6); }
-.management-row__icon[data-icon="pomodoro"] { background: linear-gradient(145deg, #ff8a80, #e53935); }
-.management-row__icon[data-icon="moments"] { background: linear-gradient(145deg, #ffd60a, #f59e0b); }
-.management-row__icon[data-icon="countdown"] { background: linear-gradient(145deg, #ffb340, #ea580c); }
-.management-row__icon[data-icon="organizer"] { background: linear-gradient(145deg, #ffd60a, #d19a00); }
-.management-row__open:hover .management-row__icon { transform: none; }
+.management-row__icon[data-icon="taskbar"] { background: #007aff; }
+.management-row__icon[data-icon="icons"] { background: #64748b; }
+.management-row__icon[data-icon="dock"] { background: #5856d6; }
+.management-row__icon[data-icon="dynamicIsland"] { background: #e8593a; }
+.management-row__icon[data-icon="clock"] { background: #0a84ff; }
+.management-row__icon[data-icon="calendar"] { background: #e0454a; }
+.management-row__icon[data-icon="weather"] { background: #0891b2; }
+.management-row__icon[data-icon="todayTodo"] { background: #248a3d; }
+.management-row__icon[data-icon="almanac"] { background: #b45309; }
+.management-row__icon[data-icon="performance"] { background: #0e7490; }
+.management-row__icon[data-icon="music"] { background: #d92b63; }
+.management-row__icon[data-icon="spectrum"] { background: #2563eb; }
+.management-row__icon[data-icon="pomodoro"] { background: #d93636; }
+.management-row__icon[data-icon="moments"] { background: #a16207; }
+.management-row__icon[data-icon="countdown"] { background: #ea580c; }
+.management-row__icon[data-icon="organizer"] { background: #9a6700; }
 .management-row__copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  justify-content: center;
+  gap: var(--lume-space-4, 4px);
   min-width: 0;
 }
 .management-row .Title {
   display: block;
   color: #1d1d1f;
-  font-size: 15px;
+  font-size: var(--lume-font-row-title, 16px);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 20px;
   text-shadow: none;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
 }
 .management-row__open:hover .Title { color: #1d1d1f; }
 .management-row .Description {
@@ -342,9 +364,9 @@
   margin: 0;
   max-width: 100%;
   color: #6e6e73;
-  font-size: 12px;
+  font-size: var(--lume-font-description, 12px);
   font-weight: 400;
-  line-height: 1.4;
+  line-height: 16px;
   text-shadow: none;
   overflow: hidden;
   white-space: nowrap;
@@ -354,7 +376,7 @@
 .management-row__controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--lume-space-8, 8px);
   flex: none;
 }
 /* State labels remain in the DOM for assistive tech and tests but the switch
@@ -376,32 +398,36 @@
 }
 .desktop-catalog .management-row__settings { margin-left: 0; }
 .management-row__settings {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: var(--lume-size-32);
+  height: var(--lume-size-32);
+  border-radius: var(--lume-control-radius);
   color: #6e6e73;
 }
-.management-row__settings svg { width: 60%; height: 60%; }
-#content .management-row__settings:hover { background: rgba(0, 0, 0, 0.05); color: #1d1d1f; }
+.management-row__settings svg {
+  width: var(--lume-size-16);
+  height: var(--lume-size-16);
+  padding: 0;
+}
+#content .management-row__settings:hover { background: #f0f0f3; color: #1d1d1f; }
 
 /* Widgets catalog: the time group is the tall column, content and system stack. */
-.widget-catalog .management-layout { padding: 52px 40px 32px; }
+.widget-catalog .management-layout { padding: var(--lume-page-pad-top) var(--lume-page-pad-inline) var(--lume-page-pad-bottom); }
 .widget-catalog .management-groups {
   max-width: 1040px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  gap: 24px 20px;
+  grid-template-rows: max-content 1fr;
+  gap: var(--lume-page-gap);
   align-items: start;
 }
 .widget-catalog .management-group:first-child { grid-row: span 2; }
-.widget-catalog .management-group > h2 { padding: 0 4px; font-size: 13px; }
+.widget-catalog .management-group > h2 { padding: 0; font-size: var(--lume-font-section, 13px); }
 .widget-catalog .management-row .Description { display: none; }
-.widget-catalog .management-row__open { font-size: 15px; }
-.widget-catalog .management-row__status { font-size: 12px; }
+.widget-catalog .management-row__open { font-size: var(--lume-font-row-title, 16px); }
+.widget-catalog .management-row__status { font-size: var(--lume-font-description, 12px); }
 #content .search-page .management-list { background: #ffffff; }
 #content .search-module-group .Description { display: block; }
 
-/* Apple-style pill switches */
+/* Apple-style pill switches; flat track and knob without decorative shadows. */
 #content .switch[role="switch"],
 #content .application-settings input[type="checkbox"][role="switch"] {
   --size: 24px;
@@ -432,7 +458,7 @@
   border: 0;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.08);
+  box-shadow: none;
   transform: none;
   transition: left 0.2s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
@@ -447,23 +473,30 @@
 #content .switch:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: 0.5; }
 #content .switch:hover:enabled { border-color: transparent; }
 
-/* Responsive */
+/* Responsive: tokens move to the next 4/8 step instead of ad-hoc padding. */
 @media (max-width: 1020px) {
-  .management-layout, .widget-catalog .management-layout { padding: 48px 28px 28px; }
+  :root[data-manager-skin="console"] {
+    --lume-page-pad-inline: 24px;
+    --lume-page-pad-top: 48px;
+    --lume-page-pad-bottom: 24px;
+  }
+  .management-layout, .widget-catalog .management-layout { padding: var(--lume-page-pad-top) var(--lume-page-pad-inline) var(--lume-page-pad-bottom); }
   .widget-catalog .management-groups { grid-template-columns: minmax(0, 1fr); }
   .widget-catalog .management-group:first-child { grid-row: auto; }
 }
 @media (max-width: 760px) {
-  :root[data-manager-skin="console"] { --lume-sidebar-width: 64px; }
-  .management-layout, .widget-catalog .management-layout { padding: 48px 16px 24px; }
-  .management-page-head { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
-  .management-page-head h1, .banner-large h1, .banner-short h1 { font-size: 22px; }
-  .management-groups, .widget-catalog .management-groups { gap: 20px; }
-  .management-row { padding: 10px 10px 10px 14px; gap: 10px; }
-  .management-row__open { gap: 12px; }
+  :root[data-manager-skin="console"] {
+    --lume-sidebar-width: 64px;
+    --lume-page-pad-inline: 16px;
+    --lume-page-pad-top: 48px;
+    --lume-page-pad-bottom: 24px;
+  }
+  .management-layout, .widget-catalog .management-layout { padding: var(--lume-page-pad-top) var(--lume-page-pad-inline) var(--lume-page-pad-bottom); }
+  .management-page-head { flex-wrap: wrap; align-items: flex-start; gap: var(--lume-space-8, 8px); margin-bottom: var(--lume-space-24, 24px); }
+  .management-page-head h1, .banner-large h1, .banner-short h1 { font-size: var(--lume-font-panel-title, 20px); }
+  .management-groups, .widget-catalog .management-groups { gap: var(--lume-page-gap); }
+  .management-row { padding: var(--lume-space-12, 12px) var(--lume-row-pad); gap: var(--lume-space-16, 16px); }
   .management-row .Description { display: none; }
-  .management-row__icon { width: 32px; height: 32px; border-radius: 9px; }
-  .management-row__icon svg { width: 18px; height: 18px; }
 }
 @media (max-height: 660px) {
   .management-layout, .widget-catalog .management-layout { overflow-y: auto; }

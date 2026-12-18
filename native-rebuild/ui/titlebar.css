@@ -1,6 +1,43 @@
 /* macOS-style settings shell: a full-height left sidebar owns primary
    navigation, search and the brand. The right side keeps a clean draggable
-   strip with the three Windows window buttons in its top-right corner. */
+   strip with the three Windows window buttons in its top-right corner.
+
+   Shared design variables: 4/8 spacing steps, size tiers
+   (16 / 24 / 32 / 40, plus 64 for display tiles) and concentric radii
+   (inner 8 = outer 12 - 4; inner 8 = outer 16 - 8).
+   Sidebar numbers resolve from these tokens; surfaces stay flat, with no
+   gradients, blur or decorative shadows. */
+:root {
+  --lume-sidebar-width: 232px;
+  --lume-size-16: 16px;
+  --lume-size-24: 24px;
+  --lume-size-32: 32px;
+  --lume-size-40: 40px;
+  --lume-size-64: 64px;
+  --lume-space-4: 4px;
+  --lume-space-8: 8px;
+  --lume-space-12: 12px;
+  --lume-space-16: 16px;
+  --lume-space-20: 20px;
+  --lume-space-24: 24px;
+  --lume-space-32: 32px;
+  --lume-radius-8: 8px;
+  --lume-radius-12: 12px;
+  --lume-radius-16: 16px;
+  --lume-sidebar-radius: var(--lume-radius-12);
+  --lume-sidebar-inner-radius: var(--lume-radius-8);
+  --lume-sidebar-pad-x: var(--lume-space-12);
+  --lume-sidebar-pad-y: var(--lume-space-16);
+  --lume-sidebar-section-gap: var(--lume-space-16);
+  --lume-sidebar-item-gap: var(--lume-space-4);
+  --lume-sidebar-row-height: var(--lume-size-40);
+  --lume-sidebar-icon-slot: var(--lume-size-24);
+  --lume-sidebar-glyph: var(--lume-size-16);
+  --lume-sidebar-label-indent: calc(var(--lume-space-8) + var(--lume-sidebar-icon-slot) + var(--lume-space-8));
+  --lume-sidebar-field: #e9e9ee;
+  --lume-sidebar-hover: #ececf0;
+  --lume-sidebar-active: rgba(0, 122, 255, 0.12);
+}
 #app #titlebar {
   position: absolute;
   inset: 0;
@@ -27,25 +64,29 @@
 .lume-sidebar {
   position: absolute;
   inset: 0 auto 0 0;
-  width: var(--lume-sidebar-width, 232px);
+  width: var(--lume-sidebar-width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px 12px 14px;
+  gap: var(--lume-sidebar-section-gap);
+  padding: var(--lume-sidebar-pad-y) var(--lume-sidebar-pad-x);
   background: #f5f5f7;
   border-right: 1px solid #e5e5ea;
   color: #1d1d1f;
   pointer-events: auto;
   transition: width 0.2s ease;
 }
+/* Brand row: 32px avatar + 40px row; icon centre and label line match the
+   navigation rows below (centre x=32, label x=52 from the sidebar edge). */
 .lume-sidebar__brand {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--lume-space-4);
   flex: none;
-  height: 40px;
-  padding: 0 6px;
+  width: 100%;
+  height: var(--lume-sidebar-row-height);
+  padding: 0 var(--lume-space-4);
   cursor: default;
   -webkit-app-region: drag;
 }
@@ -53,14 +94,16 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: var(--lume-size-32);
+  height: var(--lume-size-32);
+  border-radius: var(--lume-sidebar-radius);
+  color: #ffffff;
+  background: var(--lume-accent, #007aff);
 }
 .lume-brand-mark svg {
-  width: 100%;
-  height: 100%;
-  border-radius: 9px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  display: block;
+  width: var(--lume-size-24);
+  height: var(--lume-size-24);
 }
 .lume-wordmark {
   position: static;
@@ -73,46 +116,47 @@
   background: none;
   box-shadow: none;
   color: #1d1d1f;
-  font: 700 19px/1 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  letter-spacing: -0.02em;
+  font: 600 18px/1 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  letter-spacing: -0.01em;
   text-shadow: none;
 }
 .lume-wordmark::after { display: none; }
 
-/* Search field */
+/* Search field: same 40px row and 12px radius as a navigation row, with the
+   icon slot and text indent aligned to the navigation grid. */
 #titlebar .lume-sidebar__search {
   position: relative;
   flex: none;
   width: 100%;
-  height: 34px;
+  height: var(--lume-sidebar-row-height);
 }
 #titlebar .ModuleSearch {
+  box-sizing: border-box;
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--lume-space-8);
   flex: none;
   width: 100%;
   height: 100%;
-  padding: 0 8px 0 10px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: #e9e9ee;
+  padding: 0 var(--lume-space-8);
+  border: 0;
+  border-radius: var(--lume-sidebar-radius);
+  background: var(--lume-sidebar-field);
   color: #86868b;
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, width 0.2s ease;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, width 0.2s ease;
 }
 #titlebar .ModuleSearch:focus-within {
   background: #ffffff;
-  border-color: #007aff;
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+  box-shadow: inset 0 0 0 1px #007aff, 0 0 0 3px rgba(0, 122, 255, 0.15);
   color: #6e6e73;
 }
 #titlebar .ModuleSearch svg {
-  width: 16px;
-  height: 16px;
+  width: var(--lume-sidebar-glyph);
+  height: var(--lume-sidebar-glyph);
   margin: 0;
   flex: none;
 }
@@ -120,10 +164,11 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 16px;
-  height: 100%;
+  width: var(--lume-sidebar-icon-slot);
+  height: var(--lume-sidebar-icon-slot);
   padding: 0;
   border: 0;
+  border-radius: var(--lume-sidebar-inner-radius);
   background: transparent;
   color: inherit;
   font-size: inherit;
@@ -139,9 +184,9 @@
   background: transparent;
   color: #1d1d1f;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
-  line-height: 1.2;
+  line-height: 1.4;
 }
 #app #titlebar .SearchInput:focus-visible { outline: none; }
 #titlebar .SearchInput::placeholder { color: #86868b; }
@@ -149,8 +194,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: var(--lume-size-16);
+  height: var(--lume-size-16);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -162,35 +207,37 @@
 }
 #titlebar .SearchClear:hover { background: #aeaeb2; color: #ffffff; }
 
-/* Sidebar navigation */
+/* Sidebar navigation: 40px rows, 4px apart, 24px icon slots, 8px gap. */
 .lume-tabs {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: var(--lume-sidebar-item-gap);
   flex: 1 1 auto;
   min-height: 0;
-  margin-top: 2px;
+  margin: 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
 .lume-tabs::-webkit-scrollbar { display: none; }
 .lume-nav-link {
+  box-sizing: border-box;
   position: static;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--lume-space-8);
   flex: none;
   width: 100%;
-  height: 36px;
-  padding: 0 10px;
+  height: var(--lume-sidebar-row-height);
+  padding: 0 var(--lume-space-8);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--lume-sidebar-radius);
   background: transparent;
   color: #1d1d1f;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
+  line-height: 1.35;
   text-align: left;
   white-space: nowrap;
   transition: background-color 0.12s ease, color 0.12s ease;
@@ -200,34 +247,40 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: var(--lume-sidebar-icon-slot);
+  height: var(--lume-sidebar-icon-slot);
+  border-radius: var(--lume-sidebar-inner-radius);
   color: #6e6e73;
   transition: color 0.12s ease;
 }
-.lume-nav-link__icon svg { width: 18px; height: 18px; }
+.lume-nav-link__icon svg {
+  width: var(--lume-sidebar-glyph);
+  height: var(--lume-sidebar-glyph);
+}
 .lume-nav-link__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   transform: none !important;
 }
-.lume-nav-link:hover { background: #ececf0; }
+.lume-nav-link:hover { background: var(--lume-sidebar-hover); }
 .lume-nav-link:active { background: #e4e4e9; }
 .lume-nav-link.is-active {
-  background: rgba(0, 122, 255, 0.12);
+  background: var(--lume-sidebar-active);
   color: #007aff;
   font-weight: 600;
 }
 .lume-nav-link.is-active .lume-nav-link__icon { color: #007aff; }
-.lume-nav-link:focus-visible { outline: 2px solid #007aff; outline-offset: 1px; }
+.lume-nav-link:focus-visible { outline: 2px solid #007aff; outline-offset: -2px; }
 .lume-sidebar__version {
+  box-sizing: border-box;
   flex: none;
-  margin-top: auto;
-  padding: 8px 10px 0;
+  width: 100%;
+  padding: 0 0 0 var(--lume-sidebar-label-indent);
   color: #86868b;
   font-size: 12px;
   font-weight: 400;
+  line-height: var(--lume-size-16);
   white-space: nowrap;
 }
 
@@ -294,32 +347,34 @@
   pointer-events: none;
 }
 
-/* Narrow windows fold the sidebar into an icon rail. The search field opens
-   over the canvas while focused so it stays usable from the keyboard. */
+/* Narrow windows fold the sidebar into a 64px icon rail. Padding 12px keeps
+   the 40px controls on the same 4px grid; the focused search expands flat
+   over the canvas while keeping its 24px icon slot. */
 @media (max-width: 760px) {
   :root, :root[data-manager-skin="console"] { --lume-sidebar-width: 64px; }
   .lume-sidebar {
     align-items: center;
-    gap: 10px;
-    padding: 16px 8px 12px;
+    gap: var(--lume-sidebar-section-gap);
+    padding: var(--lume-sidebar-pad-y) var(--lume-sidebar-pad-x);
   }
-  .lume-sidebar__brand { justify-content: center; padding: 0; }
+  .lume-sidebar__brand { justify-content: center; width: auto; padding: 0; gap: 0; }
   .lume-wordmark,
   .lume-sidebar__version { display: none; }
-  .lume-tabs { width: 100%; align-items: center; gap: 4px; }
+  .lume-tabs { width: 100%; align-items: center; gap: var(--lume-sidebar-item-gap); }
   .lume-nav-link {
-    width: 40px;
-    height: 40px;
+    width: var(--lume-sidebar-row-height);
+    height: var(--lume-sidebar-row-height);
     padding: 0;
     justify-content: center;
-    border-radius: 10px;
+    gap: 0;
+    border-radius: var(--lume-sidebar-radius);
   }
   .lume-nav-link__label { display: none; }
-  #titlebar .lume-sidebar__search { height: 40px; }
+  #titlebar .lume-sidebar__search { height: var(--lume-sidebar-row-height); }
   #titlebar .ModuleSearch {
-    width: 40px;
-    height: 40px;
-    padding: 0 11px;
+    width: var(--lume-sidebar-row-height);
+    height: var(--lume-sidebar-row-height);
+    padding: 0 var(--lume-space-8);
     gap: 0;
     overflow: hidden;
   }
@@ -327,17 +382,17 @@
   #titlebar .ModuleSearch:focus-within {
     position: fixed;
     z-index: 10001;
-    top: 12px;
-    left: 72px;
+    top: var(--lume-space-12);
+    left: calc(var(--lume-sidebar-width) + var(--lume-space-8));
     width: min(320px, calc(100vw - 190px));
-    height: 38px;
-    padding: 0 10px;
-    gap: 6px;
+    height: var(--lume-sidebar-row-height);
+    padding: 0 var(--lume-space-8);
+    gap: var(--lume-space-8);
     overflow: visible;
     background: #ffffff;
-    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15), 0 8px 24px rgba(0, 0, 0, 0.12);
+    box-shadow: inset 0 0 0 1px #007aff, 0 0 0 3px rgba(0, 122, 255, 0.15);
   }
   #titlebar .ModuleSearch:focus-within .SearchInput { width: 100%; flex: 1 1 auto; }
-  .lume-titlebar__controls { padding-right: 4px; }
-  .lume-titlebar__button { width: 32px; height: 28px; }
+  .lume-titlebar__controls { padding-right: var(--lume-space-4); }
+  .lume-titlebar__button { width: var(--lume-size-32); height: var(--lume-size-32); }
 }

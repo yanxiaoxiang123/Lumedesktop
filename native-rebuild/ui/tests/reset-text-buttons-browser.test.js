@@ -14,8 +14,8 @@ const overlaps=(a,b)=>Math.min(a.right,b.right)>Math.max(a.left,b.left)+1&&Math.
 async function inspect(button,appearance=false) {
   return button.evaluate((button,appearance)=>{
     const rect=element=>{const r=element.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
-    const panel=button.closest('.settings-body'),head=appearance?button.closest('.island-appearance__head'):panel;
-    const title=appearance?head.querySelector('h2'):panel.querySelector('.settings-component-title');
+    const panel=button.closest('.settings-body'),head=appearance?button.closest('.island-appearance__head'):button.closest('.settings--sidebar').querySelector('.settings-page-head');
+    const title=appearance?head.querySelector('h2'):head.querySelector('.settings-component-title');
     const style=getComputedStyle(button),label=button.querySelector('span')||button,labelStyle=getComputedStyle(label);
     const titleText=title?document.createRange():null;if(titleText)titleText.selectNodeContents(title);
     return {text:button.textContent.trim(),action:button.dataset.action,disabled:button.disabled,

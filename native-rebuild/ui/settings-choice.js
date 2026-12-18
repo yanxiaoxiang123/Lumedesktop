@@ -11,7 +11,18 @@ export function mountSettingsChoice(root) {
   const english=source=>(source.closest('[lang]')?.lang||doc.documentElement.lang||'zh-CN').startsWith('en');
   const words=source=>english(source)?{hour:'Hour',minute:'Minute',apply:'Done',cancel:'Cancel',time:'Choose time'}:
     {hour:'小时',minute:'分钟',apply:'完成',cancel:'取消',time:'选择时间'};
-  const labelOf=source=>source.getAttribute('aria-label')||source.labels?.[0]?.querySelector('.application-settings__label,.tb-label,span')?.textContent?.trim()||source.title||'';
+  const labelOf=source=>{
+    const explicit=source.getAttribute('aria-label')?.trim();
+    if(explicit)return explicit;
+    const label=source.labels?.[0];
+    if(label){
+      const preferred=label.querySelector('.application-settings__label,.tb-label')?.textContent?.trim();
+      if(preferred)return preferred;
+      const visibleSpan=[...label.querySelectorAll('span')].find(node=>!node.hasAttribute('aria-hidden')&&node.textContent.trim());
+      if(visibleSpan)return visibleSpan.textContent.trim();
+    }
+    return source.title?.trim()||'';
+  };
   const unavailable=source=>!!(source.disabled||source.getAttribute('aria-disabled')==='true'||source.readOnly);
   const visible=source=>source.isConnected&&root.contains(source)&&!source.closest('[hidden],[inert]');
   const setText=(node,value)=>{if(node.textContent!==value)node.textContent=value;};

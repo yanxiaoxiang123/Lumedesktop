@@ -7,7 +7,7 @@
   --widget-panel-inline: clamp(20px, 1.8vw, 32px);
   color-scheme: dark;
   font-family:
-    "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    "Anthropic Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
   font-size: 14px;
   color: rgba(255, 255, 255, 0.85);
   background: transparent;
@@ -832,7 +832,7 @@ select {
   grid-template-areas: "back info remove settings actions";
   align-items: center;
   gap: 10px;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  font-family: "Anthropic Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricPrecision;
   border-color: transparent;

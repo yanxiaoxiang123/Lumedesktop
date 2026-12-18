@@ -72,7 +72,7 @@
 
   color: var(--lume-text);
   background: transparent;
-  font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-family: "Anthropic Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
   font-variant-numeric: tabular-nums;
   text-rendering: optimizeLegibility;
 }

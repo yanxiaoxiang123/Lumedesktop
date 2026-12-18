@@ -3456,3 +3456,78 @@
   color: #6e6e73;
   padding: 10px 0 18px;
 }
+
+/* ------------------------------------------------------ Bug-fix pass */
+/* App-settings tab strip scrolls inside its track on narrow windows. */
+#content .application-settings__nav .settings-side-nav__links {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+
+/* Inset focus rings stay visible inside the clipped horizontal tab tracks. */
+#content .settings--sidebar .settings-side-nav .settings-side-nav__links button:focus-visible,
+#content .application-settings__nav .settings-side-nav__links button:focus-visible {
+  outline: 2px solid #007aff;
+  outline-offset: -2px;
+}
+
+/* Folder error and pending-migration note stack instead of overlapping. */
+#content .application-settings__panel[data-settings-panel="general"] .application-settings__field:has(> [data-directory-error]:not([hidden])) > .application-settings__directory-note {
+  grid-row: 3 !important;
+}
+
+/* Island inspector segments: compact buttons that fit English labels. */
+#content .settings--sidebar .island-appearance .island-appearance__segments button {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#content .settings--sidebar .island-appearance .island-appearance__body .island-appearance__row--inline {
+  flex-wrap: wrap;
+}
+#content .settings--sidebar .island-appearance .island-appearance__row--inline .island-appearance__segments {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keep the restore button clear of wrapping component titles. */
+#content .settings--sidebar:has(.settings-reset-card) .settings-page-head {
+  padding-right: 136px;
+}
+#content .settings--sidebar .settings-page-head .settings-component-title {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Captions keep breathing room above island settings cards. */
+#content .settings--sidebar .settings-body .island-settings__section > h2 {
+  margin: 0 0 8px 4px;
+}
+
+/* Notifications stack to one column before English rows become cramped. */
+@media (max-width: 1100px) {
+  #content .settings--sidebar .island-notifications .in-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#content .settings--sidebar .island-notifications .in-row__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#content .settings--sidebar .island-notifications .in-row__label {
+  overflow-wrap: anywhere;
+}
+#content .settings--sidebar .island-notifications .in-value {
+  min-width: 0;
+}

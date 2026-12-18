@@ -1,7 +1,7 @@
 /* Lume control center: Wi-Fi, Bluetooth, hotspot, airplane, sound and brightness. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color-scheme: dark;
-  font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; color: rgba(255,255,255,.94);
+  font: 13px/1.35 "Anthropic Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif; color: rgba(255,255,255,.94);
   user-select: none; -webkit-user-select: none; }
 /* Over Lume's glass the page only adds a light veil for legibility; without it, an opaque panel. */
 body[data-material="solid"] { background: #1e1e22; }

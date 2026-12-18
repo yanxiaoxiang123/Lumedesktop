@@ -31,7 +31,7 @@
   position: fixed; z-index: 10050; box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
   padding: 5px; border: 1px solid var(--choice-line); border-radius: 10px;
   background: var(--choice-menu); color: var(--choice-text); box-shadow: 0 10px 28px rgba(0, 0, 0, .14);
-  font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif; color-scheme: light;
+  font: 13px/1.4 "Anthropic Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif; color-scheme: light;
   scrollbar-width: thin; scrollbar-color: #d1d1d6 transparent;
 }
 .settings-choice__option {

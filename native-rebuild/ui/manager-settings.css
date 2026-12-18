@@ -266,7 +266,7 @@
 #content .setting-select-options, #content .wallpaper-select-menu, .settings-choice-popup {
   color: var(--lume-text);
   color-scheme: light;
-  font: 500 clamp(15px,1.09vw,22px)/1.4 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font: 500 clamp(15px,1.09vw,22px)/1.4 "Anthropic Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
   background: #ffffff;
   border: 1px solid #e5e5ea;
   border-radius: 10px;

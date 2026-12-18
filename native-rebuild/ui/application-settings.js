@@ -273,7 +273,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   let state={revision:-1,language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,busy:false,error:''};
   let confirmed={language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,interfaceScale:75};
   let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,
-    displayLanguage='zh-CN',pendingDiagnosticClear=null;
+    displayLanguage='zh-CN',pendingDiagnosticClear=null,revealedTabs='';
   const scroll=new Map();
   // 脱离文档或 display:none 后浏览器会把 scrollTop 读成 0，不能用它覆盖离开前的位置。
   const captureScroll=()=>{
@@ -330,6 +330,17 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
       button.classList.toggle('active',selected);
       if(selected)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
     });
+    const tabKey=`${section}|${language}`;
+    if(revealedTabs!==tabKey) {
+      const links=root.querySelector('.application-settings__nav .settings-side-nav__links');
+      const active=links?.querySelector('button[aria-current="page"]');
+      if(links&&active&&links.clientWidth>0) {
+        const linkRect=links.getBoundingClientRect(),activeRect=active.getBoundingClientRect();
+        if(activeRect.left<linkRect.left)links.scrollLeft-=linkRect.left-activeRect.left+8;
+        else if(activeRect.right>linkRect.right)links.scrollLeft+=activeRect.right-linkRect.right+8;
+        revealedTabs=tabKey;
+      }
+    }
     const busy=state.busy || !!pending || state.revision<0;
     interfaceScale.sync(effective('interfaceScale'),busy,t.interfaceScaleRatio);
     const dataPath=$('[data-settings-path="data"]'),wallpaperPath=$('[data-settings-path="wallpaper"]');

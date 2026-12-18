@@ -73,7 +73,7 @@ test("bundled management fonts, licenses and final theme are wired into the page
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /rel="preload"[^>]+assets\/fonts\/lume\//, "unused webfonts are no longer preloaded");
   assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match => match[1]),
-    ["reference.css", "titlebar.css", "app.css", "settings-frame.css", "lume-icons.css",
+    ["assets/fonts/anthropic/fonts.css", "reference.css", "titlebar.css", "app.css", "settings-frame.css", "lume-icons.css",
       "interaction-motion.css", "settings-choice.css", "manager-settings.css",
       "manager-library.css", "manager-widgets.css", "design-system.css", "atelier.css"],
     "manager stylesheets load in parallel in their original cascade order");
@@ -95,7 +95,7 @@ test("bundled management fonts, licenses and final theme are wired into the page
     const other = readFileSync(new URL(`../${name}.html`, import.meta.url), "utf8");
     assert.doesNotMatch(other, /manager-(?:skin|y2k)|design-system\.css|titlebar\.css/);
   }
-  assert.match(css, /font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif/);
+  assert.match(css, /font-family: "Anthropic Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.equal(existsSync(fileURLToPath(new URL("assets/sources/management-icons.md", ui))), true,
     "the adapted Lucide icons keep their license notice");

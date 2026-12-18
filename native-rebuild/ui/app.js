@@ -444,8 +444,17 @@ function render() {
   componentSettings?.syncScopes(['dock','dynamicIsland',...(state.view==='weather'?['weather']:[])],state);
   glass.sync();
   unmountChoice.refresh();
+  revealActiveSettingsTab();
   syncDropZone();
   updateVisibility();
+}
+function revealActiveSettingsTab() {
+  const links=content.querySelector('.settings--sidebar .settings-side-nav__links');
+  const active=links?.querySelector('[role="tab"][aria-selected="true"]');
+  if(!links||!active||links.clientWidth<=0)return;
+  const linkRect=links.getBoundingClientRect(),tabRect=active.getBoundingClientRect();
+  if(tabRect.left<linkRect.left)links.scrollLeft-=linkRect.left-tabRect.left+8;
+  else if(tabRect.right>linkRect.right)links.scrollLeft+=tabRect.right-linkRect.right+8;
 }
 function syncDropZone() {
   const next=state.view==="wallpaperLocal"?"local":"none";

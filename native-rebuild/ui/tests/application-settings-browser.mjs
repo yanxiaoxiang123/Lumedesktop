@@ -86,7 +86,7 @@ try {
     assert.equal(await page.locator('.lume-titlebar__login, [data-lume-account-menu], [data-account-host]').count(),0,
       '登录入口与账号面板已移除');
     assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href')??link.dataset.url)),
-      ['reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css',
+      ['assets/fonts/anthropic/fonts.css','reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css',
         'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css','atelier.css']);
     await page.locator('[data-titlebar-settings]').click();
     await page.locator('button[data-settings-section="general"]').waitFor();

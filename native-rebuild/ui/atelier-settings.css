@@ -367,9 +367,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#content .application-settings__path > span:first-child { flex: none; }
-#content .application-settings__path > span:not(:first-child) { overflow: hidden; text-overflow: ellipsis; }
-#content .application-settings__path > span:last-child { flex: none; max-width: calc(100% - 4ch); }
+#content .application-settings__path > .path-prefix { flex: none; }
+#content .application-settings__path > .path-middle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#content .application-settings__path > .path-leaf { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#content .application-settings__path.has-middle > .path-leaf { flex: none; max-width: 70%; }
 #content .application-settings .application-settings__path:focus {
   display: block;
   white-space: normal;
@@ -430,6 +431,7 @@
   overflow-wrap: anywhere;
 }
 #content .application-settings .application-settings__directory-note [data-settings-text="dataFolderCancel"] { margin-top: 4px; }
+#content .application-settings__pending-target { color: #1d1d1f; font-weight: 600; overflow-wrap: anywhere; }
 
 
 /* Interface scale: laptop illustration + title + slider + pill value. */
@@ -1052,6 +1054,20 @@
 #content .application-settings__nav { z-index: 4; }
 #content .application-settings__nav.is-scrollable > [data-lume-motion-indicator] { visibility: hidden; }
 #content .application-settings__nav.is-scrollable .settings-side-nav__links button.active { background: #fff !important; }
+#content .application-settings__nav.is-scrollable::before,
+#content .application-settings__nav.is-scrollable::after {
+  position: absolute; z-index: 2; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 28px; display: grid; place-items: center;
+  color: #1d1d1f; font-size: 18px; line-height: 1; pointer-events: none;
+}
+#content .application-settings__nav.is-scrollable[data-scroll-start="true"]::before {
+  content: "‹"; left: 4px; border-radius: 8px 0 0 8px;
+  background: linear-gradient(90deg, #e6e9f0 45%, rgba(230, 233, 240, 0));
+}
+#content .application-settings__nav.is-scrollable[data-scroll-end="true"]::after {
+  content: "›"; right: 4px; border-radius: 0 8px 8px 0;
+  background: linear-gradient(270deg, #e6e9f0 45%, rgba(230, 233, 240, 0));
+}
 /* Inset focus rings stay visible inside the clipped horizontal tab tracks. */
 #content .settings--sidebar .settings-side-nav .settings-side-nav__links button:focus-visible,
 #content .application-settings__nav .settings-side-nav__links button:focus-visible {

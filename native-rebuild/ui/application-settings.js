@@ -42,6 +42,9 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   const copyTimers=new Map();
   const tabObserver=doc.defaultView.ResizeObserver && new doc.defaultView.ResizeObserver(()=>revealSettingsTab(root));
   tabObserver?.observe($('.settings-side-nav__links'));
+  const navLinks=$('.application-settings__nav .settings-side-nav__links');
+  const onNavScroll=()=>revealSettingsTab(root);
+  navLinks?.addEventListener('scroll',onNavScroll,{passive:true});
   if(state.busy&&settingsStore.hasConfirmed)saveCheck.begin();
   // 脱离文档或 display:none 后浏览器会把 scrollTop 读成 0，不能用它覆盖离开前的位置。
   const captureScroll=()=>{
@@ -374,6 +377,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     dispose() {
       if(disposed)return;
       interfaceScale.dispose();saveCheck.stop();tabObserver?.disconnect();
+      navLinks?.removeEventListener('scroll',onNavScroll);
       clearTimeout(supportTimer);copyTimers.forEach(timer=>clearTimeout(timer));copyTimers.clear();
       root.removeEventListener('keydown',onKey);
       if(ownsRequester)requester.dispose();

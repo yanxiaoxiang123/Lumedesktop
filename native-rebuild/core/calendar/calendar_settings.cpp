@@ -36,8 +36,11 @@ bool ValidProfile(const Profile& p) noexcept {
         p.height >= kMinimumHeight && p.height <= kMaximumHeight;
 }
 bool ValidPreferences(const Preferences& value) noexcept {
-    for (std::size_t i = 0; i < value.profiles.size(); ++i)
-        if (value.profiles[i].width < MinimumWidth(ProfileTheme(i))) return false;
+    for (std::size_t i = 0; i < value.profiles.size(); ++i) {
+        const auto theme = ProfileTheme(i);
+        if (value.profiles[i].width < MinimumWidth(theme) || value.profiles[i].height < MinimumHeight(theme))
+            return false;
+    }
     return value.Active() && !BoardViewName(value.boardView).empty() &&
         std::all_of(value.profiles.begin(), value.profiles.end(), ValidProfile) &&
         std::all_of(value.appearances.begin(), value.appearances.end(), [](const Appearance& appearance) {

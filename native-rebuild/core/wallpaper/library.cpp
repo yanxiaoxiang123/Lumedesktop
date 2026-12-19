@@ -200,6 +200,31 @@ bool ReadItem(const Json& metadata, const fs::path& path, LibraryEntry& entry) {
     item.kind = IsVideo(item.extension) ? MediaKind::Video : MediaKind::Image;
     return metadata.at("kind") == (item.kind == MediaKind::Video ? "video" : "image");
 }
+const char* ParseRecord(const Json& record, const std::string& root, bool journal,
+    std::set<std::string>& ids, std::set<std::string>& paths, LibraryEntry* output) {
+    if (!record.is_object()) return "WALLPAPER_LIBRARY_ITEM";
+    LibraryEntry entry;
+    entry.imported = record.at("imported").get<bool>();
+    entry.protectedMedia = record.at("protectedMedia").get<bool>();
+    if (entry.imported == entry.protectedMedia) return "WALLPAPER_LIBRARY_PROTECTION";
+    const auto name = record.at("file").get<std::string>();
+    if (name.empty() || name.size() > 220 || name.find_first_of("/\\:\0", 0, 4) != std::string::npos ||
+        name == "." || name == "..") return "WALLPAPER_LIBRARY_PATH";
+    auto mediaPath = fs::u8path(root) / "media" / fs::u8path(name);
+    if (!Owned(root, mediaPath, false)) return "WALLPAPER_LIBRARY_PATH";
+    if (!paths.insert(Lower(mediaPath.filename().u8string())).second)
+        return "WALLPAPER_LIBRARY_PATH";
+    entry.localPath = mediaPath.u8string();
+    if (entry.protectedMedia && mediaPath.extension() != ".apk")
+        return "WALLPAPER_LIBRARY_PROTECTION";
+    if (!ReadItem(record.at("item"), mediaPath, entry)) return "WALLPAPER_LIBRARY_MEDIA";
+    if (!IsSafeWallpaperId(entry.item.id) || !ids.insert(Lower(entry.item.id)).second)
+        return "WALLPAPER_LIBRARY_ID";
+    if (journal && (!entry.imported || entry.protectedMedia || !IsLocalImportId(entry.item.id) ||
+        name != entry.item.id + entry.item.extension)) return "WALLPAPER_LIBRARY_INVALID";
+    if (output) *output = std::move(entry);
+    return nullptr;
+}
 bool ManifestShape(const Json& value) {
     return value.is_object() && value.contains("version") &&
         value["version"].is_number_integer() && value["version"] == 1 &&
@@ -252,29 +277,154 @@ ManifestData ReadManifest(const std::string& root, const fs::path& path, bool jo
         std::set<std::string> ids;
         std::set<std::string> paths;
         for (const auto& record : json["items"]) {
-            if (!record.is_object()) return fail("WALLPAPER_LIBRARY_ITEM");
             LibraryEntry entry;
-            entry.imported = record.at("imported").get<bool>();
-            entry.protectedMedia = record.at("protectedMedia").get<bool>();
-            if (entry.imported == entry.protectedMedia) return fail("WALLPAPER_LIBRARY_PROTECTION");
-            const auto name = record.at("file").get<std::string>();
-            if (name.empty() || name.size() > 220 || name.find_first_of("/\\:\0", 0, 4) != std::string::npos ||
-                name == "." || name == "..") return fail("WALLPAPER_LIBRARY_PATH");
-            auto mediaPath = fs::u8path(root) / "media" / fs::u8path(name);
-            if (!Owned(root, mediaPath, false)) return fail("WALLPAPER_LIBRARY_PATH");
-            if (!paths.insert(Lower(mediaPath.filename().u8string())).second)
-                return fail("WALLPAPER_LIBRARY_PATH");
-            entry.localPath = mediaPath.u8string();
-            if (entry.protectedMedia && mediaPath.extension() != ".apk")
-                return fail("WALLPAPER_LIBRARY_PROTECTION");
-            if (!ReadItem(record.at("item"), mediaPath, entry)) return fail("WALLPAPER_LIBRARY_MEDIA");
-            if (!IsSafeWallpaperId(entry.item.id) || !ids.insert(Lower(entry.item.id)).second)
-                return fail("WALLPAPER_LIBRARY_ID");
-            if (journal && (!entry.imported || entry.protectedMedia || !IsLocalImportId(entry.item.id) ||
-                name!=entry.item.id+entry.item.extension)) return fail("WALLPAPER_LIBRARY_INVALID");
+            if (const auto* error = ParseRecord(record, root, journal, ids, paths, &entry))
+                return fail(error);
             next.push_back(std::move(entry));
         }
         result.items = std::move(next);
+        result.state = ManifestState::Valid; result.error.clear();
+        return result;
+    } catch (...) { return fail("WALLPAPER_LIBRARY_INVALID"); }
+}
+}
+
+// Save-time validation only needs to know whether the old manifest is a safe
+// recovery source and keep its raw bytes for the backup copy. Parse one record
+// at a time with the exact same checks so a full JSON tree and entry vector do
+// not coexist with the newly encoded manifest.
+class ManifestSax final : public nlohmann::json_sax<Json> {
+public:
+    explicit ManifestSax(const std::string& root) : root_(root) {}
+    bool null() override { return Primitive(Json(nullptr)); }
+    bool boolean(bool value) override { return Primitive(Json(value)); }
+    bool number_integer(number_integer_t value) override { return Primitive(Json(value)); }
+    bool number_unsigned(number_unsigned_t value) override { return Primitive(Json(value)); }
+    bool number_float(number_float_t value, const string_t&) override { return Primitive(Json(value)); }
+    bool string(string_t& value) override { return Primitive(Json(std::move(value))); }
+    bool binary(binary_t&) override { return false; }
+    bool start_object(std::size_t) override {
+        if (depth_ >= 24) return Fail("WALLPAPER_LIBRARY_INVALID");
+        if (skip_ > 0) { ++skip_; ++depth_; return true; }
+        if (depth_ == 0) { depth_ = 1; rootObject_ = true; return true; }
+        if (depth_ == 2 && inItems_ && !inRecord_) {
+            inRecord_ = true;
+            frames_.clear();
+            frames_.push_back(Frame{true, Json::object(), {}});
+            ++depth_;
+            return true;
+        }
+        if (inRecord_) { frames_.push_back(Frame{true, Json::object(), {}}); ++depth_; return true; }
+        if (depth_ == 1) {
+            if (pendingKey_ == "items") return Fail("WALLPAPER_LIBRARY_SCHEMA");
+            ++depth_; skip_ = 1; return true;
+        }
+        return Fail("WALLPAPER_LIBRARY_SCHEMA");
+    }
+    bool end_object() override {
+        if (skip_ > 0) { --skip_; --depth_; return true; }
+        if (inRecord_) {
+            auto done = std::move(frames_.back());frames_.pop_back();--depth_;
+            if (frames_.empty()) {
+                inRecord_ = false;
+                if (++records_ > kMaxLibraryItems) return Fail("WALLPAPER_LIBRARY_SCHEMA");
+                const auto* error = ParseRecord(done.value, root_, false, ids_, paths_, nullptr);
+                if (error) return Fail(error);
+                return true;
+            }
+            AddValue(std::move(done.value));
+            return true;
+        }
+        if (depth_ == 1) { depth_ = 0; rootClosed_ = true; return true; }
+        return Fail("WALLPAPER_LIBRARY_SCHEMA");
+    }
+    bool key(string_t& value) override {
+        if (inRecord_) frames_.back().key = value;
+        else pendingKey_ = value;
+        return true;
+    }
+    bool start_array(std::size_t) override {
+        if (depth_ >= 24) return Fail("WALLPAPER_LIBRARY_INVALID");
+        if (skip_ > 0) { ++skip_; ++depth_; return true; }
+        if (depth_ == 1 && pendingKey_ == "items" && !itemsSeen_) {
+            itemsSeen_ = true; inItems_ = true; ++depth_; return true;
+        }
+        if (inRecord_) { frames_.push_back(Frame{false, Json::array(), {}}); ++depth_; return true; }
+        if (depth_ == 1) { ++depth_; skip_ = 1; return true; }
+        return Fail("WALLPAPER_LIBRARY_SCHEMA");
+    }
+    bool end_array() override {
+        if (skip_ > 0) { --skip_; --depth_; return true; }
+        if (inRecord_) {
+            auto done = std::move(frames_.back());frames_.pop_back();--depth_;
+            AddValue(std::move(done.value));
+            return true;
+        }
+        if (depth_ == 2 && inItems_) { inItems_ = false; --depth_; return true; }
+        return Fail("WALLPAPER_LIBRARY_SCHEMA");
+    }
+    bool parse_error(std::size_t, const std::string&, const nlohmann::detail::exception&) override {
+        parseError_ = true;
+        return false;
+    }
+    bool parseError() const noexcept { return parseError_; }
+    bool versionBad() const noexcept { return versionBad_; }
+    const char* error() const noexcept { return error_.empty() ? "WALLPAPER_LIBRARY_SCHEMA" : error_.c_str(); }
+    bool valid() const noexcept {
+        return !parseError_ && !versionBad_ && rootObject_ && rootClosed_ && versionSeen_ && versionOne_ &&
+            itemsSeen_ && !itemsShapeBad_ && error_.empty();
+    }
+private:
+    struct Frame { bool object = false; Json value = Json::object(); std::string key; };
+    bool Primitive(Json value) {
+        if (skip_ > 0) return true;
+        if (inRecord_) { AddValue(std::move(value)); return true; }
+        if (depth_ == 1) {
+            if (pendingKey_ == "version") {
+                versionSeen_ = true;
+                if (!value.is_number_integer() || value.get<long long>() != 1) versionBad_ = true;
+                else versionOne_ = true;
+            } else if (pendingKey_ == "items") {
+                itemsShapeBad_ = true;
+            }
+            return true;
+        }
+        if (inItems_) return Fail("WALLPAPER_LIBRARY_SCHEMA");
+        if (!rootObject_) return Fail("WALLPAPER_LIBRARY_SCHEMA");
+        return true;
+    }
+    void AddValue(Json value) {
+        if (frames_.empty()) return;
+        auto& parent = frames_.back();
+        if (parent.object) parent.value[parent.key] = std::move(value);
+        else parent.value.push_back(std::move(value));
+    }
+    bool Fail(const char* error) {
+        if (error_.empty()) error_ = error;
+        return false;
+    }
+    const std::string& root_;
+    int depth_ = 0, skip_ = 0;
+    std::size_t records_ = 0;
+    bool rootObject_ = false, rootClosed_ = false, inItems_ = false, inRecord_ = false;
+    bool versionSeen_ = false, versionOne_ = false, versionBad_ = false;
+    bool itemsSeen_ = false, itemsShapeBad_ = false, parseError_ = false;
+    std::string pendingKey_, error_;
+    std::vector<Frame> frames_;
+    std::set<std::string> ids_, paths_;
+};
+ManifestData ReadManifestForSave(const std::string& root, const fs::path& path) noexcept {
+    ManifestData result;
+    const auto fail = [&](const char* error) { result.error = error; return std::move(result); };
+    try {
+        if (!fs::exists(path)) { result.state = ManifestState::Missing; result.error.clear(); return result; }
+        if (!Read(path, result.text)) return fail("WALLPAPER_LIBRARY_READ");
+        result.readable = true;
+        ManifestSax sax(root);
+        Json::sax_parse(result.text, &sax);
+        if (sax.parseError()) { result.state = ManifestState::Invalid; result.error = "WALLPAPER_LIBRARY_INVALID"; return result; }
+        if (sax.versionBad()) { result.state = ManifestState::Unsupported; result.error = "WALLPAPER_LIBRARY_SCHEMA"; return result; }
+        if (!sax.valid()) { result.state = ManifestState::Invalid; result.error = sax.error(); return result; }
         result.state = ManifestState::Valid; result.error.clear();
         return result;
     } catch (...) { return fail("WALLPAPER_LIBRARY_INVALID"); }
@@ -307,16 +457,29 @@ LibraryResult Library::Load() noexcept {
 const char* Library::EncodeManifest(std::string& text) const noexcept {
     try {
         if (root_.empty() || items_.size() > kMaxLibraryItems) return "WALLPAPER_LIBRARY_ROOT";
-        Json records = Json::array();
+        // Stream the pretty-printed manifest one record at a time instead of
+        // materializing a 20k-element JSON array tree next to the output text.
+        // The bytes match nlohmann's dump(2) layout exactly.
+        std::string out = "{\n  \"items\": [";
+        bool first = true;
         for (const auto& entry : items_) {
             const auto path = fs::u8path(entry.localPath);
             if (!Owned(root_, path, false)) return "WALLPAPER_LIBRARY_PATH";
-            records.push_back(ManifestRecord(entry));
+            const auto encoded = ManifestRecord(entry).dump(2);
+            if (!first) out.push_back(',');
+            out.push_back('\n');
+            bool lineStart = true;
+            for (const char c : encoded) {
+                if (lineStart) { out += "    "; lineStart = false; }
+                out.push_back(c);
+                if (c == '\n') lineStart = true;
+            }
+            first = false;
+            if (out.size() > kMaxLibraryBytes) return "WALLPAPER_LIBRARY_SIZE";
         }
-        Json manifest = {{"version", 1}};
-        manifest["items"] = std::move(records);
-        text = manifest.dump(2);
-        if (text.size() > kMaxLibraryBytes) return "WALLPAPER_LIBRARY_SIZE";
+        out += first ? "],\n  \"version\": 1\n}" : "\n  ],\n  \"version\": 1\n}";
+        if (out.size() > kMaxLibraryBytes) return "WALLPAPER_LIBRARY_SIZE";
+        text = std::move(out);
         return nullptr;
     } catch (...) { return "WALLPAPER_LIBRARY_SAVE"; }
 }
@@ -344,7 +507,7 @@ LibraryResult Library::SaveManifest(bool initialBatch) noexcept {
         const auto directory = fs::u8path(root_);
         fs::create_directories(directory / "media");
         const auto target = directory / "library.json";
-        const auto primary = ReadManifest(root_, target);
+        auto primary = ReadManifestForSave(root_, target);
         if (primary.state == ManifestState::Unsupported)
             return Error("WALLPAPER_LIBRARY_EXISTING_INVALID");
         if (primary.state != ManifestState::Valid) {
@@ -383,6 +546,12 @@ LibraryResult Library::SaveManifest(bool initialBatch) noexcept {
                 cleanup();
                 return Error("WALLPAPER_LIBRARY_RECOVERY_PRESERVE");
             }
+        }
+        // The old text is no longer needed after the recovery copy was staged
+        // or preserved; release it before verifying the new manifest copy.
+        if (primary.state == ManifestState::Valid) {
+            primary.text.clear();
+            primary.text.shrink_to_fit();
         }
         if (!AtomicReplace(staging, target)) {
             cleanup();

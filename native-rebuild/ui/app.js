@@ -23,6 +23,7 @@ import {createApplicationSettingsStore} from './application-settings-state.js';
 import {createApplicationSettingsRequester} from './application-settings-sync.js';
 import {createPageRouter,retryableImport} from './page-router.js';
 import {createWallpaperLibrarySync} from './wallpaper-library-sync.js';
+import {releaseWallpaperSearchIndexes} from './wallpapers.js';
 const bridge = createBridge();
 const settingsStore=createApplicationSettingsStore();
 const settingsRequester=createApplicationSettingsRequester({bridge,store:settingsStore});
@@ -36,6 +37,7 @@ let state = initialState(),
   applicationSettingsSection = "general",
   applicationSettings = null,
   applicationSettingsLoading = null,
+  catalogReturn = null,
   initialized = false;
 const content = document.querySelector("#content"),
   app = document.querySelector("#app"),
@@ -49,6 +51,15 @@ let disposed=false;
 const interactionMotion=mountInteractionMotion(app);
 const notices = createNoticeController(notice);
 const router=createPageRouter(content,{back:()=>dispatch({type:"back"})});
+let wallpaperIndexReleaseTimer=null;
+function scheduleWallpaperIndexRelease() {
+  if(wallpaperIndexReleaseTimer!==null){clearTimeout(wallpaperIndexReleaseTimer);wallpaperIndexReleaseTimer=null;}
+  if(['wallpaperLocal','search'].includes(state.view))return;
+  wallpaperIndexReleaseTimer=setTimeout(()=>{
+    wallpaperIndexReleaseTimer=null;
+    if(!['wallpaperLocal','search'].includes(state.view))releaseWallpaperSearchIndexes();
+  },60000);
+}
 let searchGrid,wallpaperActions;
 const librarySync=createWallpaperLibrarySync({bridge,getState:()=>state,setState:next=>{state=next;},render,
   onTimeout:()=>syncWallpaperControls(content,state,wallpaperActions?.playing),isDisposed:()=>disposed});
@@ -536,6 +547,20 @@ async function render() {
     }
   }
   wallpaperActions?.scroll.restore(content,state,searchGrid);
+  scheduleWallpaperIndexRelease();
+  if(catalogReturn) {
+    if((state.view==='desktopBeauty'||state.view==='widgets')&&catalogReturn.view===state.view) {
+      const row=[...content.querySelectorAll('[data-management-item]')].find(node=>node.dataset.managementItem===catalogReturn.id);
+      if(row) {
+        const target=row.querySelector('[data-settings-entry]')||row.querySelector('[data-open]');
+        target?.focus({preventScroll:true});
+        row.scrollIntoView?.({block:'nearest'});
+      }
+      catalogReturn=null;
+    } else if((state.view==='desktopBeauty'||state.view==='widgets')&&catalogReturn.view!==state.view) {
+      catalogReturn=null;
+    }
+  }
   componentSettings?.syncScopes(['dock','dynamicIsland',...(state.view==='weather'?['weather']:[])],state);
   glass.sync();
   unmountChoice.refresh();
@@ -598,8 +623,10 @@ content.addEventListener("click", (event) => {
   notices.dismiss();
   if (wallpaperActions?.click(button))return;
   if (button.dataset.view === "applicationSettings") {
+    catalogReturn=null;
     showApplicationSettings();
   } else if (button.dataset.view) {
+    catalogReturn=null;
     tab = button.dataset.view === "todayTodo" ? "todo" : button.dataset.view === "dock" ? "dock" : "settings";
     dispatch({ type: "navigate", view: button.dataset.view });
   } else if (button.dataset.action === "back") {
@@ -607,6 +634,7 @@ content.addEventListener("click", (event) => {
     dispatch({ type: "back" });
   } else if (button.dataset.open || button.dataset.settingsEntry) {
     const id = button.dataset.open || button.dataset.settingsEntry;
+    if(state.view==='desktopBeauty'||state.view==='widgets')catalogReturn={view:state.view,id};
     if(id==="music")openMusicDesktopSettings();
     else if(id==="applicationSettings")showApplicationSettings();
     else if(id==="search")dispatch({type:"navigate",view:"search"});
@@ -788,6 +816,7 @@ const unsubscribe = bridge.subscribe((message) => {
 window.addEventListener("beforeunload", () => {
   ++languageRequest;
   disposed=true;
+  if(wallpaperIndexReleaseTimer!==null){clearTimeout(wallpaperIndexReleaseTimer);wallpaperIndexReleaseTimer=null;}
   settingsRequester.dispose();
   islandTools?.dispose();glass.dispose();
   clearTimeout(islandNotificationTimeout);unmountIslandNotifications?.();

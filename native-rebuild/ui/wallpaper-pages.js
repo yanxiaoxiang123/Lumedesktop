@@ -72,7 +72,7 @@ export function library(state,{collection,grid,footer}=libraryParts(state)) {
   return `<div class="ExperienceRoot wallpaper-library" data-wallpaper-library>
     <div class="MarketShell"><section class="WallpaperLibraryLayout" data-wallpaper-drop-zone="local">
       ${pageBanner(title, {tools})}
-      <div class="wallpaper-grid" role="region" aria-label="${h(title)}">${grid}</div>
+      <div class="wallpaper-grid" role="region" aria-label="${h(title)}" tabindex="0">${grid}</div>
       <div class="wallpaper-library-footer">${footer}</div>
     </section></div>
   </div>`;
@@ -83,9 +83,10 @@ function wallpaperMetadata(item) {
     item.bytes ? ["size",t("大小","Size"),wallpaperBytes(item.bytes)] : null,
     item.kind==="video" && item.durationSeconds>0 ?
       ["duration",t("时长","Duration"),`${Math.floor(item.durationSeconds/60)}:${String(Math.floor(item.durationSeconds%60)).padStart(2,"0")}`] : null,
-  ];
-  return values.filter(Boolean).map(([icon,label,value])=>
-    `<div><span title="${label}" aria-label="${label}">${wallpaperIcon(icon)}</span><strong>${h(value)}</strong></div>`).join("");
+  ].filter(Boolean);
+  if(!values.length)return "";
+  return `<dl class="wallpaper-meta-list">${values.map(([icon,label,value])=>
+    `<div class="wallpaper-meta-item"><dt><span class="wallpaper-meta-icon" aria-hidden="true">${wallpaperIcon(icon)}</span><span class="wallpaper-meta-label">${h(label)}</span></dt><dd><strong>${h(value)}</strong></dd></div>`).join("")}</dl>`;
 }
 function wallpaperSettings(state,item) {
   const image=wallpaperThumbnailUrl(item);
@@ -103,13 +104,21 @@ function wallpaperDisplayApplied(display,item) {
     display.wallpaperId===item.libraryItem?.id;
 }
 function wallpaperApplyTargets(state,item,canApply) {
-  const id=item.libraryItem?.id || item.id,open=state.wallpaperPanel==="targets";
-  return `<div class="wallpaper-detail-target-menu glass" id="wallpaper-target-menu" data-wallpaper-overlay="targets" role="menu" aria-label="${t("选择屏幕","Select screen")}"${open?"":" hidden"}>${state.wallpaper.displays.map((display,index)=>{
-    const applied=wallpaperDisplayApplied(display,item);
-    const label=t(`屏幕${index+1}`,`Screen ${index+1}`);
-    return `<button role="menuitem" class="${applied?"is-cancel":""}" ${applied ?
+  const id=item.libraryItem?.id || item.id,open=state.wallpaperPanel==="targets",title=item.title||"";
+  const all=state.wallpaper.displays.length>1
+    ? `<button role="menuitem" data-wallpaper-action="applyAll" data-wallpaper-id="${h(id)}" aria-label="${h(t(`将“${title}”应用到全部显示器`,`Apply “${title}” to all displays`))}" title="${h(t(`将“${title}”应用到全部显示器`,`Apply “${title}” to all displays`))}"${disabled(!canApply)}>${t("应用到全部","Apply to all displays")}</button>`
+    : "";
+  return `<div class="wallpaper-detail-target-menu glass" id="wallpaper-target-menu" data-wallpaper-overlay="targets" role="menu" aria-label="${t("选择屏幕","Select screen")}"${open?"":" hidden"}>${all}${state.wallpaper.displays.map((display,index)=>{
+    const applied=wallpaperDisplayApplied(display,item),displayError=display.error?wallpaperError(display.error):"";
+    const target=t(`显示器 ${index+1}`,`Display ${index+1}`);
+    const accessible=applied?t(`取消“${title}”在${target}上的应用`,`Unapply “${title}” from ${target}`):
+      displayError?t(`重新将“${title}”应用到${target}`,`Retry applying “${title}” to ${target}`):
+      t(`将“${title}”应用到${target}`,`Apply “${title}” to ${target}`);
+    const visible=applied?t(`显示器 ${index+1} · 已应用，点击取消`,`Display ${index+1} · Applied, click to unapply`):
+      displayError?t(`重试应用到显示器 ${index+1}`,`Retry on display ${index+1}`):t(`应用到显示器 ${index+1}`,`Apply to display ${index+1}`);
+    return `<button role="menuitem" class="${applied?"is-cancel":""}${displayError?" has-error":""}" ${applied ?
       `data-wallpaper-action="stop" data-wallpaper-display="${h(display.id)}"` :
-      `data-wallpaper-action="apply" data-wallpaper-id="${h(id)}" data-wallpaper-display="${h(display.id)}"`} title="${h(`${applied?t("取消应用","Unapply"):t("应用","Apply")} ${label}`)}"${disabled(!canApply)}>${applied?t(`屏幕${index+1} · 已应用，点击取消`,`Screen ${index+1} · Applied, click to unapply`):label}</button>`;
+      `data-wallpaper-action="apply" data-wallpaper-id="${h(id)}" data-wallpaper-display="${h(display.id)}"`} aria-label="${h(accessible)}" title="${h(displayError?`${accessible} · ${displayError}`:accessible)}"${disabled(!canApply)}>${h(visible)}${displayError?`<span class="wallpaper-target-error" role="status">${h(displayError)}</span>`:""}</button>`;
   }).join("")}</div>`;
 }
 function wallpaperDetailControls(state) {
@@ -126,7 +135,7 @@ function wallpaperDetailControls(state) {
   const settingsOpen=state.wallpaperPanel==="settings";
   const applied=state.wallpaper.displays.some(display=>wallpaperDisplayApplied(display,item));
   const singleDirect=state.wallpaper.displays.length===1 && applied;
-  const primary=`<div class="wallpaper-detail-apply-wrap"><button class="wallpaper-apply${applied ? " glass is-cancel" : ""}" ${singleDirect ? `data-wallpaper-action="stop" data-wallpaper-display="${h(state.wallpaper.displays[0].id)}"` : `data-wallpaper-panel="targets" aria-haspopup="menu" aria-expanded="${state.wallpaperPanel==="targets"}" aria-controls="wallpaper-target-menu"`}${applyBlock ? ` title="${h(applyBlock)}"` : ""}${disabled(!canApply)}><span>${wallpaperApplyLabel(state,item)}</span></button>${singleDirect ? "" : wallpaperApplyTargets(state,item,canApply)}</div>`;
+  const primary=`<div class="wallpaper-detail-apply-wrap"><button class="wallpaper-apply${applied ? " glass is-cancel" : ""}" ${singleDirect ? `data-wallpaper-action="stop" data-wallpaper-display="${h(state.wallpaper.displays[0].id)}"` : `data-wallpaper-panel="targets" aria-haspopup="menu" aria-expanded="${state.wallpaperPanel==="targets"}" aria-controls="wallpaper-target-menu"`} aria-label="${h(t(`${wallpaperApplyLabel(state,item)}：${item.title}`,`${wallpaperApplyLabel(state,item)}: ${item.title}`))}"${applyBlock ? ` title="${h(applyBlock)}"` : ` title="${h(t(`${wallpaperApplyLabel(state,item)}：${item.title}`,`${wallpaperApplyLabel(state,item)}: ${item.title}`))}"`}${disabled(!canApply)}><span>${wallpaperApplyLabel(state,item)}</span></button>${singleDirect ? "" : wallpaperApplyTargets(state,item,canApply)}</div>`;
   const removal=state.wallpaperRemoval;
   const removalForItem=!!local && removal?.id===local.id;
   const removalLocked=['pending','checking','timeout'].includes(removal?.status);

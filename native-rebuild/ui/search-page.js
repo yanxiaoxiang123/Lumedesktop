@@ -80,7 +80,7 @@ export function wallpaperCard(item, source = "local", eager = false) {
   const file=nativeCardFile(item);
   const imageMarkup=file ? `<canvas data-card-file="${h(file)}" aria-hidden="true" width="0" height="0"></canvas>`
     : image?`<img data-wallpaper-preview src="${h(image)}" alt="" loading="${eager?"eager":"lazy"}" decoding="async" fetchpriority="${eager?"high":"low"}">`:"";
-  return `<button class="wallpaper-card" data-wallpaper-id="${h(item.id)}" data-wallpaper-source="${source}" title="${h(item.title)}" aria-label="${t("查看","View")} ${h(item.title)}">${placeholder}${imageMarkup}<div class="wallpaper-card-shade"></div>${badge?`<span class="wallpaper-card-badge error">${badge}</span>`:""}<div class="wallpaper-caption"><div class="CardTitle">${h(item.title)}</div><div class="CardMeta">${h(metadata.join(" · "))}</div></div></button>`;
+  return `<button class="wallpaper-card" data-wallpaper-id="${h(item.id)}" data-wallpaper-source="${source}" title="${h(item.title)}">${placeholder}${imageMarkup}<div class="wallpaper-card-shade"></div>${badge?`<span class="wallpaper-card-badge error">${badge}</span>`:""}<div class="wallpaper-caption"><div class="CardTitle">${h(item.title)}</div><div class="CardMeta">${h(metadata.join(" · "))}</div></div></button>`;
 }
 
 export const initialSearchCards=48;
@@ -102,7 +102,7 @@ export function search(state) {
   return `<div class="ExperienceRoot search-page"><div class="MarketShell">
     <section class="SearchResultsLayout wallpaper-search-results">
       <div class="SearchResultsHead">${back(t('返回上一页','Back'))}<h1>${t('搜索结果','Search results')}</h1><span class="management-result-count">${total}</span></div>
-      <div class="search-results-content">${moduleMarkup}${status}${wallpaperMarkup}${empty}</div>
+      <div class="search-results-content" tabindex="0">${moduleMarkup}${status}${wallpaperMarkup}${empty}</div>
       <p class="availability">${t('搜索范围：我的壁纸与桌面功能','Search scope: My wallpapers and desktop features')}</p>
     </section></div></div>`;
 }

@@ -54,6 +54,7 @@ add_library(lume-core STATIC
   core/wallpaper/playback_preferences.cpp
   core/wallpaper/library.cpp
   core/ui/page_bridge.cpp
+  core/ui/todo_board_page_protocol.cpp
   core/ui/page_lifecycle_protocol.cpp
   core/ui/webview_lifecycle.cpp
   core/ui/wallpaper_page_protocol.cpp

@@ -69,22 +69,26 @@ bool Share(ICoreWebView2Environment* environment, ICoreWebView2* view,
 }
 
 struct WebViewThumbnails::Work {
-    // Guards window: the decode callback only posts while it is attached, and
-    // detaching waits for any post already in flight to finish.
+    // Guards every field below and the hand-off between UI and worker. The
+    // worker publishes its result, generation and busy state in one critical
+    // section before it notifies; Detach and Stop use the same lock so a late
+    // callback can never post to an old window or overwrite a newer task.
     std::mutex mutex;
     HWND window;
     std::filesystem::path directory;
     PTP_WORK task;
     std::deque<Request> pending;
     Request current;
-    std::atomic<bool> cancelled{false}, done{false}, active{false};
+    unsigned long long generation=0;
+    bool working=false, ready=false, cancelCurrent=false;
+    std::atomic<bool> cancelFlag{false};
     std::condition_variable completion;
     CardThumbnail result;
 
     Work(HWND hwnd, const std::wstring& path) : window(hwnd), directory(path),
         task(CreateThreadpoolWork(Decode,this,nullptr)) {}
     ~Work() {
-        cancelled=true;
+        cancelFlag=true;
         if (task) {
             WaitForThreadpoolWorkCallbacks(task,TRUE);
             CloseThreadpoolWork(task);
@@ -93,39 +97,99 @@ struct WebViewThumbnails::Work {
     // Called on the UI thread when the window stops using these thumbnails.
     // After this returns a late decode cannot post to the old window.
     void Detach() {
-        cancelled=true;
+        std::lock_guard<std::mutex> lock(mutex);
         pending.clear();
-        std::lock_guard<std::mutex> lock(mutex);
         window=nullptr;
+        if (current.token) {
+            cancelFlag=true;
+            cancelCurrent=true;
+        }
     }
-    void NotifyReady() {
+    void CancelAll() {
         std::lock_guard<std::mutex> lock(mutex);
-        if (window) PostMessageW(window,Ready,0,0);
+        pending.clear();
+        if (current.token) {
+            cancelFlag=true;
+            cancelCurrent=true;
+        }
+    }
+    void CancelToken(unsigned token) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (current.token==token) {
+            cancelFlag=true;
+            cancelCurrent=true;
+        }
+        pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& job){
+            return job.token==token;
+        }),pending.end());
+    }
+    bool Enqueue(Request request) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!task || pending.size()>=3) return false;
+        pending.push_back(std::move(request));
+        return true;
     }
     // One active decode, no private idle thread, no COM pointers in the queue.
     static void CALLBACK Decode(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) {
         auto& work=*static_cast<Work*>(context);
-        const auto& job=work.current;
         const auto initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-        if (SUCCEEDED(initialized)) {
-            work.result=ReadCardThumbnail(work.directory,job.file,job.bytes,job.width,job.height,work.cancelled);
-            CoUninitialize();
+        for (;;) {
+            Request job;
+            unsigned long long generation=0;
+            {
+                std::lock_guard<std::mutex> lock(work.mutex);
+                if (!work.working || !work.current.token) break;
+                job=work.current;
+                generation=work.generation;
+            }
+            CardThumbnail decoded;
+            if (SUCCEEDED(initialized))
+                decoded=ReadCardThumbnail(work.directory,job.file,job.bytes,job.width,job.height,work.cancelFlag);
+            bool advance=false;
+            {
+                std::lock_guard<std::mutex> lock(work.mutex);
+                if (work.working && work.generation==generation && work.current.token==job.token) {
+                    work.result=std::move(decoded);
+                    work.ready=true;
+                    if (work.window && PostMessageW(work.window,Ready,0,0)) {
+                        // Notified after every shared write in this lock.
+                    } else if (work.window) {
+                        // Posting failed: the UI will never see this result.
+                        // Drop it and move the next queued task forward instead
+                        // of stalling behind a dead token.
+                        work.ready=false;
+                        work.result=CardThumbnail{};
+                        work.current={};
+                        if (!work.pending.empty()) {
+                            work.current=std::move(work.pending.front());
+                            work.pending.pop_front();
+                            ++work.generation;
+                            work.cancelFlag=false;
+                            work.cancelCurrent=false;
+                            advance=true;
+                        }
+                    }
+                    // With no attached window (Detach) the result stays
+                    // unpublished and the retirement path owns the object.
+                }
+                if (!advance) work.working=false;
+            }
+            if (!advance) break;
         }
-        work.NotifyReady();
-        work.done=true;
-        work.active=false;
-        // Wake the retirement worker after the callback no longer uses the
-        // window. Its destructor still joins this threadpool callback before
-        // closing the work handle.
+        if (SUCCEEDED(initialized)) CoUninitialize();
         work.completion.notify_all();
     }
     void Start() {
+        std::lock_guard<std::mutex> lock(mutex);
         if (current.token || pending.empty() || !task) return;
         current=std::move(pending.front());
         pending.pop_front();
-        cancelled=false;
-        done=false;
-        active=true;
+        ++generation;
+        cancelFlag=false;
+        cancelCurrent=false;
+        ready=false;
+        result=CardThumbnail{};
+        working=true;
         SubmitThreadpoolWork(task);
     }
 };
@@ -165,7 +229,7 @@ private:
             }
             {
                 std::unique_lock<std::mutex> lock(work->mutex);
-                work->completion.wait(lock,[&] { return !work->active.load(); });
+                work->completion.wait(lock,[&] { return !work->working; });
             }
             work.reset(); // waits for the callback to return, then closes its work item
         }
@@ -191,8 +255,7 @@ void WebViewThumbnails::Stop() {
 }
 void WebViewThumbnails::Cancel() {
     if (!work_) return;
-    work_->cancelled=true;
-    work_->pending.clear();
+    work_->CancelAll();
 }
 bool WebViewThumbnails::Handle(std::wstring_view message, HWND window, const std::wstring& directory,
                                const Lookup& lookup, ICoreWebView2* view) {
@@ -200,20 +263,13 @@ bool WebViewThumbnails::Handle(std::wstring_view message, HWND window, const std
     try {
         if (!Parse(message,request)) return false;
         if (request.file.empty()) {
-            if (work_) {
-                if (request.token==work_->current.token) work_->cancelled=true;
-                auto& queue=work_->pending;
-                queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const auto& job){
-                    return job.token==request.token;
-                }),queue.end());
-            }
+            if (work_) work_->CancelToken(request.token);
             return true;
         }
         if (lookup && !directory.empty() && window) request.bytes=lookup(request.file);
         if (request.bytes) {
             if (!work_) work_=std::make_shared<Work>(window,directory);
-            if (work_->task && work_->pending.size()<3) {
-                work_->pending.push_back(std::move(request));
+            if (work_->Enqueue(std::move(request))) {
                 work_->Start();
                 return true;
             }
@@ -223,13 +279,27 @@ bool WebViewThumbnails::Handle(std::wstring_view message, HWND window, const std
     return true;
 }
 void WebViewThumbnails::Deliver(ICoreWebView2Environment* environment, ICoreWebView2* view) {
-    if (!work_ || !work_->done.exchange(false)) return;
+    if (!work_) return;
     auto& work=*work_;
-    const auto token=work.current.token;
-    const bool cancelled=work.cancelled;
-    auto pixels=std::move(work.result);
-    work.current={};
+    Request job;
+    bool cancelled=false;
+    CardThumbnail pixels;
+    {
+        std::lock_guard<std::mutex> lock(work.mutex);
+        if (!work.ready) return;
+        work.ready=false;
+        job=work.current;
+        cancelled=work.cancelCurrent||work.cancelFlag.load();
+        pixels=std::move(work.result);
+        work.result=CardThumbnail{};
+        work.current={};
+        work.cancelCurrent=false;
+    }
+    // Advance the queue before sharing so a failed or slow presentation cannot
+    // stall the next request.
     work.Start();
-    if (!cancelled && !Share(environment,view,token,pixels)) Fallback(view,token);
+    if (job.token && !cancelled) {
+        if (!Share(environment,view,job.token,pixels)) Fallback(view,job.token);
+    }
 }
 }

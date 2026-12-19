@@ -14,7 +14,7 @@ export const text={
     appSettings:'应用设置',settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',autostart:'开机启动',diagnostics:'诊断与维护',support:'本地诊断报告',about:'关于',agreement:'用户协议',
     appSettingsSubtitle:'语言、性能与维护设置',
     supportDescription:'查看启动自检结果和运行日志，或将诊断报告保存到桌面。',
-    supportPrivacy:'报告包含系统、显卡、组件状态、运行日志和崩溃记录。报告仅保存在本机，分享前请检查内容。',
+    supportPrivacy:'报告包含系统、显卡、组件异常摘要、白名单内的组件偏好设置与指定运行日志；无关文件、账号、位置和壁纸库不会收录。报告仅保存在本机，分享前请检查内容。',
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
     supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
@@ -52,7 +52,7 @@ export const text={
     startupRollback:'开机启动设置恢复失败，请重试。',
     startupConflict:'检测到其他安装目录或未知启动项，未作更改。',
     diagnosticDescription:'Lume 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
-    diagnosticPrivacy:'运行摘要自动保存在本机，复制或导出后由你决定是否分享，不会自动上传。窗口和运行状态不能证明每个像素都已正确显示。',
+    diagnosticPrivacy:'运行摘要自动保存在本机，基础报告只含故障摘要、错误码和必要日志；完整模块清单、原始日志与崩溃转储可在本地预览后选择附带。复制或导出后由你决定是否分享，不会自动上传。窗口和运行状态不能证明每个像素都已正确显示。',
     diagnosticSummary:'问题描述（可选）',diagnosticSummaryPlaceholder:'如果愿意，可以补充你看到的现象',
     diagnosticCopy:'复制诊断摘要',diagnosticExport:'导出诊断包',
     diagnosticClear:'清除本地记录',diagnosticEvents:'已记录 {count} 条运行事件',diagnosticNative:'原生诊断：{status}',
@@ -68,7 +68,7 @@ export const text={
     appSettings:'App settings',settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',autostart:'Startup',diagnostics:'Diagnostics & maintenance',support:'Local reports',about:'About',agreement:'User agreement',
     appSettingsSubtitle:'Language, performance and maintenance',
     supportDescription:'Review startup checks and runtime logs or save a diagnostic report to your desktop.',
-    supportPrivacy:'Reports include system and graphics information, component states, runtime logs and crash records. Review the local file before sharing it.',
+    supportPrivacy:'Reports include system and graphics information, component error summaries, allowlisted preference files and explicit runtime logs. Unrelated files, accounts, locations and the wallpaper library are excluded. Review the local file before sharing it.',
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
     supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
@@ -107,7 +107,7 @@ export const text={
     performanceRollback:'Could not restore the performance settings.',startupRollback:'Could not restore the startup setting.',
     startupConflict:'A startup entry belongs to another installation or is unrecognized. It has not been changed.',
     diagnosticDescription:'Lume records module health and error states automatically. Add a note only if you want, then copy or export the redacted summary.',
-    diagnosticPrivacy:'Runtime summaries are stored locally. You choose whether to share an export; nothing is uploaded automatically. Window and runtime state cannot prove every pixel is rendered correctly.',
+    diagnosticPrivacy:'Runtime summaries are stored locally. The basic report keeps failure summaries, error codes and necessary logs; full module states, raw logs and crash dumps can be attached after local preview. You choose whether to share an export; nothing is uploaded automatically. Window and runtime state cannot prove every pixel is rendered correctly.',
     diagnosticSummary:'Additional description (optional)',diagnosticSummaryPlaceholder:'Add what you saw if you want to provide more context',
     diagnosticCopy:'Copy diagnostic summary',diagnosticExport:'Export diagnostic package',
     diagnosticClear:'Clear local records',diagnosticEvents:'{count} runtime events recorded',diagnosticNative:'Native diagnostics: {status}',
@@ -178,7 +178,7 @@ export function applicationSettingsMarkup() {
     <nav class="settings-side-nav__links">${sections.map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span class="settings-side-nav__label" data-settings-text="${section}"></span></button>`).join('')}</nav></aside>
     <section class="application-settings__content"><h2 data-settings-heading></h2>
     <div class="application-settings__body">
-    <div class="application-settings__panel" data-settings-panel="general">
+    <div class="application-settings__panel" data-settings-panel="general" role="region" tabindex="0">
     <section class="application-settings__section">
     <h2 data-settings-text="preferences"></h2>
     <div class="application-settings__fields">
@@ -213,7 +213,7 @@ export function applicationSettingsMarkup() {
     ${pathRow('wallpaper')}</div>
     <button type="button" class="application-settings__path-button" data-settings-action="chooseWallpaperDirectory" data-settings-text="changeFolder"></button>
     <p class="application-settings__description" data-settings-text="wallpaperFolderDescription"></p></div></div></section></div>
-    <div class="application-settings__panel" data-settings-panel="performance" hidden>
+    <div class="application-settings__panel" data-settings-panel="performance" role="region" tabindex="0" hidden>
     <div class="application-settings__diagnostics-intro">
     <p class="application-settings__description" data-settings-text="performanceDescription"></p></div>
     <div class="application-settings__fields">
@@ -226,7 +226,7 @@ export function applicationSettingsMarkup() {
     <div class="application-settings__field"><label class="application-settings__label" for="app-displayPausePolicy" data-settings-text="displayPausePolicy"></label><select id="app-displayPausePolicy" data-performance-setting="displayPausePolicy"><option value="per-display" data-settings-text="perDisplay"></option><option value="all" data-settings-text="allDisplays"></option></select></div>
     <div class="application-settings__field"><label class="application-settings__label" for="app-algorithm" data-settings-text="pauseAlgorithm"></label><select id="app-algorithm" data-performance-setting="algorithm"><option value="foreground" data-settings-text="algorithmForeground"></option><option value="all" data-settings-text="algorithmAll"></option><option value="grid" data-settings-text="algorithmGrid"></option></select></div>
     </div></div>
-    <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="support" hidden>
+    <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="support" role="region" tabindex="0" hidden>
     <div class="application-settings__diagnostics-intro">
     <p class="application-settings__description" data-settings-text="supportDescription"></p>
     <p class="application-settings__privacy" data-settings-text="supportPrivacy"></p></div>
@@ -238,7 +238,7 @@ export function applicationSettingsMarkup() {
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="supportChecks"></div>
     <div class="application-settings__diagnostics-evidence" data-support-checks></div></div>
     </div>
-    <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="diagnostics" hidden>
+    <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="diagnostics" role="region" tabindex="0" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="diagnostics"></div>
     <p class="application-settings__description" data-settings-text="diagnosticDescription"></p>
     <p class="application-settings__privacy" data-settings-text="diagnosticPrivacy"></p></div>
@@ -255,7 +255,7 @@ export function applicationSettingsMarkup() {
     <p class="application-settings__diagnostics-events" data-diagnostic-faults></p>
     <div class="application-settings__diagnostics-evidence" data-diagnostic-evidence></div>
     </div>
-    <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
+    <div class="application-settings__panel application-settings__about" data-settings-panel="about" role="region" tabindex="0" hidden>
     <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">LumeDesktop</div>
     <div class="application-settings__version"><span data-settings-text="version"></span> ${desktopVersion}</div>
     </div>
@@ -266,28 +266,61 @@ export function applicationSettingsMarkup() {
     <div class="application-settings__message" data-settings-message role="status" aria-live="polite" hidden><span></span><button type="button" data-settings-recheck hidden></button></div></section>`;
 }
 
+export function splitPathDisplay(path) {
+  const value=String(path??'');
+  if(!value)return [];
+  let prefix='',rest=value;
+  const unc=value.match(/^([\\/]{2}[^\\/]+[\\/][^\\/]+[\\/]?)(.*)$/);
+  if(unc){prefix=unc[1];rest=unc[2];}
+  else {
+    const rooted=value.match(/^([A-Za-z]:[\\/]?|[\\/])(.*)$/);
+    if(rooted){prefix=rooted[1];rest=rooted[2];}
+  }
+  if(!rest)return [{text:prefix||value,cls:'path-leaf'}];
+  const lastSep=Math.max(rest.lastIndexOf('\\'),rest.lastIndexOf('/'));
+  if(lastSep<0)return [
+    ...(prefix?[{text:prefix,cls:'path-prefix'}]:[]),
+    {text:rest,cls:'path-leaf'},
+  ];
+  const middle=rest.slice(0,lastSep),leaf=rest.slice(lastSep);
+  return [
+    ...(prefix?[{text:prefix,cls:'path-prefix'}]:[]),
+    ...(middle?[{text:middle,cls:'path-middle'}]:[]),
+    {text:leaf,cls:'path-leaf'},
+  ];
+}
+
 function syncPath(root,key,path,t) {
   const code=root.querySelector(`[data-settings-path="${key}"]`),button=root.querySelector(`[data-copy-path="${key}"]`);
   button.title=t.copyPath;button.setAttribute('aria-label',t.copyPath);button.hidden=!path;
   code.tabIndex=path?0:-1;
   if(code.title===(path||'—'))return;
   code.title=path||'—';
+  code.dataset.fullPath=path||'';
   // Preserve textContent (including separators) for keyboard selection. Only
-  // the middle span can shrink, so the drive and leaf stay visible first.
-  const first=code.title.search(/[\\/]/)+1,last=Math.max(code.title.lastIndexOf('\\'),code.title.lastIndexOf('/'));
-  const parts=first&&last>=first?[path.slice(0,first),path.slice(first,last),path.slice(last)]:['','',code.title];
-  code.replaceChildren(...parts.map(part=>{const span=code.ownerDocument.createElement('span');span.textContent=part;return span;}));
+  // the middle span can shrink; short paths use the full available width.
+  const parts=splitPathDisplay(code.title);
+  code.classList.toggle('has-middle',parts.some(part=>part.cls==='path-middle'));
+  code.replaceChildren(...parts.map(part=>{const span=code.ownerDocument.createElement('span');span.className=part.cls;span.textContent=part.text;return span;}));
   code.closest('.application-settings__copy').querySelector('[data-copy-status]').hidden=true;
 }
 
 export function revealSettingsTab(root) {
   const links=root.querySelector('.application-settings__nav .settings-side-nav__links');
   const active=links?.querySelector('button[aria-current="page"]');
-  if(!active||!links.clientWidth)return;
-  const linkRect=links.getBoundingClientRect(),activeRect=active.getBoundingClientRect();
-  if(activeRect.left<linkRect.left)links.scrollLeft-=linkRect.left-activeRect.left+8;
-  else if(activeRect.right>linkRect.right)links.scrollLeft+=activeRect.right-linkRect.right+8;
-  links.parentElement.classList.toggle('is-scrollable',links.scrollWidth>links.clientWidth);
+  if(!links)return;
+  const nav=links.closest('.application-settings__nav');
+  if(active&&links.clientWidth) {
+    const linkRect=links.getBoundingClientRect(),activeRect=active.getBoundingClientRect();
+    if(activeRect.left<linkRect.left)links.scrollLeft-=linkRect.left-activeRect.left+8;
+    else if(activeRect.right>linkRect.right)links.scrollLeft+=activeRect.right-linkRect.right+8;
+  }
+  if(nav) {
+    const max=Math.max(0,links.scrollWidth-links.clientWidth);
+    nav.classList.toggle('is-scrollable',max>1);
+    nav.dataset.scrollStart=links.scrollLeft>1?'true':'false';
+    nav.dataset.scrollEnd=links.scrollLeft<max-1?'true':'false';
+  }
 }
 
 export function syncApplicationSettingsView({root,doc,section,state,effective,pending,confirmed,savePhase,feedbackField,
@@ -297,6 +330,7 @@ export function syncApplicationSettingsView({root,doc,section,state,effective,pe
     root.lang=language;root.dataset.settingsSection=section;
     root.querySelector('nav').setAttribute('aria-label',t.categories);
     root.querySelectorAll('[data-settings-text]').forEach(e=>{e.textContent=t[e.dataset.settingsText];});
+    root.querySelectorAll('[data-settings-panel]').forEach(panel=>{panel.setAttribute('aria-label',t[panel.dataset.settingsPanel]||t.appSettings);});
     root.querySelectorAll('[data-settings-placeholder]').forEach(e=>{e.placeholder=t[e.dataset.settingsPlaceholder];});
     $('.management-page-head h1').textContent=t.appSettings;
     const subtitle=$('.management-page-subtitle');
@@ -320,8 +354,17 @@ export function syncApplicationSettingsView({root,doc,section,state,effective,pe
     syncPath(root,'data',state.dataDirectory,t);
     syncPath(root,'wallpaper',state.wallpaperDirectory,t);
     const target=state.pendingDataDirectory,folderError=$('[data-directory-error]');
-    $('[data-directory-notice]').textContent=target
-      ? t.dataFolderPending.replace('{path}',()=>target) : t.dataFolderDescription;
+    const notice=$('[data-directory-notice]');
+    if(notice){
+      if(target){
+        const parts=t.dataFolderPending.split('{path}');
+        const targetNode=root.ownerDocument.createElement('strong');
+        targetNode.className='application-settings__pending-target';
+        targetNode.dataset.directoryTarget=target;
+        targetNode.textContent=target;
+        notice.replaceChildren(parts[0]||'',targetNode,parts.slice(1).join('{path}')||'');
+      }else notice.textContent=t.dataFolderDescription;
+    }
     const directoryNote=$('.application-settings__directory-note');
     if(directoryNote)directoryNote.classList.toggle('is-pending',!!target);
     $('[data-settings-text="dataFolderCancel"]').hidden=!target;

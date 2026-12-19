@@ -94,6 +94,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     WallpaperHandler wallpaperHandler;
     WallpaperDropHandler wallpaperDropHandler;
     ApplicationCommandHandler applicationHandler;
+    TodoBoardDeclinedHandler todoBoardDeclinedHandler;
     VisibilityHandler visibilityHandler;
     WebViewThumbnails thumbnails;
     ThumbnailLookup thumbnailLookup;
@@ -151,6 +152,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         wallpaperHandler = {};
         wallpaperDropHandler = {};
         applicationHandler = {};
+        todoBoardDeclinedHandler = {};
         visibilityHandler = {};
     }
     void Startup(const char* stage){
@@ -685,6 +687,23 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
         if(command&&callback)callback(*command);
         return 0;
     }
+    case kWebViewTodoBoardCommandMessage: {
+        if(state->closing)return 0;
+        const auto keepAlive=state->shared_from_this();
+        auto command=state->intake.TakeTodoBoard();
+        const auto callback=state->applicationHandler;
+        if(command&&callback)callback(*command);
+        return 0;
+    }
+    case kWebViewDeclinedCommandMessage: {
+        if(state->closing)return 0;
+        const auto keepAlive=state->shared_from_this();
+        while(auto declined=state->intake.TakeDeclined()) {
+            const auto callback=state->todoBoardDeclinedHandler;
+            if(callback)callback(declined->requestId,declined->error);
+        }
+        return 0;
+    }
     case kWebViewLifecycleCleanupMessage:
         state->ApplyLifecycleActions(state->lifecycle.OnCleanupAcknowledged(
             static_cast<std::uint32_t>(wparam)));
@@ -742,6 +761,7 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
     state_->wallpaperDropHandler=wallpaperDropHandler_;
     state_->wallpaperMediaDirectory=wallpaperMediaDirectory_;
     state_->applicationHandler=applicationHandler_;
+    state_->todoBoardDeclinedHandler=todoBoardDeclinedHandler_;
     state_->visibilityHandler=visibilityHandler_;
     if(verification) {
         state_->verificationReadyScript=verificationReadyScript;
@@ -824,6 +844,9 @@ void WebViewPageWindow::ConfigureWallpaper(WallpaperHandler handler,std::wstring
 }
 void WebViewPageWindow::ConfigureApplicationCommands(ApplicationCommandHandler handler) {
     applicationHandler_=std::move(handler);
+}
+void WebViewPageWindow::ConfigureTodoBoardDeclined(TodoBoardDeclinedHandler handler) {
+    todoBoardDeclinedHandler_=std::move(handler);
 }
 void WebViewPageWindow::ConfigureVisibility(VisibilityHandler handler) {
     visibilityHandler_=std::move(handler);

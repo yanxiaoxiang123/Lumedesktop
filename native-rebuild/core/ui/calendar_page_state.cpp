@@ -1,4 +1,5 @@
 #include "core/ui/calendar_page_state.h"
+#include <algorithm>
 namespace lume::ui {
 std::optional<calendar::Action> CalendarActionForPage(PageCommand command) {
     using A = calendar::ActionType;
@@ -56,14 +57,30 @@ std::wstring CalendarPageState(const calendar::CalendarController& controller,
     case CalendarPageResult::Cancelled: outcome=L"cancelled";break;
     }
     const bool saved=result==CalendarPageResult::Applied && !*error;
+    // Transport values must always be valid for the page even when stored
+    // preferences are invalid; the error code and raw theme stay diagnostic
+    // only and are never written back to the controller.
+    const bool themeValid=!calendar::ThemeName(p.theme).empty();
+    const auto displayTheme=themeValid?p.theme:calendar::Theme::Spacious;
+    auto displayMaterial=p.MaterialChoice();
+    if(calendar::MaterialName(displayMaterial).empty())displayMaterial=calendar::Material::LiquidGlass;
+    const auto themeText=calendar::ThemeName(displayTheme);
+    const auto materialText=calendar::MaterialName(displayMaterial);
+    const bool square=calendar::IsSquare(displayTheme);
+    const int defaultWidth=displayTheme==calendar::Theme::Todo?820:square?calendar::kSquareSize:calendar::kCompactWidth;
+    const int defaultHeight=displayTheme==calendar::Theme::Todo?500:square?calendar::kSquareSize:calendar::kCompactHeight;
+    const int width=std::clamp(bounds?bounds->width:defaultWidth,calendar::MinimumWidth(displayTheme),calendar::kMaximumWidth);
+    const int height=std::clamp(bounds?bounds->height:defaultHeight,calendar::MinimumHeight(displayTheme),calendar::kMaximumHeight);
+    std::wstring rawTheme;
+    if(!themeValid)rawTheme=L",\"rawTheme\":"+std::to_wstring(static_cast<int>(p.theme));
     // Every string comes from a fixed enum or validated hexadecimal formatter.
     return std::wstring(L"{\"version\":1,\"type\":\"calendar-settings\",\"calendar\":{\"enabled\":") + boolean(p.enabled) +
-        L",\"theme\":\"" + [&]{const auto name=calendar::ThemeName(p.theme);return std::wstring(name.begin(),name.end());}() +
-        L"\",\"material\":\"" + (p.MaterialChoice()==calendar::Material::None?L"none":p.MaterialChoice()==calendar::Material::FrostedGlass?L"frosted-glass":p.MaterialChoice()==calendar::Material::Solid?L"solid":p.MaterialChoice()==calendar::Material::Acrylic?L"acrylic":L"liquid-glass") +
+        L",\"theme\":\"" + std::wstring(themeText.begin(),themeText.end()) +
+        L"\",\"material\":\"" + std::wstring(materialText.begin(),materialText.end()) +
         L"\",\"textColor\":\"" + rgba(p.TextColor(),{0xffffff,255}) + L"\",\"highlightColor\":\"" + rgba(p.HighlightColor(),{0x0a84ff,255}) +
         L"\",\"panelColor\":\"" + rgba(p.PanelColor(),{0x2c2c2e,255}) +
-        L"\",\"width\":" + std::to_wstring(bounds ? bounds->width : calendar::kCompactWidth) +
-        L",\"height\":" + std::to_wstring(bounds ? bounds->height : calendar::kCompactHeight) +
+        L"\",\"width\":" + std::to_wstring(width) +
+        L",\"height\":" + std::to_wstring(height) + rawTheme +
         L",\"locked\":" + boolean(p.locked) + L",\"running\":" + boolean(controller.Running()) +
         L"},\"saved\":" + boolean(saved) + L",\"error\":\"" + error +
         L"\",\"materialStatus\":\"transparent-fallback\",\"loadStatus\":\"" + load + L"\",\"result\":\"" + outcome + L"\"}";

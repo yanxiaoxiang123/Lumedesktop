@@ -24,6 +24,19 @@ bool LocalSettingsFileStore::ReadBounded(const std::string& path,std::size_t lim
     out=std::move(value);return true;
 }
 
+bool LocalSettingsFileStore::ReadBoundedWithReason(const std::string& path,std::size_t limit,std::string& out,bool& oversized) const {
+    oversized=false;
+    if(path.empty())return false;
+    std::ifstream input(std::filesystem::u8path(path),std::ios::binary|std::ios::ate);
+    if(!input)return false;
+    const auto length=input.tellg();
+    if(length<0)return false;
+    if(static_cast<std::uint64_t>(length)>limit){oversized=true;return false;}
+    std::string value(static_cast<std::size_t>(length),'\0');
+    input.seekg(0);
+    if(!input.read(value.data(),static_cast<std::streamsize>(value.size()))||input.peek()!=std::char_traits<char>::eof())return false;
+    out=std::move(value);return true;
+}
 bool LocalSettingsFileStore::Read(const std::string& path, std::string& out) const {
     if (path.empty()) return false;
     std::ifstream input(std::filesystem::u8path(path), std::ios::binary);

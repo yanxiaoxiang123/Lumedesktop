@@ -140,7 +140,7 @@ bool NativeCalendarWindow::Paint() {
     if(!window_||!renderer_||stopping_)return false;
     if(preferences_.theme!=calendar::Theme::Todo&&view_.agendaFocus<0&&view_.focus>=45&&
         !(preferences_.theme==calendar::Theme::Island&&view_.focus==CalendarIslandTodayFocus))view_.focus=1;
-    auto renderPrefs=preferences_;const auto bounds=CurrentBounds();renderPrefs.Active()->width=std::clamp(bounds.width,calendar::MinimumWidth(preferences_.theme),calendar::kMaximumWidth);renderPrefs.Active()->height=std::clamp(bounds.height,calendar::kMinimumHeight,calendar::kMaximumHeight);
+    auto renderPrefs=preferences_;const auto bounds=CurrentBounds();renderPrefs.Active()->width=std::clamp(bounds.width,calendar::MinimumWidth(preferences_.theme),calendar::kMaximumWidth);renderPrefs.Active()->height=std::clamp(bounds.height,calendar::MinimumHeight(preferences_.theme),calendar::kMaximumHeight);
     if(view_.cellScrollMonth!=model_.BrowseAnchor()){view_.cellScroll={};view_.cellScrollMonth=model_.BrowseAnchor();}
     view_.pickerVisible=picker_.IsOpen();auto renderState=view_;renderState.alignedEdges|=remoteEdges_;renderState.glassScope=glassScope_;
     renderState.weather=weather_;
@@ -245,7 +245,7 @@ void NativeCalendarWindow::NotifySnap(const CalendarSnapState& state,const std::
 }
 void NativeCalendarWindow::CommitBounds(bool automatic) {
     if(!window_||applying_)return;
-    const auto p=CurrentBounds();Dispatch({calendar::ActionType::Bounds,std::clamp(p.x,-32768,32767),std::clamp(p.y,-32768,32767),std::clamp(p.width,calendar::MinimumWidth(preferences_.theme),calendar::kMaximumWidth),std::clamp(p.height,calendar::kMinimumHeight,calendar::kMaximumHeight),automatic});
+    const auto p=CurrentBounds();Dispatch({calendar::ActionType::Bounds,std::clamp(p.x,-32768,32767),std::clamp(p.y,-32768,32767),std::clamp(p.width,calendar::MinimumWidth(preferences_.theme),calendar::kMaximumWidth),std::clamp(p.height,calendar::MinimumHeight(preferences_.theme),calendar::kMaximumHeight),automatic});
 }
 void NativeCalendarWindow::ShowMenu(POINT position) {
     if(menuOpen_||!window_)return;

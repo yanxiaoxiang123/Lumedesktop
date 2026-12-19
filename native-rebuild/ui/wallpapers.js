@@ -28,7 +28,8 @@ export function wallpaperPreloadTargets(state) {
 
 // A full host revision replaces the array. Display-only updates reuse it.
 // Keep only the last query per surface and never pin a previous library.
-const indexes=new WeakMap();
+let indexes=new WeakMap();
+export function releaseWallpaperSearchIndexes(){indexes=new WeakMap();}
 function indexFor(items) {
   let index=indexes.get(items);
   if(!index) {index={};indexes.set(items,index);}

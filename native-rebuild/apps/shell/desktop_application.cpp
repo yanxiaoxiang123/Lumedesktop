@@ -527,6 +527,10 @@ struct DesktopApplication::State {
         window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
         window.ConfigureThreadWake(lume::window_ids::ShellWakeMessage,[this]{DrainPendingWork();});
         window.ConfigureApplicationCommands([this](std::wstring_view message){HandleApplicationCommand(message);});
+        window.ConfigureTodoBoardDeclined([this](std::uint32_t requestId,const std::string& error){
+            if(exiting||!requestId)return;
+            Post(todoBoard.State("error",error,requestId));
+        });
         const MaterialSelectionHandler selectMaterial=[this](ui::PageCommand command,HWND source){Dispatch(command,false,source);};
         const NativeMaterialSelectionHandler selectNativeMaterial=[this](NativeMaterialRequest request){DispatchNativeMaterial(std::move(request));};
         musicDesktop.SetMaterialSelectionHandler(selectNativeMaterial);
@@ -775,9 +779,12 @@ struct DesktopApplication::State {
         auto modules=nlohmann::json::object();
         for(const auto& snapshot:{clock.State(),calendar.State(),performance.State(),spectrum.State(),pomodoro.State(),countdown.State(),moments.State(),
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
-            taskbar.State(),wallpaper.State(),applicationSettings.State()}) {
-            const auto value=nlohmann::json::parse(Utf8(snapshot),nullptr,false);
-            if(value.is_object())modules[value.value("type",std::string("unknown"))]=value;
+            taskbar.State(),wallpaper.DiagnosticState(),applicationSettings.State()}) {
+            auto value=nlohmann::json::parse(Utf8(snapshot),nullptr,false);
+            if(value.is_object()){
+                const auto type=value.value("type",std::string("unknown"));
+                modules[type]=std::move(value);
+            }
         }
         return modules;
     }
@@ -988,7 +995,7 @@ struct DesktopApplication::State {
         append(musicDesktop.State());
         batch+=L"]}";
         window.Post(batch);
-        const auto wallpaperState=wallpaper.State();
+        const auto wallpaperState=wallpaper.DiagnosticState();
         if(!wallpaperState.empty())Post(wallpaperState);
         ReminderStatus();
         PostDiagnosticsState();
@@ -1118,7 +1125,7 @@ struct DesktopApplication::State {
         // Capture initial state only when the diagnostics feature is enabled.
         if constexpr(diagnostics::FeatureEnabled)for(const auto& snapshot:{clock.State(),calendar.State(),performance.State(),spectrum.State(),
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
-            taskbar.State(),wallpaper.State(),applicationSettings.State()})
+            taskbar.State(),wallpaper.DiagnosticState(),applicationSettings.State()})
             RecordDiagnosticMessage(Utf8(snapshot));
         reminders.UpdateAppearance(Appearance());remindersStarted=true;reminders.Start();
         // Restack desktop widgets when Explorer replaces the desktop host after

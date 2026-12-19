@@ -105,8 +105,21 @@ test('shared to-do board in the island and to-do list pages',{
         await sheet.waitFor({state:'hidden'});
         const update=(await tab.evaluate(()=>window.todoFixture.commands)).find(command=>command?.action==='update');
         assert.deepEqual(Object.keys(update).sort(),['action','color','id','requestId','scope','title','version'],'only changed fields are sent');
-        // Drag onto a calendar day reschedules.
-        await board.locator('[data-tb-card="e"]').dragTo(board.locator('[data-tb-day="2026-11-12"]'));
+        // Drag onto a calendar day reschedules; when the calendar is collapsed
+        // into the Date entry at this width, the keyboard/menu reschedule action
+        // reaches the same date field.
+        const dateToggle=board.locator('[data-tb-date-toggle]');
+        if(await dateToggle.isVisible()){
+          await board.locator('[data-tb-card="e"]').hover();
+          await board.locator('[data-tb-reschedule="e"]').first().click();
+          const reschedule=board.locator('[data-tb-form]');await reschedule.waitFor({state:'visible'});
+          assert.equal(await reschedule.locator('[data-tb-field="date"]').evaluate(node=>node===document.activeElement),true,'reschedule focuses the date field');
+          await reschedule.locator('[data-tb-field="date"]').fill('2026-11-12');
+          await reschedule.locator('[data-tb-save]').click();
+          await reschedule.waitFor({state:'hidden'});
+        }else{
+          await board.locator('[data-tb-card="e"]').dragTo(board.locator('[data-tb-day="2026-11-12"]'));
+        }
         await tab.waitForFunction(()=>window.todoFixture.tasks().find(task=>task.id==='e').date==='2026-11-12');
         // Sub-steps expand on the card and toggle through the shared store.
         const chip=board.locator('[data-tb-card="a"] [data-tb-steps-toggle]');
@@ -147,6 +160,7 @@ test('shared to-do board in the island and to-do list pages',{
         await tab.evaluate(()=>{window.todoFixture.holdNextAdd=true;});
         await form.locator('[data-tb-field="title"]').press('Control+Enter');
         await tab.waitForFunction(()=>document.querySelector('[data-tb-form]')?.getAttribute('aria-busy')==='true');
+        assert.match(await form.locator('[data-tb-save-label]').textContent(),/保存中|Saving/i,'pending save is stated in place');
         await tab.evaluate(()=>window.todoFixture.snapshot());
         assert.equal(await form.locator('[data-tb-save]').isDisabled(),true,'unsolicited snapshot does not acknowledge the save');
         await tab.evaluate(()=>window.todoFixture.reject());
@@ -170,6 +184,12 @@ test('shared to-do board in the island and to-do list pages',{
         await tab.waitForFunction(()=>window.todoFixture.commands.some(command=>command?.action==='add'&&command.days===3&&command.allDay===true));
         await form.waitFor({state:'hidden'});
         // Selecting a day shows its agenda.
+        if(await dateToggle.isVisible()){
+          assert.equal(await dateToggle.getAttribute('aria-expanded'),'false');
+          await dateToggle.click();
+          assert.equal(await dateToggle.getAttribute('aria-expanded'),'true');
+          await board.locator('.tb-side').waitFor({state:'visible'});
+        }
         await board.locator('[data-tb-day="2026-11-06"]').click();
         assert.match(await board.locator('.tb-agenda').textContent(),language==='en'?/Design review/:/设计评审/);
         // Filters narrow the columns.

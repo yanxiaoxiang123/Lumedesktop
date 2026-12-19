@@ -323,6 +323,7 @@
 }
 #content .wallpaper-detail-target-menu button { min-height: 36px; border-radius: 8px; color: #1d1d1f; font-size: 13px; font-weight: 500; }
 #content .wallpaper-detail-target-menu button:hover { background: #f0f0f3; color: #1d1d1f; }
+#content .wallpaper-detail-target-menu .wallpaper-target-error { color: #b1281d; opacity: 1; }
 #content .wallpaper-detail-target-menu button.is-cancel { color: #ff3b30; background: rgba(255, 59, 48, 0.1); }
 #content .wallpaper-preview-button {
   border: 0;

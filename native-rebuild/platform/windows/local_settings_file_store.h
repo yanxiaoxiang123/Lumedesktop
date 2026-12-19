@@ -10,6 +10,7 @@ class LocalSettingsFileStore final : public settings::IFileStore {
 public:
     bool Read(const std::string& path, std::string& out) const override;
     bool ReadBounded(const std::string& path,std::size_t limit,std::string& out) const override;
+    bool ReadBoundedWithReason(const std::string& path,std::size_t limit,std::string& out,bool& oversized) const override;
     bool Exists(const std::string& path) const override;
     bool Write(const std::string& path, const std::string& value) override;
     bool Rename(const std::string& from, const std::string& to) override;

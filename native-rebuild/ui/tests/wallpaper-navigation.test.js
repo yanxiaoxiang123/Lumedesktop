@@ -34,6 +34,17 @@ test("pagination and filtering reset scroll without reusing a stale list positio
   memory.restore(root,state);
   assert.equal(root.grid.scrollTop,0);
 });
+test("search index cache can be released without losing query or page state",async()=>{
+  const {searchWallpapers,wallpaperCollection,releaseWallpaperSearchIndexes}=await import("../wallpapers.js");
+  const state=initialState();
+  state.wallpaper.library=[{id:"1",title:"Forest",kind:"video",description:"Trees",missing:false},{id:"2",title:"Ocean",kind:"image",missing:false}];
+  state.wallpaper.libraryLoaded=true;state.wallpaperLibraryStatus="loaded";state.query="for";
+  assert.equal(searchWallpapers(state).length,1);
+  const before=wallpaperCollection(state);assert.equal(before.items.length,2);
+  releaseWallpaperSearchIndexes();
+  assert.equal(searchWallpapers(state).length,1);
+  assert.equal(state.query,"for");assert.equal(wallpaperCollection(state).items.length,2);
+});
 test("search results retain their position and a new query starts at the top",()=>{
   const memory=createWallpaperScrollMemory(),root=fixture();
   const state={...initialState(),view:"search",query:"forest"};

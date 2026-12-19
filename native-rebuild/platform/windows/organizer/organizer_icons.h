@@ -10,6 +10,9 @@ namespace lume::platform::windows {
 // Standard icon working-set budget used by Dock and Launchpad, and the
 // prefetch budget for organizer windows.
 inline constexpr std::size_t MaxIconPaths = 256;
+// Bitmap byte budget for retained organizer/Dock icons. Inactive (off-screen or
+// other-tab) entries are evicted first; current paths keep their pixels.
+inline constexpr std::size_t MaxIconCacheBytes = 32u * 1024u * 1024u;
 // At 1200x720 DIP the organizer has at most 52 columns and 30 intersecting
 // rows of 22-DIP icons at 50%, zero spacing, and with names hidden.
 inline constexpr std::size_t MaxOrganizerViewportIconPaths = 52 * 32;

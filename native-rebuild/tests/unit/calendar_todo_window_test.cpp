@@ -1,6 +1,7 @@
 #include "platform/windows/calendar/native_calendar_window.h"
 #include "todo_test_support.h"
 #include <algorithm>
+#include <string>
 #include <windowsx.h>
 using namespace lume;
 using namespace lume::platform::windows;
@@ -82,7 +83,23 @@ int main(){
     const auto agenda=window.AgendaLayout();Expect(agenda.rows.size()==3&&agenda.rows[1].row.height>agenda.list.height,"fixture row exceeds viewport");
     Expect(agenda.rows[1].check.y>=agenda.list.y-.1f&&agenda.rows[1].check.Bottom()<=agenda.list.Bottom()+.1f,"arrow focus checkbox remains visible on tall row");
     preferences.theme=calendar::Theme::Todo;Expect(window.Configure(preferences),"return to todo create action");
-    Click(window,window.Layout().create);Expect(window.TodoEditor().IsOpen(),"editor before stop");window.Stop();Pump();Expect(!window.TodoEditor().IsOpen(),"stop releases editor");
+    Click(window,window.Layout().create);Expect(window.TodoEditor().IsOpen(),"editor before stop");
+    {
+        // The native calendar editor keeps its own path: full-length notes and
+        // 100 full sub-steps still save through the shared repository.
+        const auto repeat=[](const char* unit,std::size_t count){std::string text;for(std::size_t i=0;i<count;++i)text+=unit;return text;};
+        const std::string title=repeat(u8"中",500),notes=repeat(u8"中",10000);
+        std::string fields=R"({"title":"独立日历长编辑","date":"2026-10-27","allDay":true,"days":1,"notes":")"+notes+R"(","subtasks":[)";
+        for(int i=0;i<100;++i){if(i)fields+=",";fields+="{\"id\":\"s"+std::to_string(i)+"\",\"title\":\""+title+"\",\"completed\":false}";}
+        fields+=R"(]})";
+        Save(window.TodoEditor(),"add",fields);Pump();
+        Expect(!window.TodoEditor().IsOpen(),"long native edit closes after saving");
+        const auto stored=repository.Read();
+        const auto longTask=std::find_if(stored.tasks.begin(),stored.tasks.end(),[](const auto& task){return task.title==u8"独立日历长编辑"&&!task.deletedAt;});
+        Expect(longTask!=stored.tasks.end()&&longTask->notes==notes&&longTask->subtasks.size()==100&&longTask->subtasks[0].title==title,
+            "native calendar editor saves full notes and 100 full sub-steps");
+    }
+    window.Stop();Pump();Expect(!window.TodoEditor().IsOpen(),"stop releases editor");
     changeZone=true;const auto old=repository.Read().scope.generation;Expect(window.Start(),"restart calendar");Expect(repository.Read().scope.generation>old,"restart synchronizes changed timezone");
     Click(window,window.Layout().create);const auto hwnd=window.Handle();DestroyWindow(hwnd);Pump();Expect(!window.IsRunning()&&!window.TodoEditor().IsOpen(),"owner destruction releases editor and port view");
     // Public value ports may synchronously destroy their caller.

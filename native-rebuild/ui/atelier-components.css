@@ -1406,7 +1406,6 @@
 }
 #content .settings--sidebar .todo-board .tb-filters button[aria-selected="true"] { color: #ffffff; font-weight: 600; }
 #content .settings--sidebar .todo-board .tb-filters__thumb { top: 3px; left: 3px; height: 30px; border-radius: 8px; background: #007aff; box-shadow: none; }
-#content .settings--sidebar .todo-board .tb-main { grid-template-columns: minmax(0, 1fr) 296px; gap: 16px; }
 #content .settings--sidebar .todo-board .tb-columns { gap: 14px; }
 #content .settings--sidebar .todo-board .tb-column,
 #content .settings--sidebar .todo-board .tb-side {
@@ -1425,7 +1424,7 @@
 #content .settings--sidebar .todo-board .tb-badge { background: #f0f1f5; color: #86868b; font-weight: 500; }
 #content .settings--sidebar .todo-board .tb-column__empty { color: #a0a3ab; font-size: 13px; }
 #content .settings--sidebar .todo-board .tb-column__head > i { box-shadow: none; }
-#content .settings--sidebar .todo-board .tb-side { overflow: hidden; }
+#content .settings--sidebar .todo-board .tb-side { overflow: visible; }
 #content .settings--sidebar .todo-board .tb-cal__head h3 { color: #1d1d1f; font-size: 15px; font-weight: 600; }
 #content .settings--sidebar .todo-board .tb-today { background: rgba(0, 122, 255, 0.12); color: #007aff !important; }
 #content .settings--sidebar .todo-board .tb-day { color: #3a3c42; }
@@ -1435,6 +1434,20 @@
 #content .settings--sidebar .todo-board .tb-agenda { border-top: 1px solid #f0f0f3; }
 #content .settings--sidebar .todo-board .tb-agenda h3 { color: #1d1d1f; }
 #content .settings--sidebar .todo-board .tb-card { border-radius: 12px; }
+#content .settings--sidebar .todo-board .tb-date-toggle { color: #1d1d1f !important; box-shadow: inset 0 0 0 1px #e5e5ea; }
+#content .settings--sidebar .todo-board .tb-date-toggle[aria-expanded="true"] { background: rgba(0, 122, 255, 0.12); color: #007aff !important; box-shadow: inset 0 0 0 1px rgba(0, 122, 255, 0.25); }
+#content .settings--sidebar .todo-board .tb-column-tabs { background: #ffffff; box-shadow: inset 0 0 0 1px #e5e5ea; }
+#content .settings--sidebar .todo-board .tb-column-tabs button { color: #1d1d1f; }
+#content .settings--sidebar .todo-board .tb-column-tabs button[aria-selected="true"] { background: #007aff; color: #ffffff; }
+#content .settings--sidebar .todo-board .tb-column-tabs button span { background: #f0f1f5; color: #86868b; }
+#content .settings--sidebar .todo-board .tb-column-tabs button[aria-selected="true"] span { background: rgba(255, 255, 255, 0.24); color: #ffffff; }
+@container todo-board (max-width: 999px) {
+  #content .settings--sidebar .todo-board .tb-side { overflow: auto; }
+  #content .settings--sidebar .todo-board .tb-agenda { margin: 10px; border-top: 0; border-left: 1px solid #f0f0f3; }
+}
+@container todo-board (max-width: 699px) {
+  #content .settings--sidebar .todo-board .tb-agenda { margin: 0 10px 10px; border-top: 1px solid #f0f0f3; border-left: 0; }
+}
 
 @media (max-width: 1020px) {
   #content .settings--sidebar .settings-body > .island-home { gap: 16px; grid-template-columns: minmax(0, 1fr) 270px; }
@@ -1445,8 +1458,6 @@
   #content .island-appearance__scroll { overflow: visible; }
   #content .island-notifications .in-layout { grid-template-columns: minmax(0, 1fr); }
   #content .settings--sidebar .island-tools__layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-  #content .settings--sidebar .todo-board .tb-main { grid-template-columns: minmax(0, 1fr); }
-  #content .settings--sidebar .todo-board .tb-side { display: none; }
 }
 @media (max-width: 760px) {
   #content .island-expanded-picker__widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); }

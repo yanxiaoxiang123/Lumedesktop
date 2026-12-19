@@ -1,4 +1,5 @@
 #include "core/todo/todo_sheet.h"
+#include "core/todo/todo_model.h"
 #include "core/todo/todo_time.h"
 #include <algorithm>
 #include <array>
@@ -233,6 +234,23 @@ std::string ReadSheetPatch(const Json &fields, const TaskView *existing, bool cr
             steps.push_back({item["id"].get<std::string>(), item["title"].get<std::string>(), item["completed"].get<bool>()});
         }
         out.subtasks = std::move(steps);
+    }
+    if (const auto field = fields.find("subtaskId"); field != fields.end()) {
+        // Language-neutral step intent: merge one step by ID onto the current
+        // task. Re-setting the same expected value is idempotent, and edits to
+        // other steps (including from another window) are preserved.
+        const auto completed = fields.find("subtaskCompleted");
+        if (!existing || !field->is_string() || completed == fields.end() ||
+            !completed->is_boolean()) return "invalid";
+        const auto id = field->get<std::string>();
+        if (id.empty() || !ValidUtf8Length(id, 200)) return "invalid";
+        auto steps = existing->subtasks;
+        const auto target = std::find_if(steps.begin(), steps.end(), [&](const Subtask& step) { return step.id == id; });
+        if (target == steps.end()) return "not-found";
+        target->completed = completed->get<bool>();
+        out.subtasks = std::move(steps);
+    } else if (fields.contains("subtaskCompleted")) {
+        return "invalid";
     }
     if (const auto field = fields.find("frequency"); field != fields.end()) {
         if (!field->is_string()) return "invalid";

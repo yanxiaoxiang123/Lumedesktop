@@ -67,27 +67,27 @@ function renderCases(state = initialState()) {
 // 中文渲染基线覆盖管理栏、分组卡片、壁纸筛选和各设置页。
 const chineseBaseline = {
   "toolbar": "2a10c2ca02436bebc69bcfef4f81ff2bc7c53da476d79b81a37e08c1c81dfdc9",
-  "catalog": "f0b397e0c4b974ddd8cd4c61057f9b8749a998561af23b6e671e182ed49551f4",
-  "widgets": "b8f234e9daa4da4138e771c56b4d1c12aa3922ee4918739b40d6e356e09bd927",
-  "library": "a177be4536649fb4cdb1450e98e2b9494ec5a63ba59322bd5cd3ef7a5800f616",
-  "search": "302e83d8927fbba4f547b73da330089d4509c17c25d24a12691d1abbf54c9311",
+  "catalog": "03ffff8aae53793d58d27d097a89dc9e8ee8fb21fa15169c91f4b33011805687",
+  "widgets": "0f48f8e9d2b524fbd93c666003a2b9ae14f87e9620219084f1e19b0f3fe7e55b",
+  "library": "0801d6b87831e458b6c5969389fd4eb0054acece762618e38af962b1732ffbe3",
+  "search": "807295c1053754896bb8077e8061517df8d51f7d31869e59a659e6d56a5549af",
   "detail": "c9a0a574d159f2d6c790cc678f360a53dadd8a485153025a9cf1aebb4410e40a",
-  "clock-settings": "621713d80cb90a26bad290f122102d9631f51376318d465db2d278302f69460f",
-  "clock-details": "a42a63b030ac610525ea8f82bebe351e1ccc9fe1df36610eb28a5acb3e5e7a29",
-  "calendar-settings": "8316ec2d8bc1ed3046594ad50cb93895f8e4341f73cb8b85dbd9b9cbd3981b52",
-  "calendar-details": "9cd248d12e39dc87c0a39de5786bd274c086e3216510b2f458a631f0cfa6551a",
-  "performance-settings": "125f6d8e89e31ebb03d748cbb3482c71355aa990dc3ab415754b7b0daf94e57f",
-  "performance-details": "4d6f21ee59c57b86ed5c4e072e94e8ec271f10a808857381de392db0a8c1daa2",
-  "almanac-settings": "91ffed3ab06cff90ae10d24f615b76a0331548d05a9e7547ed7343c842acc813",
-  "almanac-details": "84fb494b078752b8077e3ce1bd819cfe43ec061c4e68aac443e825981f79152e",
-  "weather-settings": "63cd2042e41f259843096f8b848a4a0f80fd8bdc583d87a66ab4a2fab5d56b06",
-  "weather-details": "9666193fc31fa52a41b6d0b9700ee56e4fb797fea8b773f0c65e1a1cb8a9d1b1",
-  "organizer-settings": "8b87d998ba1750ab13cc90a894ca5e40e70cb1debd485898c8f591106d143b56",
-  "organizer-details": "ff00244fb185bfd903908c45030d0806763fefab8b345d8caf7bd27ec39cb6e2",
-  "icons-settings": "980ddc42f509fc1a6edca547ed4e18cf7ebe03be235996109e4e1de5fabe217e",
-  "icons-details": "6925477d04b65724f50348256e5d2c24e137e1789673dcaee718a4c93105afbc",
-  "taskbar-settings": "645db15c92d2c540063f14f65cbd4ae05d981a67e3c6e7b8237392753dffd9e4",
-  "taskbar-details": "ce87fc5d4387f8d8f99f250f5bef3650f8d4db691b3df2e5dd87863e818d95d9",
+  "clock-settings": "6a691df30d32cb09fa003c48153ccb363b94482ae70acd930f1a18603eed3278",
+  "clock-details": "efa25bc8ac561eb35f155a493dce7f574ee8b7db0c8bf1ecf1ac2d8b1f99426f",
+  "calendar-settings": "4e951cb4736d6fb8eeb32d5aadaec6a6842f5e602619aa18b422f4392ce01cac",
+  "calendar-details": "be062d887c12693c05138be58f167dfc72bd1aa95822d22e015cb4d1a1de539a",
+  "performance-settings": "62ed953e4526f4a92ddca7e58a826c8f986907c1f7fa6e6fd8d39b6954a0c64e",
+  "performance-details": "0bd7df292933691e97d283550d90e8d60c9f45d8a88299cd3dffee4d8b018b4a",
+  "almanac-settings": "d08e9e57ce44c74f5f0f26bfea9576ef8eda52e816b148a54fd7fdfa2d4c4bc3",
+  "almanac-details": "4ba7ffe1cce94a8f844b60e32587d984bdfc03b3d173d88820fb3fc1cb32e044",
+  "weather-settings": "d1734efd7aedc6cbc094799d3bbf5cf65b19f958a3b85de9b08f6ee6fbdddd1f",
+  "weather-details": "2d66be08abb48ea76304d66260c4103305840f2e70a3f38cd2cec1e2351b3e60",
+  "organizer-settings": "0f250a46ef76b2d005daca076c0c3f7eaa2f4f2bc94ecf65ae2e0626afb18b98",
+  "organizer-details": "0600c7a3d8a9e22d037f994c19778b8dd91afd46993331e5eea31a1c26b0ce1c",
+  "icons-settings": "a2f7daa635309c2acc898834f24bb2ad10aca9c37e274b9fa64c80c0f3dde274",
+  "icons-details": "ac44f3ca1eee57ab3fb89695a53e5efe3039268d111f5d36275bfb258b230b5f",
+  "taskbar-settings": "2d4a17ed12c46b37a127f03d69b5b7722b86e842fbcf943f84f92fbed49cbabd",
+  "taskbar-details": "2e521352027ae07f44548776af8163fcb5789448824fc12505afe343e9dc8527",
   "minimize-settings": "0d95992f516ee141a7e4c971053331bcdb6f69acc5c6749a5344148844376586",
   "minimize-details": "1fadc9bc301427a8eea370e64ff4bb579a57196d785fa121977e4c3f4f901eaf",
 };
@@ -207,7 +207,7 @@ test("wallpaper pagination and detail actions translate without changing names, 
   for (const label of ["Previous page", "Next page", "9 pages, go to", 'aria-label="Page number"']) assert.ok(pagination.includes(label), label);
   const detail = pages.wallpaperDetail(state);
   for (const label of ["Apply", "Remove from My wallpapers", "Wallpaper settings",
-    "Play preview", "Select screen", "Screen 1", "Resolution", "Size", "Duration"]) assert.ok(detail.includes(label), label);
+    "Play preview", "Select screen", "Display 1", "Apply to display 1", "Resolution", "Size", "Duration"]) assert.ok(detail.includes(label), label);
   assert.doesNotMatch(detail, /Download and apply|Download wallpaper/);
   assert.match(detail, /天气 &amp; &lt;我的收藏&gt;/);
   assert.match(detail, /data-wallpaper-action="apply"[^>]*data-wallpaper-display="1"/);

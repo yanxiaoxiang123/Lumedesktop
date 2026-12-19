@@ -18,6 +18,7 @@ public:
     using WallpaperHandler = std::function<void(const ui::WallpaperPageCommand&)>;
     using WallpaperDropHandler = std::function<void(std::vector<std::wstring>)>;
     using ApplicationCommandHandler = std::function<void(std::wstring_view)>;
+    using TodoBoardDeclinedHandler = std::function<void(std::uint32_t requestId, const std::string& error)>;
     using VisibilityHandler = std::function<void(bool)>;
     // UI-thread manifest lookup. Zero or a missing callback denies access.
     using ThumbnailLookup = std::function<std::uint64_t(const std::string&)>;
@@ -25,6 +26,9 @@ public:
     // The composition root owns the exact domain parsers. This window only
     // validates the page origin, bounds the envelope, and defers delivery.
     void ConfigureApplicationCommands(ApplicationCommandHandler handler);
+    // Replies to to-do requests that the intake could not queue ("too-large",
+    // "busy" or "unavailable"), keyed by the page's request id.
+    void ConfigureTodoBoardDeclined(TodoBoardDeclinedHandler handler);
     void ConfigureVisibility(VisibilityHandler handler);
     void ConfigureThreadWake(UINT message, std::function<void()> handler);
     // UI thread; callable before Run. Resizes around the current top-left.
@@ -49,6 +53,7 @@ private:
     WallpaperDropHandler wallpaperDropHandler_;
     std::wstring wallpaperMediaDirectory_;
     ApplicationCommandHandler applicationHandler_;
+    TodoBoardDeclinedHandler todoBoardDeclinedHandler_;
     VisibilityHandler visibilityHandler_;
     UINT wakeMessage_ = 0;
     int interfaceScale_ = 75;

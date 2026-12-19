@@ -277,7 +277,7 @@ void ReportEntryBoundsRegression(const fs::path& root,const shell::DiagnosticRep
     input.dataDirectory=root/L"many-empty-settings";input.logDirectory=root/L"no-history";
     input.outputDirectory=root/L"entry-bounds";
     for(const auto& folder:{input.dataDirectory,input.logDirectory,input.outputDirectory})fs::create_directories(folder);
-    for(unsigned i=0;i<700;++i)Write(input.dataDirectory/(L"empty-"+std::to_wstring(i)+L".json"),{});
+    for(unsigned i=0;i<700;++i)Write(input.dataDirectory/(L"ui-preferences.instance-"+std::to_wstring(i)+L".json"),{});
     const auto result=shell::WriteDiagnosticReport(input);const auto zip=result.ok?Read(result.path):std::string{};
     const auto readme=ZipPart(zip,"README.txt");
     Check(result.ok&&ZipEntries(zip)==256&&zip.size()<=(32ull<<20),
@@ -328,6 +328,8 @@ int main() {
           "frame log rotates at 1 MiB and writes one bounded drag summary");
     Write(data / L"launchpad-frames.log", "TRACE-LEGACY-DUPLICATE");
     Write(data / L"legacy-extra.log", "TRACE-LEGACY-FALLBACK");
+    Write(data / L"sample-notebook.json", R"({"private":"UNRELATED-JSON"})");
+    Write(data / L"sample-notebook.log", "UNRELATED-LOG");
     WriteWallpaperHistory(logs);
 
     platform::windows::diag::Initialize(logs);
@@ -357,7 +359,7 @@ int main() {
     input.modules = {{"taskbar-state", {{"type", "taskbar-state"}, {"error", "core-start"}}},
                      {"dock-state", {{"type", "dock-state"}, {"error", ""}, {"materialStatus", "ready"}}},
                      {"performance-state",{{"materialStatus","transparent-fallback"},{"error",""}}},
-                     {"wallpaper-state",{{"loadStatus","loaded"},{"error",""}}}};
+                     {"wallpaper-state",{{"loadStatus","loaded"},{"error",""},{"library",nlohmann::json::array({{{"id","PRIVATE-MEDIA-ID"},{"title","PRIVATE-WALLPAPER-TITLE"}}})}}}};
     auto deniedModules = input.modules;
     deniedModules["taskbar-state"] = {{"error", "core-access-denied"}, {"enabled", true}, {"running", false},
                                      {"applying", false}, {"pendingRecovery", true}};
@@ -381,7 +383,7 @@ int main() {
     const auto zip = result.ok ? Read(result.path) : std::string{};
     Check(zip.size() > 22 && zip.compare(0, 4, "PK\x03\x04") == 0 && zip.find("PK\x05\x06") != std::string::npos, "zip structure");
     for (const auto* name : {"system.json", "processes.json", "modules.json", "windows-events.txt", "logs/lume.log",
-                             "logs/launchpad-frames.log", "logs/launchpad-frames.1.log", "logs/legacy-extra.log","logs/material.log","logs/material.1.log",
+                             "logs/launchpad-frames.log", "logs/launchpad-frames.1.log","logs/material.log","logs/material.1.log",
                              "settings/dock-preferences.json", "crashes/LumeShell-1.dmp", "wallpaper-resources.jsonl",
                              "wallpaper-resources.csv", "wallpaper-resource-summary.txt", "wallpaper-resource-summary.json"})
         Check(Has(zip, name), name);
@@ -395,8 +397,12 @@ int main() {
     Check(!Has(zip, std::string(4096, 'x')) && Has(zip, "settings/huge-preferences.json (600 KB)"), "oversized settings file left out and named");
     Check(!Has(zip, std::string(4096, 'd')) && Has(zip, "crashes/LumeShell-0.dmp (17408 KB)") && zip.size() < (32u << 20), "oversized dump left out, report under the cap");
     Check(!Has(zip, "SECRET-TOKEN") && !Has(zip, "PRIVATE-CITY"), "account and location excluded");
-    Check(Has(zip, "TRACE-NEW-DATA") && Has(zip, "TRACE-LEGACY-FALLBACK") && !Has(zip, "TRACE-LEGACY-DUPLICATE"),
-          "report includes current and rotated drag data plus legacy fallback without duplicate names");
+    Check(!Has(zip, "UNRELATED-JSON") && !Has(zip, "UNRELATED-LOG") && !Has(zip, "settings/sample-notebook") && !Has(zip, "logs/sample-notebook"),
+          "unrelated files in the user data directory never enter the report");
+    Check(!Has(zip, "PRIVATE-MEDIA-ID") && !Has(zip, "PRIVATE-WALLPAPER-TITLE") && !Has(zip, "\"library\""),
+          "module snapshot omits wallpaper library titles and media identifiers");
+    Check(Has(zip, "TRACE-NEW-DATA") && !Has(zip, "TRACE-LEGACY-DUPLICATE"),
+          "report includes current and rotated drag data without duplicate names");
     Check(Has(zip, "启动台图标拖动卡顿的采集方法") && Has(zip, "同一格附近") && Has(zip, "slow_frame_gaps") &&
           Has(zip, "coverage=unavailable"), "report explains how to reproduce, collect and interpret drag diagnostics");
     const auto wallpaperSummary=nlohmann::json::parse(ZipPart(zip,"wallpaper-resource-summary.json"),nullptr,false);

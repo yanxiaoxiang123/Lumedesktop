@@ -909,6 +909,14 @@ select {
 .wallpaper-detail-meta span { color: rgba(255, 255, 255, 0.62); font-size: 9px; }
 .wallpaper-detail-meta span svg { width: 10px; }
 .wallpaper-detail-meta strong { color: rgba(255, 255, 255, 0.78); font-size: 9px; font-weight: 500; }
+.wallpaper-meta-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0; padding: 0; }
+.wallpaper-meta-item { display: inline-flex; align-items: baseline; gap: 4px; margin: 0; padding: 0; white-space: nowrap; }
+.wallpaper-meta-item dt { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.wallpaper-meta-item dd { display: inline-flex; margin: 0; }
+.wallpaper-meta-icon { display: inline-flex; }
+.wallpaper-meta-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.wallpaper-detail-target-menu button.has-error { padding-block: 6px; line-height: 1.3; text-align: left; }
+.wallpaper-target-error { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; line-height: 1.3; opacity: .85; white-space: normal; }
 .wallpaper-apply {
   width: 110px;
   height: 34px;
@@ -1008,7 +1016,8 @@ select {
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
 }
 .wallpaper-info-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0; padding-bottom: 2px; }
-.wallpaper-info-meta > div { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; white-space: nowrap; }
+.wallpaper-info-meta > .wallpaper-meta-list { margin: 0; padding: 0; gap: 6px 14px; }
+.wallpaper-info-meta .wallpaper-meta-item { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; white-space: nowrap; }
 .wallpaper-info-meta span { display: inline-flex; color: #a5abb1; font-size: 11px; }
 .wallpaper-info-meta strong { color: #d4d7da; font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .wallpaper-preview-button {

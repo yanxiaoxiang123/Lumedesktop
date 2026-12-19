@@ -10,6 +10,7 @@ using webview_detail::ComPtr;
 using webview_detail::InterfaceId;
 namespace {
 constexpr UINT kMaxDroppedFiles=32;
+constexpr std::size_t kMaxDeclined=32;
 constexpr auto kMessageArgs2Id=L"{06fc7ab7-c90c-4297-9389-33ca01cf6d5e}";
 constexpr auto kWebViewFileId=L"{f2c19559-6bc1-4583-a757-90021be9afec}";
 }
@@ -71,11 +72,36 @@ void WebViewMessageIntake::Handle(std::wstring_view payload,
                 if(!PostMessageW(ports.hwnd,kWebViewWallpaperCommandMessage,0,0))wallpaper_.pop_back();
             }
         }
-        if(!handled&&application_.size()<16&&payload.size()<=8192) {
-            application_.emplace_back(data,payload.size());
-            if(!PostMessageW(ports.hwnd,kWebViewApplicationCommandMessage,0,0))application_.pop_back();
+        if(!handled) {
+            const auto envelope=ui::ReadTodoBoardEnvelope(payload);
+            if(envelope.isTodoBoard) {
+                // Long to-do edits have their own bounded channel and error
+                // replies keyed by request id.
+                if(payload.size()>ui::TodoBoardMaxMessageUnits)
+                    Decline(envelope,"too-large",ports.hwnd);
+                else if(todoBoard_.size()>=ui::TodoBoardQueueCapacity||
+                    payload.size()>ui::TodoBoardMaxQueuedUnits-todoBoardUnits_)
+                    Decline(envelope,"busy",ports.hwnd);
+                else {
+                    todoBoard_.emplace_back(data,payload.size());
+                    todoBoardUnits_+=payload.size();
+                    if(!PostMessageW(ports.hwnd,kWebViewTodoBoardCommandMessage,0,0)) {
+                        todoBoard_.pop_back();todoBoardUnits_-=payload.size();
+                        Decline(envelope,"unavailable",ports.hwnd);
+                    }
+                }
+            } else if(application_.size()<ui::ApplicationQueueCapacity&&payload.size()<=ui::ApplicationMaxMessageUnits) {
+                application_.emplace_back(data,payload.size());
+                if(!PostMessageW(ports.hwnd,kWebViewApplicationCommandMessage,0,0))application_.pop_back();
+            }
         }
     }
+}
+void WebViewMessageIntake::Decline(const ui::TodoBoardEnvelope& envelope,std::string_view error,HWND hwnd) {
+    if(!envelope.hasRequestId||!envelope.requestId)return;
+    if(declined_.size()>=kMaxDeclined)declined_.pop_front();
+    declined_.push_back({envelope.requestId,std::string(error)});
+    if(hwnd)PostMessageW(hwnd,kWebViewDeclinedCommandMessage,0,0);
 }
 std::optional<ui::WallpaperPageCommand> WebViewMessageIntake::TakeWallpaper() {
     if(wallpaper_.empty())return std::nullopt;
@@ -92,7 +118,19 @@ std::optional<std::wstring> WebViewMessageIntake::TakeApplication() {
     auto message=std::move(application_.front());application_.pop_front();
     return message;
 }
+std::optional<std::wstring> WebViewMessageIntake::TakeTodoBoard() {
+    if(todoBoard_.empty())return std::nullopt;
+    todoBoardUnits_-=todoBoard_.front().size();
+    auto message=std::move(todoBoard_.front());todoBoard_.pop_front();
+    return message;
+}
+std::optional<WebViewMessageIntake::Declined> WebViewMessageIntake::TakeDeclined() {
+    if(declined_.empty())return std::nullopt;
+    auto declined=std::move(declined_.front());declined_.pop_front();
+    return declined;
+}
 void WebViewMessageIntake::Clear()noexcept {
-    wallpaper_.clear();drops_.clear();application_.clear();
+    wallpaper_.clear();drops_.clear();application_.clear();todoBoard_.clear();
+    todoBoardUnits_=0;declined_.clear();
 }
 }

@@ -1,7 +1,10 @@
 #include "apps/shell/todo_board.h"
+#include "core/todo/todo_model.h"
+#include "core/ui/todo_board_page_protocol.h"
 #include "platform/windows/text_util.h"
 #include "unique_test_directory.h"
 #include "vendor/nlohmann/json.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -86,6 +89,108 @@ int main() {
         shell::TodoBoard missing(nullptr, {});
         state = Parse(missing.Handle(Command({{"version", 1}, {"scope", "todo-board"}, {"action", "snapshot"}})));
         Check(state["available"] == false && state["writable"] == false, "no store is reported as unavailable");
+
+        // Long edits: the page's real JSON size for 9,000 ASCII letters.
+        const auto repeat = [](const char* unit, std::size_t count) {
+            std::string text;
+            for (std::size_t i = 0; i < count; ++i) text += unit;
+            return text;
+        };
+        {
+            const std::string notes(9000, 'a');
+            const Json add{{"version", 1}, {"scope", "todo-board"}, {"action", "add"}, {"requestId", 501},
+                {"title", "long-9000"}, {"date", today}, {"notes", notes}};
+            const auto wide = text::Wide(add.dump());
+            Check(wide.size() > 9000 && wide.size() < 9200, "9,000-letter edit serializes past the old 8 KiB limit");
+            state = Parse(board.Handle(wide));
+            const auto* saved = Find(state, "long-9000");
+            Check(state["result"] == "applied" && saved && (*saved)["notes"] == notes, "9,000-letter notes save");
+        }
+        // Maximum notes: 10,000 UTF-16 units in Chinese, emoji and escapes.
+        {
+            const std::string chinese = repeat(u8"中", 10000);
+            const std::string emoji = repeat(u8"😀", 5000);
+            const std::string escaped = repeat(u8"中", 9992) + "\n\\\"" + repeat(u8"中", 5);
+            Check(todo::ValidUtf8Length(chinese, 10000) && todo::ValidUtf8Length(emoji, 10000) &&
+                todo::ValidUtf8Length(escaped, 10000), "fixtures are full-length notes");
+            int nextRequest = 510;
+            for (const auto& [title, notes] : {std::pair{"notes-chinese", chinese}, std::pair{"notes-emoji", emoji},
+                     std::pair{"notes-escaped", escaped}}) {
+                Json add{{"version", 1}, {"scope", "todo-board"}, {"action", "add"}, {"requestId", nextRequest++},
+                    {"title", title}, {"date", today}, {"notes", notes}};
+                const auto wide = text::Wide(add.dump());
+                Check(wide.size() > 10000, "escaped full notes serialize beyond the note length");
+                state = Parse(board.Handle(wide));
+                const auto* saved = Find(state, title);
+                Check(state["result"] == "applied" && saved && (*saved)["notes"] == notes,
+                    "full-length Chinese, emoji and escaped notes save");
+            }
+        }
+        // Maximum sub-steps alongside full notes.
+        {
+            const std::string stepTitle = repeat(u8"中", 496) + "\n\\\"" + u8"中";
+            const std::string notes = repeat(u8"中", 9992) + "\n\\\"" + repeat(u8"中", 5);
+            Check(todo::ValidUtf8Length(stepTitle, 500) && todo::ValidUtf8Length(notes, 10000),
+                "sub-step and notes fixtures are full length");
+            Json steps = Json::array();
+            for (int index = 0; index < 100; ++index)
+                steps.push_back({{"id", "s" + std::to_string(index)}, {"title", stepTitle}, {"completed", index % 2 == 1}});
+            Json add{{"version", 1}, {"scope", "todo-board"}, {"action", "add"}, {"requestId", 520},
+                {"title", "full-subtasks"}, {"date", today}, {"notes", notes}, {"subtasks", steps}};
+            const auto wide = text::Wide(add.dump());
+            Check(wide.size() > 60000 && wide.size() <= ui::TodoBoardMaxMessageUnits,
+                "full notes and 100 full sub-steps fit the long channel");
+            state = Parse(board.Handle(wide));
+            const auto* saved = Find(state, "full-subtasks");
+            Check(state["result"] == "applied" && saved && (*saved)["notes"] == notes &&
+                (*saved)["subtasks"].size() == 100 && (*saved)["subtasks"][99]["title"] == stepTitle,
+                "100 full sub-steps save with full notes");
+            shell::TodoSession reload((root / "calendar.json").u8string());
+            const auto reloaded = reload.Read();
+            const auto stored = std::find_if(reloaded.tasks.begin(), reloaded.tasks.end(),
+                [](const auto& item) { return item.title == "full-subtasks"; });
+            Check(stored != reloaded.tasks.end() && stored->subtasks.size() == 100,
+                "full sub-steps persist in the shared store");
+        }
+        // Full message sizes around the former 8,192 limit.
+        for (const std::size_t target : {std::size_t{8191}, std::size_t{8192}, std::size_t{8193}}) {
+            const auto title = "boundary-" + std::to_string(target);
+            Json message{{"version", 1}, {"scope", "todo-board"}, {"action", "add"},
+                {"requestId", static_cast<std::uint32_t>(target)}, {"title", title}, {"date", today}, {"pad", ""}};
+            auto wide = text::Wide(message.dump());
+            Check(wide.size() < target, "boundary fixture base is smaller than the target");
+            message["pad"] = std::string(target - wide.size(), 'a');
+            wide = text::Wide(message.dump());
+            Check(wide.size() == target, "boundary message has the exact serialized length");
+            state = Parse(board.Handle(wide));
+            Check(state["result"] == "applied" && Find(state, title), "message at 8191/8192/8193 saves");
+        }
+        // Native independent length check, even when Handle is called directly.
+        {
+            const auto before = session.Read().tasks.size();
+            const std::wstring large = L"{\"version\":1,\"scope\":\"todo-board\",\"action\":\"add\",\"requestId\":777,"
+                L"\"title\":\"too-large\",\"date\":\"" + text::Wide(today) + L"\",\"notes\":\"" +
+                std::wstring(ui::TodoBoardMaxMessageUnits + 16, L'a') + L"\"}";
+            state = Parse(board.Handle(large));
+            Check(state["result"] == "error" && state["error"] == "too-large" && state["requestId"] == 777,
+                "oversized direct message is rejected with its request id");
+            Check(session.Read().tasks.size() == before, "oversized message does not write the store");
+        }
+        // A retried add reuses its request id and must not create a duplicate.
+        {
+            const auto before = session.Read().tasks.size();
+            Json add{{"version", 1}, {"scope", "todo-board"}, {"action", "add"}, {"requestId", 4242},
+                {"title", "retry-add"}, {"date", today}};
+            state = Parse(board.Handle(Command(add)));
+            Check(state["result"] == "applied" && session.Read().tasks.size() == before + 1, "first add applies");
+            state = Parse(board.Handle(Command(add)));
+            Check(state["result"] == "applied" && session.Read().tasks.size() == before + 1,
+                "replayed request id is acknowledged without adding twice");
+            add["requestId"] = 4243;
+            state = Parse(board.Handle(Command(add)));
+            Check(state["result"] == "applied" && session.Read().tasks.size() == before + 2,
+                "a new request id adds normally");
+        }
         std::cout << "TODO_BOARD_PASS\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

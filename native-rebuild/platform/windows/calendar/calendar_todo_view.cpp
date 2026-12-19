@@ -128,7 +128,7 @@ std::wstring TodoResultText(todo::Error error,todo::Warning warning){
     case todo::Error::StaleScope:return L"数据会话已切换，请重新打开编辑器";
     case todo::Error::ReadOnly:case todo::Error::NotLoaded:case todo::Error::UnsupportedVersion:return L"日程数据暂不可写，请检查本地文件并重新打开";
     case todo::Error::NotFound:case todo::Error::Deleted:return L"日程已不存在，请重新打开清单";
-    case todo::Error::LimitExceeded:return L"日程数据已达安全上限，未保存更改";
+    case todo::Error::LimitExceeded:return L"日程数据已达存储上限，未保存更改；请减少内容或从本地数据目录的备份恢复";
     default:return L"保存失败，请重试；输入已保留";
     }}
     if(warning==todo::Warning::BackupRecovered)return L"已从本地备份恢复";

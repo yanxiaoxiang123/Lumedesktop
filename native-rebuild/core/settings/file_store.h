@@ -14,6 +14,15 @@ public:
         if(!Read(path,value)||value.size()>limit)return false;
         out=std::move(value);return true;
     }
+    // Distinguishes an oversized file from an I/O failure without reading it.
+    virtual bool ReadBoundedWithReason(const std::string& path,std::size_t limit,std::string& out,bool& oversized) const {
+        oversized=false;
+        if(ReadBounded(path,limit,out))return true;
+        std::string value;
+        if(!Read(path,value))return false;
+        oversized=value.size()>limit;
+        return false;
+    }
     virtual bool Exists(const std::string& path) const = 0;
     virtual bool Write(const std::string& path, const std::string& value) = 0;
     // Success replaces the target. Failure leaves both source and target unchanged.

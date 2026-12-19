@@ -7,9 +7,10 @@ import {validMusicDesktopMessage} from './music-desktop-protocol.js';
 import {validDockState} from './dock-protocol.js';
 import {validIslandState,islandStyleWidgets} from './island-protocol.js';
 import {validIslandNotificationState} from './island-notifications-protocol.js';
+import {CLOCK_STYLES as clockStyles} from './clock-styles.js';
 
 // "sevenSegment" and "pixel" are retired: the host shows "simple" for them.
-const styles = ["welfare", "mond", "insideDream", "simple", "largeDate", "analogClassic", "digitalCard", "analogMinimal", "analogSquare", "cityCard"];
+const styles = clockStyles;
 const themes = ["spacious", "split", "todo", "island", "tile", "grid", "countdown", "remaining"];
 const materials = ["liquid-glass", "frosted-glass", "acrylic", "none"];
 // The time widget can also sit bare on the desktop.
@@ -135,11 +136,15 @@ function validCalendarMessage(m) {
   if (!exactKeys(m,["version","type","calendar","saved","error","materialStatus"],["loadStatus","result","instance","instances"])) return false;
   // Several calendars: which one this is and how many are on the desktop.
   if ((m.instance !== undefined || m.instances !== undefined) && !validInstances(m)) return false;
-  if (!exactKeys(m.calendar,["enabled","theme","material","textColor","highlightColor","locked","running"],["panelColor","width","height"])) return false;
+  if (!exactKeys(m.calendar,["enabled","theme","material","textColor","highlightColor","locked","running"],["panelColor","width","height","rawTheme"])) return false;
   if (Object.hasOwn(m.calendar,"panelColor") && !color(m.calendar.panelColor)) return false;
+  if (Object.hasOwn(m.calendar,"rawTheme") && !Number.isInteger(m.calendar.rawTheme)) return false;
+  const squareThemes=["tile","grid","countdown","remaining"];
+  const minWidth=squareThemes.includes(m.calendar.theme)?152:320;
+  const minHeight=m.calendar.theme==="todo"?240:152;
   if ((Object.hasOwn(m.calendar,"width") !== Object.hasOwn(m.calendar,"height")) ||
-      (Object.hasOwn(m.calendar,"width") && (!Number.isInteger(m.calendar.width)||m.calendar.width<152||m.calendar.width>1440||
-       !Number.isInteger(m.calendar.height)||m.calendar.height<152||m.calendar.height>720))) return false;
+      (Object.hasOwn(m.calendar,"width") && (!Number.isInteger(m.calendar.width)||m.calendar.width<minWidth||m.calendar.width>1440||
+       !Number.isInteger(m.calendar.height)||m.calendar.height<minHeight||m.calendar.height>720))) return false;
   if (!["enabled","locked","running"].every(key=>typeof m.calendar[key] === "boolean")) return false;
   if (!themes.includes(m.calendar.theme) || !calendarMaterials.includes(m.calendar.material) || !color(m.calendar.textColor) || !color(m.calendar.highlightColor)) return false;
   if (typeof m.saved !== "boolean" || !["","invalid","runtime","save","rollback","load"].includes(m.error) || !["transparent-fallback","native-ready","native-starting","inactive"].includes(m.materialStatus)) return false;

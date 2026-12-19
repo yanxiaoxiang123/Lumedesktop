@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import {createBridge, validHostMessage} from '../bridge.js';
 import {initialState, reduce, settingsNotice} from '../state.js';
 import {clockPage,updateClockPreview} from '../clock.js';
+import {CLOCK_STYLES,CLOCK_CARD_STYLES,CLOCK_BAR_STYLE_COUNT} from '../clock-styles.js';
+import {widgets} from '../catalog.js';
 
+test('clock catalog and detail copy derive style counts from the shared style list',()=>{
+  const clock=widgets.find(item=>item.id==='clock');
+  assert.match(clock.description,new RegExp(`支持${CLOCK_BAR_STYLE_COUNT}种条形样式和${CLOCK_CARD_STYLES.length}种卡片时钟`));
+  assert.doesNotMatch(clock.description,/三种样式|样式一.*样式二.*样式三/);
+  assert.match(clockPage({clock:initialState().clock,status:'saved'},'details'),new RegExp(`提供${CLOCK_BAR_STYLE_COUNT}种条形样式和${CLOCK_CARD_STYLES.length}种卡片时钟`));
+  assert.equal(CLOCK_STYLES.length-CLOCK_CARD_STYLES.length,CLOCK_BAR_STYLE_COUNT);
+  assert.equal(new Set(CLOCK_STYLES).size,CLOCK_STYLES.length);
+  for(const style of CLOCK_CARD_STYLES)assert.ok(CLOCK_STYLES.includes(style),style);
+});
 test('native clock reset is one atomic command and host routing is allowlisted',()=>{
   const sent=[]; const bridge=createBridge({postMessage:value=>sent.push(value)});
   assert.equal(bridge.send('clock','reset'),true);

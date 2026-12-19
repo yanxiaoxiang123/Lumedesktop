@@ -562,9 +562,74 @@ std::optional<std::string> ReadShared(const fs::path& file, std::uintmax_t limit
 }
 
 bool Private(const std::wstring& lowerName) {
-    for (const auto* word : {L"account", L"credential", L"token", L"cookie", L"password", L"secret", L"location", L"session"})
+    for (const auto* word : {L"account", L"credential", L"token", L"cookie", L"password", L"secret", L"location", L"session",
+            L"todo-data", L"todo-history", L"reminder-ledger", L"tools.images"})
         if (Contains(lowerName, word)) return true;
     return false;
+}
+// Report-specific allowlist. The migration inventory also contains private
+// stores, so it is deliberately not reused whole here; only diagnostic-safe
+// preference files are eligible.
+bool ReportSettingFile(const std::wstring& lowerName) {
+    std::wstring name = lowerName;
+    const auto instance = name.find(L".instance-");
+    if (instance != std::wstring::npos) {
+        const auto dot = name.rfind(L".json");
+        if (dot == std::wstring::npos || dot < instance) return false;
+        const auto number = name.substr(instance + 10, dot - instance - 10);
+        if (number.empty() || number.find_first_not_of(L"0123456789") != std::wstring::npos) return false;
+        name = name.substr(0, instance) + L".json";
+    }
+    static constexpr std::wstring_view files[]{
+        L"application-settings.json", L"ui-preferences.json", L"glass-settings.json",
+        L"dock-preferences.json", L"organizer-preferences.json",
+        L"desktop-icons-preferences.json", L"taskbar-state.json",
+        L"dynamic-island-preferences.json", L"dynamic-island-preferences-display.json",
+        L"dynamic-island-preferences-notifications.json",
+        L"dynamic-island-preferences-reminder-history.json",
+        L"weather-display.json", L"weather-providers.json",
+        L"calendar-preferences.json", L"performance-preferences.json",
+        L"pomodoro-preferences.json", L"countdown-preferences.json",
+        L"moments-preferences.json", L"spectrum-preferences.json",
+        L"almanac-preferences.json", L"today-todo-preferences.json",
+        L"weather-preferences.json", L"music-widget.json"
+    };
+    for (const auto file : files) if (std::wstring_view(name) == file) return !Private(lowerName);
+    return false;
+}
+// Explicit legacy logs written beside settings by old builds.
+bool ReportLegacyLog(const std::wstring& lowerName) {
+    return lowerName == L"launchpad-frames.log" || lowerName == L"launchpad-frames.1.log";
+}
+Json SanitizeModuleValue(const Json& value) {
+    static const std::set<std::string> denied{
+        "library", "libraryDelta", "title", "artist", "album", "artwork", "url", "path",
+        "thumbnail", "fileName", "file", "mediaId", "name", "city", "location", "locations",
+        "tools", "items", "entries", "history", "note", "description", "lyrics", "cover"
+    };
+    if (value.is_object()) {
+        Json out = Json::object();
+        for (auto it = value.begin(); it != value.end(); ++it) {
+            if (denied.count(it.key())) continue;
+            out[it.key()] = SanitizeModuleValue(it.value());
+        }
+        return out;
+    }
+    if (value.is_array()) {
+        Json out = Json::array();
+        for (const auto& item : value) out.push_back(SanitizeModuleValue(item));
+        return out;
+    }
+    return value;
+}
+Json SanitizedModules(const Json& modules) {
+    Json out = Json::object();
+    if (!modules.is_object()) return out;
+    for (auto it = modules.begin(); it != modules.end(); ++it) {
+        if (it.key() == "todo-board-state" || it.key() == "diagnostic-report-state") continue;
+        out[it.key()] = SanitizeModuleValue(it.value());
+    }
+    return out;
 }
 
 // ---- Minimal ZIP (stored, UTF-8 names) ------------------------------------
@@ -760,14 +825,14 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
     text += "\r\n文件说明:\r\n"
             "  system.json      系统、显卡、显示器、外观与任务栏环境\r\n"
             "  processes.json   Lume 进程树（内存、显存、命令行）\r\n"
-            "  modules.json     各组件当前状态\r\n"
+            "  modules.json     各组件当前诊断字段（不含壁纸库、标题、路径等私有内容）\r\n"
             "  wallpaper-resources.jsonl / .csv  脱敏的壁纸资源历史与表格\r\n"
             "  wallpaper-resource-summary.txt / .json  壁纸资源历史摘要与采集覆盖情况\r\n"
             "  logs/            Lume 运行日志（错误时间线、退出码、内存心跳）\r\n"
             "  logs/launchpad-frames*.log  启动台打开与图标拖动汇总（新版才有拖动数据）\r\n"
             "  crashes/         Lume 崩溃转储\r\n"
             "  windows-events.txt / wer/  Windows 记录的崩溃与无响应\r\n"
-            "  settings/        组件偏好设置（不含账号与位置）\r\n";
+            "  settings/        白名单内的组件偏好设置（不含账号、位置、待办与无关文件）\r\n";
     return text;
 }
 
@@ -846,7 +911,7 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
         };
         add("system.json", dump(system));
         add("processes.json", Utf8(resources::EncodeResourceSnapshot(resources::SampleProcessTree(GetCurrentProcessId()))));
-        add("modules.json", dump(input.modules));
+        add("modules.json", dump(SanitizedModules(input.modules)));
         const auto crashes = CrashEvents();
         add("windows-events.txt", crashes.text);
         const auto checks = RunSelfChecks(input.installDirectory, input.modules);
@@ -873,13 +938,12 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
             for (const auto& entry : fs::directory_iterator(input.dataDirectory, error)) {
                 if (!entry.is_regular_file(error)) continue;
                 const auto name = Lower(entry.path().filename().wstring());
-                const auto extension = Lower(entry.path().extension().wstring());
                 if (Private(name)) continue;
-                if (extension == L".json")
+                if (ReportSettingFile(name)) {
                     AddFile(entries, budget, entry.path(), "settings/" + entry.path().filename().u8string(), MaxSettingBytes);
-                else if (extension == L".log") {
-                    // Older builds wrote launchpad traces beside settings. Keep
-                    // that fallback without duplicate ZIP names hiding new data.
+                } else if (ReportLegacyLog(name)) {
+                    // Explicit historical logs only; arbitrary .json/.log files
+                    // in a user-chosen folder never enter the report.
                     const auto archiveName = "logs/" + entry.path().filename().u8string();
                     if (std::none_of(entries.begin(), entries.end(), [&](const Entry& item) { return item.name == archiveName; }))
                         AddFile(entries, budget, entry.path(), archiveName, MaxLogBytes, true);
@@ -919,15 +983,33 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
 
         SYSTEMTIME time{};
         GetLocalTime(&time);
-        wchar_t name[96]{};
-        swprintf_s(name, L"Lume诊断报告-%04u%02u%02u-%02u%02u%02u.zip", time.wYear, time.wMonth, time.wDay, time.wHour,
-                   time.wMinute, time.wSecond);
-        const auto target = folder / name;
+        FILETIME stamp{};
+        SystemTimeToFileTime(&time, &stamp);
+        ULARGE_INTEGER ticks{};
+        ticks.LowPart = stamp.dwLowDateTime;
+        ticks.HighPart = stamp.dwHighDateTime;
+        fs::path target;
+        for (unsigned attempt = 0; attempt < 3600; ++attempt) {
+            ULARGE_INTEGER shifted = ticks;
+            shifted.QuadPart += static_cast<ULONGLONG>(attempt) * 10000000ull;
+            FILETIME candidateTime{};
+            candidateTime.dwLowDateTime = shifted.LowPart;
+            candidateTime.dwHighDateTime = shifted.HighPart;
+            SYSTEMTIME candidate{};
+            FileTimeToSystemTime(&candidateTime, &candidate);
+            wchar_t name[96]{};
+            swprintf_s(name, L"Lume诊断报告-%04u%02u%02u-%02u%02u%02u.zip", candidate.wYear, candidate.wMonth,
+                       candidate.wDay, candidate.wHour, candidate.wMinute, candidate.wSecond);
+            target = folder / name;
+            if (!fs::exists(target, error)) break;
+            target.clear();
+        }
+        if (target.empty()) { result.error = "DIAGNOSTIC_REPORT_WRITE_FAILED"; return result; }
         const auto partial = folder / PartialName;
         if (!SafeRegularOrMissing(target) || !SafeRegularOrMissing(partial) || !DeleteOwnFile(partial, true)) {
             result.error = "DIAGNOSTIC_REPORT_UNSAFE_OUTPUT_FILE"; return result;
         }
-        if (!WriteZip(partial, entries) || !MoveFileExW(partial.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        if (!WriteZip(partial, entries) || !MoveFileExW(partial.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
             DeleteOwnFile(partial, true);
             result.error = "DIAGNOSTIC_REPORT_WRITE_FAILED";
             return result;

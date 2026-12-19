@@ -5,14 +5,16 @@ namespace lume::widget {
 bool WidgetService::Start() { if (running_) return true; running_ = true; return true; }
 
 void WidgetService::Stop() {
-    if (!running_) return;
-    for (const auto& id : runningWidgets_) active_.at(id)->Stop();
+    for (const auto& id : runningWidgets_) {
+        const auto found = active_.find(id);
+        if (found != active_.end()) found->second->Stop();
+    }
     runningWidgets_.clear();
     running_ = false;
 }
 
-void WidgetService::Suspend() { if (running_) for (const auto& id : runningWidgets_) active_.at(id)->Suspend(); }
-void WidgetService::Resume() { if (running_) for (const auto& id : runningWidgets_) active_.at(id)->Resume(); }
+void WidgetService::Suspend() { for (const auto& id : runningWidgets_) if (active_.count(id)) active_.at(id)->Suspend(); }
+void WidgetService::Resume() { for (const auto& id : runningWidgets_) if (active_.count(id)) active_.at(id)->Resume(); }
 
 void WidgetService::Dispose() {
     Stop();
@@ -28,6 +30,10 @@ bool WidgetService::Show(const std::string& id) {
             if (!active_.at(id)->Start()) return false;
             runningWidgets_.insert(id);
         }
+        // A cached widget can be re-shown after the service itself was
+        // stopped; successfully starting/keeping it running also marks the
+        // service as running so Suspend/Resume/Stop act on it.
+        running_ = true;
         return true;
     }
     const auto* factory = registry_->Find(id);

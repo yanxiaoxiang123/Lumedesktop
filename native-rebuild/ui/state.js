@@ -20,7 +20,7 @@ const isRemovalError = error => {
 // the library for a one-item update. New records follow the host's order.
 function applyWallpaperDelta(library,delta) {
   const removed=new Set(delta.remove);
-  const changed=new Map(delta.upsert.map(item=>[item.id,{...item}]));
+  const changed=new Map(delta.upsert.map(item=>[item.id,item]));
   const next=[];
   for(const item of library) {
     if(removed.has(item.id))continue;
@@ -283,7 +283,7 @@ export function reduce(state, event) {
         } else if(Array.isArray(library) && libraryRevision!==undefined && libraryRevision<nextLibraryRevision) {
           libraryInvalid=true;
         } else if(Array.isArray(library)) {
-          nextLibrary=library.map(item=>({...item}));
+          nextLibrary=library.slice();
           libraryLoaded=true;libraryEvidence=true;
           nextLibraryRevision=Number.isSafeInteger(libraryRevision)?libraryRevision:0;
           libraryStatus="loaded";

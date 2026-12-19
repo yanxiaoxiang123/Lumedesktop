@@ -52,6 +52,21 @@ foreach(relative IN LISTS ui_files)
   file(COPY_FILE "${UI_SOURCE}/${relative}" "${UI_DESTINATION}/${relative}" ONLY_IF_DIFFERENT)
   list(APPEND staged_ui_files "${relative}")
 endforeach()
+# Remove stale files from earlier incremental stages. Only files inside the
+# dedicated staging destination are touched; payload-manifest.txt is rewritten
+# below. This keeps the incremental file set identical to a clean stage.
+foreach(relative IN LISTS previous_ui_files)
+  if(relative STREQUAL "payload-manifest.txt")
+    continue()
+  endif()
+  list(FIND staged_ui_files "${relative}" staged_index)
+  if(staged_index EQUAL -1 AND EXISTS "${UI_DESTINATION}/${relative}" AND
+     (relative STREQUAL "assets/weather/locations.json" OR
+      relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" OR
+      relative MATCHES "^assets/sources/.*\\.md$" OR relative MATCHES "^assets/.*(OFL|LICENSE)[^/]*\\.txt$"))
+    file(REMOVE "${UI_DESTINATION}/${relative}")
+  endif()
+endforeach()
 string(JOIN "\n" ui_payload ${staged_ui_files})
 file(WRITE "${UI_DESTINATION}/payload-manifest.txt" "${ui_payload}\n")
 if(DEFINED UI_INTEGRITY_HEADER)

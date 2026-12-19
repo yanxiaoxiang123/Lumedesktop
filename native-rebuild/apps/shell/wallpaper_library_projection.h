@@ -40,7 +40,7 @@ private:
     std::string LibraryItemJson(const lume::wallpaper::LibraryEntry& entry,bool missing)const;
     static bool CardEligible(const lume::wallpaper::LibraryEntry& entry,bool missing);
     std::pair<std::shared_ptr<const std::string>,std::shared_ptr<CardFiles>> BuildFull();
-    std::shared_ptr<const std::string> SerializeCached()const;
+    std::shared_ptr<const std::string> SerializeCached();
     std::shared_ptr<const std::string> SerializePendingDelta()const;
     bool ProcessDirty();
     const lume::wallpaper::Library& library_;
@@ -49,6 +49,8 @@ private:
     bool librarySnapshotBuilt_=false,libraryFullRequested_=false;
     bool pendingDeltaActive_=false;
     std::uint64_t pendingDeltaFrom_=0;
+    std::shared_ptr<const std::string> cachedFull_;
+    bool cachedFullValid_=false;
     std::map<std::string,std::string> cachedLibraryRecords_;
     std::vector<std::string> cachedLibraryOrder_;
     std::map<std::string,std::pair<std::string,std::uint64_t>> cachedCardEntries_;

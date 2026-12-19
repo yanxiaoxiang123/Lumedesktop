@@ -360,6 +360,25 @@
 [data-sidebar-rail] .lume-sidebar__brand { justify-content: center; width: auto; padding: 0; }
 [data-sidebar-rail] :is(.lume-wordmark, .lume-sidebar__version, .lume-nav-link__label) { display: none; }
 [data-sidebar-rail] .lume-tabs { width: 100%; align-items: center; }
+[data-sidebar-rail] .lume-nav-link { position: relative; }
+[data-sidebar-rail] .lume-nav-link:is(:hover, :focus-visible)::after {
+  content: attr(data-label);
+  position: absolute;
+  z-index: 40;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #1d1d1f;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
+  pointer-events: none;
+}
 [data-sidebar-rail] .lume-nav-link,
 [data-sidebar-rail] #titlebar .SearchToggle {
   display: flex;

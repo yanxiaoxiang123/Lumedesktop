@@ -28,7 +28,7 @@ inline bool OwnedFile(std::wstring_view name, std::wstring_view folder) {
     else Strip(name, L".corrupt");
     Strip(name, L".bak");
     if (folder == L"todo-data\\local")
-        return name == L"todo-data.json" || name == L"todo-outbox.json" || name == L"reminder-ledger.json";
+        return name == L"todo-data.json" || name == L"todo-history.json" || name == L"todo-outbox.json" || name == L"reminder-ledger.json";
     if (folder == L"dynamic-island-preferences.json.tools.images")
         return Strip(name, L".bin") && Digits(name);
 

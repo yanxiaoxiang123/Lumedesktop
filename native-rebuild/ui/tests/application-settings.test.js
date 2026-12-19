@@ -45,6 +45,19 @@ test('设置 DOM 的保存状态、语言、返回与本地诊断回归',t=>{
   assert.equal(result.status,0,result.stdout+result.stderr);
   t.diagnostic(result.stdout.trim());
 });
+test('路径拆分保留完整文本，短路径不预留省略宽度，长路径只压缩中间段',async()=>{
+  const {splitPathDisplay}=await import('../application-settings-view.js');
+  const expect=async(path,classes)=>{const parts=splitPathDisplay(path);assert.equal(parts.map(part=>part.text).join(''),path);assert.deepEqual(parts.map(part=>part.cls),classes);};
+  await expect('D:\\Lume',['path-prefix','path-leaf']);
+  await expect('C:/Data',['path-prefix','path-leaf']);
+  await expect('C:\\',['path-leaf']);
+  await expect('Lume',['path-leaf']);
+  await expect('\\\\server\\share\\dir\\file',['path-prefix','path-middle','path-leaf']);
+  await expect('/home/user/file',['path-prefix','path-middle','path-leaf']);
+  const css=readFileSync(new URL('../atelier-settings.css',import.meta.url),'utf8');
+  assert.doesNotMatch(css,/calc\(100% - 4ch\)/);
+  assert.match(css,/\.application-settings__path\.has-middle > \.path-leaf/);
+});
 test('真实浏览器验证标题栏、设置布局和界面缩放',{
   skip:process.env.LUME_UI_BROWSER_TESTS!=='1',
 },()=>{

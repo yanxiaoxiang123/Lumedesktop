@@ -54,6 +54,7 @@ test('data folder cancellation, pending migration, errors and applied path in th
       await reply({pendingDataDirectory:target});
       assert.equal(await path.textContent(),current);
       assert.ok((await notice.textContent()).includes(target));
+      assert.equal(await notice.locator('[data-directory-target]').textContent(),target,'pending target is visually distinct from the live path');
       assert.match(await notice.textContent(),/完全退出 Lume 再启动/);
       assert.equal(await page.locator('[data-settings-text="dataFolderCancel"]').isVisible(),true);
       assert.equal(await notice.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
@@ -74,6 +75,12 @@ test('data folder cancellation, pending migration, errors and applied path in th
       assert.match(await downloads.textContent(),/restart Lume.*new imports.*Existing wallpapers/);
       await reply({language:'zh-CN'});
       assert.match(await error.textContent(),/本次使用备用目录.*磁盘.*完全退出 Lume 后再启动/);
+      await reply({dataDirectory:'D:\\Lume',dataDirectoryError:''});
+      assert.equal(await path.textContent(),'D:\\Lume');
+      assert.equal(await path.locator('span').count(),2,'short path keeps only prefix and leaf, with no phantom middle slot');
+      const shortWidth=await path.locator('.path-leaf').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth,text:node.textContent}));
+      assert.equal(shortWidth.text,'Lume');
+      assert.ok(shortWidth.client>=shortWidth.scroll-1,`short path uses its full available width: ${JSON.stringify(shortWidth)}`);
       await reply({dataDirectory:target,dataDirectoryError:''});
       assert.equal(await path.textContent(),target);
       assert.equal(await path.getAttribute('title'),target);

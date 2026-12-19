@@ -76,14 +76,14 @@ function markup(e,{standalone}){
       </div>
       <footer class="tb-sheet__foot">${e.id?`<button type="button" class="tb-link is-danger" data-tb-sheet-delete>${icon.trash}${t('删除','Delete')}</button>`:''}
         <span></span><button type="button" class="tb-soft" data-tb-close>${t('取消','Cancel')}</button>
-        <button type="submit" class="tb-primary" data-tb-save>${e.id?t('保存','Save'):t('添加任务','Add task')}<kbd>Ctrl ↵</kbd></button></footer>
+        <button type="submit" class="tb-primary" data-tb-save><span data-tb-save-label>${e.id?t('保存','Save'):t('添加任务','Add task')}</span><kbd>Ctrl ↵</kbd></button></footer>
     </form>`;
 }
 
 // Opens the sheet inside `container`. onSave receives the commands to send,
 // in order: [{action:'add'|'update'|'complete'|'restore', fields}]. Returns
 // {close, showError, setBusy, setOriginal}.
-export function openTodoSheet(container,{draft,today,original=null,standalone=false,onSave,onDelete,onClose,onDrag}){
+export function openTodoSheet(container,{draft,today,original=null,standalone=false,focusField='title',onSave,onDelete,onClose,onDrag}){
   const doc=container.ownerDocument,view=doc.defaultView,e=draft;
   container.innerHTML=markup(e,{standalone});container.hidden=false;
   const form=container.querySelector('[data-tb-form]');
@@ -122,6 +122,8 @@ export function openTodoSheet(container,{draft,today,original=null,standalone=fa
     const notes=field('notes').value.trim();
     const parts=[e.subtasks.length?t(`${e.subtasks.length} 个子任务`,`${e.subtasks.length} sub-steps`):'',notes?t('有备注','notes'):''].filter(Boolean);
     form.querySelector('[data-tb-more-summary]').textContent=parts.length?parts.join(' · '):t('子任务与备注','Sub-steps and notes');
+    const saveLabel=form.querySelector('[data-tb-save-label]');
+    if(saveLabel)saveLabel.textContent=busy?t('保存中…','Saving…'):(e.id?t('保存','Save'):t('添加任务','Add task'));
     form.querySelector('[data-tb-save]').disabled=busy||!field('title').value.trim();
     if(!standalone)form.querySelectorAll('button[data-tb-close],button[data-tb-sheet-delete]').forEach(node=>{node.disabled=busy;});
   }
@@ -227,6 +229,6 @@ export function openTodoSheet(container,{draft,today,original=null,standalone=fa
   }
   function setOriginal(task){original=task;}
   renderSteps();
-  requestAnimationFrame(()=>{container.classList.add('is-open');field('title').focus();field('title').setSelectionRange(e.title.length,e.title.length);});
+  requestAnimationFrame(()=>{container.classList.add('is-open');const initial=field(focusField)||field('title');initial.focus();if(initial===field('title'))initial.setSelectionRange(e.title.length,e.title.length);});
   return {close,showError,setBusy,setOriginal,get closed(){return closed;}};
 }

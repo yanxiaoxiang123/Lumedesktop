@@ -1,4 +1,7 @@
 import { t } from "./localization.js";
+import {CLOCK_BAR_STYLE_COUNT,CLOCK_CARD_STYLES} from "./clock-styles.js";
+const clockDescription = `在桌面显示时间，支持${CLOCK_BAR_STYLE_COUNT}种条形样式和${CLOCK_CARD_STYLES.length}种卡片时钟，可调整外观与位置。`;
+const clockDescriptionEn = `Display the time on your desktop with ${CLOCK_BAR_STYLE_COUNT} bar styles and ${CLOCK_CARD_STYLES.length} card clocks, with adjustable appearance and position.`;
 
 export const modules = [
   {
@@ -35,8 +38,7 @@ export const widgets = [
   {
     id: "clock",
     title: "时间",
-    description:
-      "在桌面显示时间，提供样式一、样式二、样式三三种样式。",
+    description: clockDescription,
   },
   {
     id: "calendar",
@@ -82,7 +84,7 @@ const englishItems = {
   dock: ["Dock", "Launchpad and favourite apps"],
   dynamicIsland: ["Dynamic Island", "Music playback information and controls"],
   widgets: ["Desktop widgets", "Clock, calendar, weather, almanac, performance, music, audio spectrum and icon organizer"],
-  clock: ["Clock", "Display the time on your desktop in three styles: Style 1, Style 2 and Style 3."],
+  clock: ["Clock", clockDescriptionEn],
   calendar: ["Calendar", "Display a monthly calendar on your desktop with today highlighted."],
   weather: ["Weather", "Display current weather on your desktop."],
   almanac: ["Almanac", "Display the lunar calendar and daily auspicious and inauspicious activities."],

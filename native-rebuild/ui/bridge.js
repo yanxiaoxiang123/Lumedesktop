@@ -1,7 +1,7 @@
 import {isGeoWeatherCity} from './weather-location-protocol.js';
 import {validIslandToolsCommand,validIslandToolsState} from './island-tools-protocol.js';
 import {validGlassSettingsCommand,validGlassSettingsState} from './glass-settings-protocol.js';
-import {validTodoBoardCommand,validTodoBoardState} from "./todo-board-protocol.js";
+import {validTodoBoardCommand,validTodoBoardState,TODO_BOARD_MAX_SERIALIZED_LENGTH,todoBoardMessage} from "./todo-board-protocol.js";
 import {
   validApplicationSettingsCommand, validApplicationSettingsState,
 } from "./application-settings-protocol.js";
@@ -24,11 +24,24 @@ export function nativeCardFile(item,webview=globalThis.window?.chrome?.webview) 
   const file=item.url?.startsWith(prefix) && item.url.slice(prefix.length);
   return cardFile(file) && file.startsWith(item.id+".") ? file : "";
 }
+// Generic scoped application messages use the host's small channel; to-do
+// messages use the long-edit channel with its own bound.
+export const APPLICATION_MAX_SERIALIZED_LENGTH=8192;
 export function createBridge(webview = globalThis.window?.chrome?.webview) {
-  const postScoped = (scope, action, fields, validate) => {
+  const postScoped = (scope, action, fields, validate, limit=APPLICATION_MAX_SERIALIZED_LENGTH) => {
     if (!validate(action, fields) || typeof webview?.postMessage !== "function") return false;
+    const message = { version: 1, scope, action, ...fields };
+    let serialized;
     try {
-      webview.postMessage({ version: 1, scope, action, ...fields });
+      serialized = JSON.stringify(message);
+    } catch {
+      return false;
+    }
+    // Measure the encoded JSON before handing it to WebView2. Escaping quotes,
+    // backslashes, newlines and control characters grows the host-side text.
+    if (typeof serialized !== "string" || serialized.length > limit) return false;
+    try {
+      webview.postMessage(message);
       return true;
     } catch {
       return false;
@@ -71,7 +84,21 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     },
     // Shared to-do store used by the island and to-do list board pages.
     todoBoard(action, fields = {}) {
-      return postScoped("todo-board", action, fields, validTodoBoardCommand);
+      if (!validTodoBoardCommand(action, fields) || typeof webview?.postMessage !== "function") return false;
+      const message = todoBoardMessage(action, fields);
+      let serialized;
+      try {
+        serialized = JSON.stringify(message);
+      } catch {
+        return false;
+      }
+      if (typeof serialized !== "string" || serialized.length > TODO_BOARD_MAX_SERIALIZED_LENGTH) return false;
+      try {
+        webview.postMessage(message);
+        return true;
+      } catch {
+        return false;
+      }
     },
     islandNotifications(action,fields={}) {
       return postScoped('island-notifications',action,fields,validIslandNotificationCommand);

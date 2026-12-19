@@ -122,6 +122,7 @@ export function updateNavigation(root, view, translate) {
     button.classList.toggle("is-active", section === id);
     button.setAttribute("aria-current", section === id ? "page" : "false");
     button.setAttribute("aria-label", label);
+    button.dataset.label = label;
     button.title = label;
   }
 }

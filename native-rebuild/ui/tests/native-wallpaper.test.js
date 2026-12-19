@@ -411,9 +411,10 @@ test("cancellation requires confirmed playback and remains independently availab
     displays:[display({wallpaperId:"library-1",state:"playing"}),display({id:"2",primary:false,wallpaperId:"library-1",state:"paused"})]})});
   assert.match(wallpaperDetail(state),/>取消应用<\/span>/);
   const html=wallpaperDetail(state);
-  assert.doesNotMatch(html,/全部显示器|主显示器|applyAll/);
-  assert.match(html,/>屏幕1 · 已应用，点击取消<\/button>/);
-  assert.match(html,/>屏幕2 · 已应用，点击取消<\/button>/);
+  assert.match(html,/data-wallpaper-action="applyAll"/);
+  assert.match(html,/>应用到全部<\/button>/);
+  assert.match(html,/>显示器 1 · 已应用，点击取消<\/button>/);
+  assert.match(html,/>显示器 2 · 已应用，点击取消<\/button>/);
 });
 
 test("screen target menu matches connected screens and never cancels another wallpaper", () => {
@@ -422,10 +423,10 @@ test("screen target menu matches connected screens and never cancels another wal
       display({id:"2",name:"\\\\.\\DISPLAY1",primary:false})]}),
     {type:"wallpaper-select",source:"local",id:"library-1"});
   const html=wallpaperDetail(state);
-  assert.equal((html.match(/role="menuitem"/g)||[]).length,2);
-  assert.doesNotMatch(html,/DISPLAY|全部显示器|data-wallpaper-action="stop"/);
-  assert.match(html,/>屏幕1<\/button>/);
-  assert.match(html,/>屏幕2<\/button>/);
+  assert.equal((html.match(/role="menuitem"/g)||[]).length,3);
+  assert.doesNotMatch(html,/DISPLAY|data-wallpaper-action="stop"/);
+  assert.match(html,/>应用到显示器 1<\/button>/);
+  assert.match(html,/>应用到显示器 2<\/button>/);
 });
 
 test("protected media URLs accept the native supported extensions with the same restricted lease path", () => {

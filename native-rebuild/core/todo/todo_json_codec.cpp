@@ -9,8 +9,8 @@
 namespace lume::todo {
 namespace {
 using Json = nlohmann::json;
-Error Bounded(const std::string &text) {
-    if (text.size() > TodoJsonCodec::MaxBytes)
+Error Bounded(const std::string &text, std::size_t limit) {
+    if (text.size() > limit)
         return Error::LimitExceeded;
     int depth = 0;
     bool quoted = false, escape = false;
@@ -173,7 +173,7 @@ Error ReadTask(const Json &source, TaskRecord &task, const ILocalTimePort &port)
             if (!ValidUtf8Length(text, 10000))
                 return Error::InvalidTask;
             const std::string prefix = "lume:calendar-schedule:";
-            if (text.rfind(prefix, 0) == 0 && Bounded(text.substr(prefix.size())) != Error::None)
+            if (text.rfind(prefix, 0) == 0 && Bounded(text.substr(prefix.size()), TodoJsonCodec::MaxBytes) != Error::None)
                 return Error::LimitExceeded;
             task.tags.push_back(std::move(text));
         }
@@ -267,9 +267,9 @@ Json WriteTask(const TaskRecord &task) {
                 subtask["completed"] = false;
     return value;
 }
-Error Dump(const Json &value, std::string &output) {
+Error Dump(const Json &value, std::string &output, std::size_t limit) {
     auto encoded = value.dump(-1, ' ', false, Json::error_handler_t::strict);
-    const auto error = Bounded(encoded);
+    const auto error = Bounded(encoded, limit);
     if (error != Error::None)
         return error;
     output = std::move(encoded);
@@ -277,11 +277,14 @@ Error Dump(const Json &value, std::string &output) {
 }
 } // namespace
 Error TodoJsonCodec::Decode(const std::string &text, TodoState &output, const ILocalTimePort &port) const {
-    const auto bounds = Bounded(text);
+    return DecodeWithLimit(text, output, port, MaxBytes);
+}
+Error TodoJsonCodec::DecodeWithLimit(const std::string &text, TodoState &output, const ILocalTimePort &port, std::size_t limit) const {
+    const auto bounds = Bounded(text, limit);
     if (bounds != Error::None)
         return bounds;
     try {
-        const auto root = Json::parse(text);
+        auto root = Json::parse(text);
         if (!root.is_object() || !root.contains("version"))
             return Error::InvalidJson;
         Millis version = 0;
@@ -314,11 +317,16 @@ Error TodoJsonCodec::Decode(const std::string &text, TodoState &output, const IL
                     state.outboxIds.push_back(operation["id"].get<std::string>());
             }
         }
-        auto metadata = root;
-        metadata.erase("tasks");
-        metadata.erase("outbox");
-        metadata.erase("version");
-        metadata.erase("revision");
+        // Move only the extra root fields out of the parsed tree instead of
+        // deep-copying the whole document (including tasks and outbox) just
+        // to erase them afterwards. Large documents then keep one live tree at
+        // a time and re-encode identically.
+        Json metadata = Json::object();
+        for (auto it = root.begin(); it != root.end(); ++it) {
+            const auto& key = it.key();
+            if (key == "tasks" || key == "outbox" || key == "version" || key == "revision") continue;
+            metadata[key] = std::move(it.value());
+        }
         state.preservedJson = metadata.dump();
         output = std::move(state);
         return Error::None;
@@ -329,6 +337,9 @@ Error TodoJsonCodec::Decode(const std::string &text, TodoState &output, const IL
     }
 }
 Error TodoJsonCodec::Encode(const TodoState &state, std::string &output) const {
+    return EncodeWithLimit(state, output, MaxBytes);
+}
+Error TodoJsonCodec::EncodeWithLimit(const TodoState &state, std::string &output, std::size_t limit) const {
     try {
         Json root = Json::parse(state.preservedJson);
         if (!root.is_object())
@@ -341,14 +352,14 @@ Error TodoJsonCodec::Encode(const TodoState &state, std::string &output) const {
             root["tasks"].push_back(WriteTask(task));
         for (const auto &operation : state.outbox)
             root["outbox"].push_back(Json::parse(operation));
-        return Dump(root, output);
+        return Dump(root, output, limit);
     } catch (const std::exception &) {
         return Error::InvalidJson;
     }
 }
 Error TodoJsonCodec::DecodeSidecar(const std::string &text, std::vector<std::string> &output,
                                    std::vector<std::string> &ids) const {
-    const auto bounds = Bounded(text);
+    const auto bounds = Bounded(text, TodoJsonCodec::MaxBytes);
     if (bounds != Error::None)
         return bounds;
     try {

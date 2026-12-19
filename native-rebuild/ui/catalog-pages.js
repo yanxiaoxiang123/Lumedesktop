@@ -13,7 +13,7 @@ export function catalog(state, isWidgets) {
     ? t("在桌面放置时间、日历、天气等小组件","Place clocks, calendars, weather and more on your desktop")
     : t("自定义桌面外观与系统交互体验","Customize your desktop appearance and system interactions");
   return `<div class="ExperienceRoot management-page ${isWidgets ? "widget-catalog" : "desktop-catalog"}">
-    <section class="management-layout" aria-label="${h(title)}">
+    <section class="management-layout" aria-label="${h(title)}" tabindex="0">
       ${pageBanner(title, { large: !isWidgets, subtitle })}
       <div class="management-groups">${managementGroups(kind).map(group => `
         <section class="management-group" aria-labelledby="management-${h(group.key)}">
@@ -62,10 +62,10 @@ export function card(item, state, isWidget = false, error = "") {
     `<span class="organizer-pending" data-organizer-pending role="status" ${pending ? "" : "hidden"}>${busy}</span>` +
     control.replace('<button ', `<button aria-busy="${pending}" title="${busy}" `) : control;
   const switches = isWidget || item.toggle ?
-    `<span class="management-row__status" data-state="${key}">${h(label)}</span><div class="Toggle">${organizer}</div>` : "";
+    `<span class="management-row__status" data-state="${key}" role="status" aria-live="polite">${h(label)}</span><div class="Toggle">${organizer}</div>` : "";
   const openLabel = id === "widgets" ? display.title : t(`打开${display.title}设置`, `Open ${display.title} settings`);
   return `<article class="Card management-row${enabled ? " is-enabled" : ""}${unavailable ? " is-unavailable" : ""}" data-management-item="${h(id)}">
-    <button type="button" class="OpenButton management-row__open" data-open="${h(id)}" aria-label="${h(openLabel)}" title="${h(display.description || display.title)}">
+    <button type="button" class="OpenButton management-row__open" data-open="${h(id)}" tabindex="-1" aria-label="${h(openLabel)}" title="${h(display.description || display.title)}">
       <span class="management-row__icon" data-icon="${h(id)}" aria-hidden="true">${managementIcon(id)}</span>
       <span class="management-row__copy"><span class="Title">${h(display.title)}</span><span class="Description">${h(display.description || "")}</span>${error ? `<span class="management-row__error" role="status">${h(error)}</span>` : ""}</span>
     </button>

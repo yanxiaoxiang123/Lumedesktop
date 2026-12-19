@@ -16,6 +16,7 @@ struct TodoRepository::Impl {
     TodoState state;
     Scope scope;
     bool loaded = false, writable = false;
+    bool historySynced = true;
     bool enqueueSync = true;
     Millis last = std::numeric_limits<Millis>::min();
     Warning warning = Warning::None;
@@ -43,11 +44,34 @@ struct TodoRepository::Impl {
         }
         return files.Rename(from, destination);
     }
+    std::string HistoryPath(const std::string &dataPath) const {
+        const auto slash = dataPath.find_last_of("/\\");
+        const auto folder = slash == std::string::npos ? std::string{} : dataPath.substr(0, slash + 1);
+        return folder + "todo-history.json";
+    }
     Error ReadFile(const std::string &name, TodoState &out) {
         std::string text;
-        if (!files.Read(name, text))
-            return Error::ReadFailed;
+        bool oversized = false;
+        if (!files.ReadBoundedWithReason(name, TodoJsonCodec::MaxBytes, text, oversized))
+            return oversized ? Error::LimitExceeded : Error::ReadFailed;
         return codec.Decode(text, out, time);
+    }
+    Error ReadHistory(const std::string &name, TodoState &out) {
+        std::string text;
+        bool oversized = false;
+        if (!files.ReadBoundedWithReason(name, TodoJsonCodec::MaxHistoryBytes, text, oversized))
+            return oversized ? Error::LimitExceeded : Error::ReadFailed;
+        return codec.DecodeHistory(text, out, time);
+    }
+    bool SameHistory(const TodoState &a, const TodoState &b) const {
+        if (a.tasks.size() != b.tasks.size()) return false;
+        for (std::size_t i = 0; i < a.tasks.size(); ++i) {
+            const auto &x = a.tasks[i], &y = b.tasks[i];
+            if (x.view.id != y.view.id || x.view.deletedAt != y.view.deletedAt ||
+                x.view.updatedAt != y.view.updatedAt || x.view.title != y.view.title ||
+                x.view.notes != y.view.notes) return false;
+        }
+        return true;
     }
     std::string NewId(const TodoState &candidate, std::vector<std::string> &used) {
         std::string value;
@@ -108,7 +132,7 @@ LoadResult TodoRepository::SwitchAccount(const std::string &key) {
         error = p.ReadFile(p.path, p.state);
         if (error == Error::None)
             source = LoadSource::Primary;
-        else if (error == Error::UnsupportedVersion)
+        else if (error == Error::UnsupportedVersion || error == Error::LimitExceeded)
             return {source, error, p.Snapshot()};
         else if (error != Error::ReadFailed && !p.Isolate(p.path))
             return {source, Error::IsolationFailed, p.Snapshot()};
@@ -131,18 +155,57 @@ LoadResult TodoRepository::SwitchAccount(const std::string &key) {
         const auto sidecar = p.path.substr(0, p.path.size() - 14) + "todo-outbox.json";
         if (p.files.Exists(sidecar)) {
             std::string text;
-            if (!p.files.Read(sidecar, text))
-                return {source, Error::ReadFailed, p.Snapshot()};
+            bool oversized = false;
+            if (!p.files.ReadBoundedWithReason(sidecar, TodoJsonCodec::MaxBytes, text, oversized))
+                return {source, oversized ? Error::LimitExceeded : Error::ReadFailed, p.Snapshot()};
             const auto sideError = p.codec.DecodeSidecar(text, p.state.outbox, p.state.outboxIds);
             if (sideError != Error::None)
                 return {source, sideError, p.Snapshot()};
         }
     }
+    // Deleted rows live in a separate archive. Merge them back for callers
+    // that still observe tombstones, without letting them fill the visible
+    // file budget. A legacy file that still embeds tombstones is split on the
+    // next commit.
+    bool mainHasDeleted = false;
+    for (const auto &task : p.state.tasks) if (task.view.deletedAt) mainHasDeleted = true;
+    const auto historyPath = p.HistoryPath(p.path);
+    const bool historyPresent = p.files.Exists(historyPath);
+    if (historyPresent) {
+        TodoState history;
+        auto historyError = p.ReadHistory(historyPath, history);
+        if (historyError != Error::None) {
+            // Try the archive backup before failing closed.
+            const auto historyBackup = historyPath + ".bak";
+            if (p.files.Exists(historyBackup)) {
+                TodoState backupHistory;
+                const auto backupError = p.ReadHistory(historyBackup, backupHistory);
+                if (backupError == Error::None) {
+                    history = std::move(backupHistory);
+                    historyError = Error::None;
+                    if (p.warning == Warning::None) p.warning = Warning::BackupRecovered;
+                }
+            }
+        }
+        if (historyError != Error::None) {
+            p.writable = false;
+            return {source, historyError, p.Snapshot()};
+        }
+        for (auto &task : history.tasks) {
+            if (!task.view.deletedAt) continue;
+            const bool duplicate = std::any_of(p.state.tasks.begin(), p.state.tasks.end(),
+                [&](const auto &existing) { return existing.view.id == task.view.id; });
+            if (!duplicate) p.state.tasks.push_back(std::move(task));
+        }
+    }
     for (const auto &task : p.state.tasks)
         p.last = std::max(p.last, task.view.updatedAt);
+    p.historySynced = !mainHasDeleted;
     // An unreadable primary can still contain newer data than the backup.
     // Show the backup without allowing writes until the primary can be read.
-    p.writable = error != Error::ReadFailed;
+    // An oversized primary is recoverable evidence, not corrupt data: never
+    // isolate it and keep writes disabled until the user frees/recovers it.
+    p.writable = error != Error::ReadFailed && error != Error::LimitExceeded;
     return {source, error, p.Snapshot()};
 }
 CommandResult TodoRepository::Dispatch(const Command &command, Millis now) {
@@ -252,22 +315,75 @@ CommandResult TodoRepository::Dispatch(const Command &command, Millis now) {
         candidate.outboxIds.push_back(id);
     }
     candidate.inlineOutbox = true;
+    // Write and verify the history archive before switching the visible index.
+    const auto historyPath = p.HistoryPath(p.path);
+    const bool historyChanged = command.type == CommandType::Delete || !p.historySynced;
+    std::string previousHistory;
+    bool hadHistory = false;
+    if (historyChanged) {
+        TodoState history;
+        history.preservedJson = "{}";
+        history.inlineOutbox = false;
+        for (const auto &task : candidate.tasks)
+            if (task.view.deletedAt) history.tasks.push_back(task);
+        std::string historyText;
+        const auto historyEncoded = p.codec.EncodeHistory(history, historyText);
+        if (historyEncoded != Error::None) return result(historyEncoded);
+        TodoState verified;
+        std::string roundTrip;
+        if (p.codec.DecodeHistory(historyText, verified, p.time) != Error::None || !p.SameHistory(history, verified) ||
+            p.codec.EncodeHistory(verified, roundTrip) != Error::None || roundTrip != historyText)
+            return result(Error::WriteFailed);
+        hadHistory = p.files.Exists(historyPath) && p.files.Read(historyPath, previousHistory);
+        if (!p.files.Write(historyPath + ".tmp", historyText)) {
+            p.files.Remove(historyPath + ".tmp");
+            return result(Error::WriteFailed);
+        }
+        if (hadHistory) {
+            if (!p.files.Write(historyPath + ".bak.tmp", previousHistory) ||
+                !p.files.Rename(historyPath + ".bak.tmp", historyPath + ".bak")) {
+                p.files.Remove(historyPath + ".bak.tmp");
+                p.files.Remove(historyPath + ".tmp");
+                return result(Error::WriteFailed);
+            }
+        }
+        if (!p.files.Rename(historyPath + ".tmp", historyPath)) {
+            p.files.Remove(historyPath + ".tmp");
+            return result(Error::ReplaceFailed);
+        }
+    }
+    const auto rollbackHistory = [&] {
+        if (!historyChanged) return;
+        if (hadHistory) {
+            if (p.files.Write(historyPath + ".tmp", previousHistory)) p.files.Rename(historyPath + ".tmp", historyPath);
+        } else {
+            p.files.Remove(historyPath);
+        }
+    };
     std::string encoded;
-    const auto encodedError = p.codec.Encode(candidate, encoded);
-    if (encodedError != Error::None)
+    TodoState visible = candidate;
+    visible.tasks.erase(std::remove_if(visible.tasks.begin(), visible.tasks.end(),
+        [](const auto &task) { return task.view.deletedAt.has_value(); }), visible.tasks.end());
+    const auto encodedError = p.codec.Encode(visible, encoded);
+    if (encodedError != Error::None) {
+        rollbackHistory();
         return result(encodedError);
+    }
     if (!p.files.Write(p.path + ".tmp", encoded)) {
+        rollbackHistory();
         if (!p.files.Remove(p.path + ".tmp"))
             p.warning = Warning::CleanupFailed;
         return result(Error::WriteFailed);
     }
     if (!p.files.Rename(p.path + ".tmp", p.path)) {
+        rollbackHistory();
         if (!p.files.Remove(p.path + ".tmp"))
             p.warning = Warning::CleanupFailed;
         return result(Error::ReplaceFailed);
     }
     // Only the primary replace commits. No failure after here may report rollback.
     p.state = std::move(candidate);
+    p.historySynced = true;
     p.last = timestamp;
     p.warning = Warning::None;
     if (!p.files.Write(p.path + ".bak.tmp", encoded)) {

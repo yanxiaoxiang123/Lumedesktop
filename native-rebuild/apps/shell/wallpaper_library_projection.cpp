@@ -14,10 +14,11 @@ std::string Kind(lume::wallpaper::MediaKind value) {
 WallpaperLibraryProjection::WallpaperLibraryProjection(const lume::wallpaper::Library& library,UrlResolver url)
     : library_(library),url_(std::move(url)) {}
 void WallpaperLibraryProjection::MarkItemChanged(const std::string& id) {
-    if(librarySnapshotBuilt_)libraryDirtyIds_.insert(id);
+    if(librarySnapshotBuilt_){libraryDirtyIds_.insert(id);cachedFullValid_=false;}
 }
 void WallpaperLibraryProjection::MarkContentsChanged() {
     if(!librarySnapshotBuilt_)return;
+    cachedFullValid_=false;
     // Import workers reload the manifest. Compare ids in memory; the full
     // snapshot path alone performs filesystem checks for every item.
     for(const auto& entry:library_.Items())
@@ -63,9 +64,12 @@ WallpaperLibraryProjection::BuildFull() {
         local+=record;first=false;
     }
     local.push_back(']');
-    return {std::make_shared<const std::string>(std::move(local)),std::move(cards)};
+    cachedFull_=std::make_shared<const std::string>(std::move(local));
+    cachedFullValid_=true;
+    return {cachedFull_,std::move(cards)};
 }
-std::shared_ptr<const std::string> WallpaperLibraryProjection::SerializeCached() const {
+std::shared_ptr<const std::string> WallpaperLibraryProjection::SerializeCached() {
+    if(cachedFull_&&cachedFullValid_)return cachedFull_;
     std::string local="[";bool first=true;
     for(const auto& id:cachedLibraryOrder_) {
         const auto found=cachedLibraryRecords_.find(id);
@@ -74,7 +78,9 @@ std::shared_ptr<const std::string> WallpaperLibraryProjection::SerializeCached()
         local+=found->second;first=false;
     }
     local.push_back(']');
-    return std::make_shared<const std::string>(std::move(local));
+    cachedFull_=std::make_shared<const std::string>(std::move(local));
+    cachedFullValid_=true;
+    return cachedFull_;
 }
 std::shared_ptr<const std::string> WallpaperLibraryProjection::SerializePendingDelta() const {
     Json delta={{"fromRevision",pendingDeltaFrom_},{"toRevision",libraryRevision_},
@@ -132,6 +138,7 @@ bool WallpaperLibraryProjection::ProcessDirty() {
         }
     }
     libraryDirtyIds_.clear();
+    if(changed)cachedFullValid_=false;
     return changed;
 }
 void WallpaperLibraryProjection::ApplyPendingCards(std::shared_ptr<CardFiles>& cardFiles) {
@@ -178,8 +185,11 @@ WallpaperLibraryProjection::Prepared WallpaperLibraryProjection::Prepare(bool ac
         pendingDeltaActive_=false;pendingDeltaFrom_=0;
         pendingDeltaUpsert_.clear();pendingDeltaRemove_.clear();
     } else if(pendingDeltaActive_) {
+        // Delta delivery only needs the changed records. Building the full
+        // serialized table here would re-create several megabytes for a
+        // ~261-byte update; it is materialized lazily when State() or a full
+        // snapshot actually needs it.
         prepared.delta=SerializePendingDelta();
-        prepared.stateLibrary=SerializeCached();
         prepared.publishDelta=true;
         libraryPublishedRevision_=libraryRevision_;
     }
@@ -194,5 +204,7 @@ void WallpaperLibraryProjection::Reset() {
     cachedLibraryRecords_.clear();cachedLibraryOrder_.clear();cachedCardEntries_.clear();
     pendingCardErase_.clear();pendingCardUpsert_.clear();
     libraryPublishedRevision_=libraryRevision_;
+    cachedFull_.reset();
+    cachedFullValid_=false;
 }
 }

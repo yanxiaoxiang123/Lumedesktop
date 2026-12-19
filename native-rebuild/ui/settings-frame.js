@@ -30,14 +30,14 @@ export function settingsFrame({title,description,tab,body,status='',error=false,
   // active tab names the section, matching the manager's other settings pages.
   const heading=(tab==='settings'&&instanceScopes.includes(scope)?settingsInstances(scope):'');
   const header=`<header class="settings-page-head"><h1 class="settings-component-title">${h(title)}</h1></header>`;
-  return `<div class="settings settings--sidebar${island?' settings--island':''}" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${header}${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
+  return `<div class="settings settings--sidebar${island?' settings--island':''}" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${header}${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}" tabindex="0">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
 }
 
 // A row whose button shows a colour and opens the native colour picker:
 // action is the data-action the page's command table maps to a host command.
 export function settingsColor(action,label,color,disabled=false) {
-  const value=typeof color==='string'&&color?color:'#ffffff';
-  return `<div class="setting-row"><label for="${action}">${h(label)}</label><button type="button" id="${action}" class="calendar-color-control" data-action="${action}" aria-label="${h(label)}" ${disabled?'disabled':''}><span class="calendar-color-value">${h(value.toUpperCase())}</span><span class="calendar-color-swatch" aria-hidden="true" style="background-color:${h(value)}"></span></button></div>`;
+  const value=typeof color==='string'&&color?color:'#ffffff',valueText=value.toUpperCase();
+  return `<div class="setting-row"><label for="${action}">${h(label)}</label><button type="button" id="${action}" class="calendar-color-control" data-action="${action}" aria-label="${h(`${label} ${valueText}`)}" ${disabled?'disabled':''}><span class="calendar-color-value">${h(valueText)}</span><span class="calendar-color-swatch" aria-hidden="true" style="background-color:${h(value)}"></span></button></div>`;
 }
 export function syncSettingsColor(root,action,color,disabled=false) {
   const button=root.querySelector(`[data-action="${action}"]`);if(!button)return;
@@ -45,6 +45,8 @@ export function syncSettingsColor(root,action,color,disabled=false) {
   button.disabled=disabled;
   button.querySelector('.calendar-color-value').textContent=value.toUpperCase();
   button.querySelector('.calendar-color-swatch').style.backgroundColor=value;
+  const label=button.closest?.('.setting-row')?.querySelector('label')?.textContent?.trim();
+  if(label)button.setAttribute('aria-label',`${label} ${value.toUpperCase()}`);
 }
 // The kinds that can have several widgets on the desktop (新建 in a widget's
 // right-click menu). Their state carries instance (from 1) and instances.

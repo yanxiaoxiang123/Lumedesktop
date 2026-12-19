@@ -3,6 +3,7 @@
 #include "platform/windows/organizer/organizer_icon_client.h"
 #include <windows.h>
 #include <algorithm>
+#include <cstdint>
 #include <deque>
 #include <future>
 #include <map>
@@ -37,18 +38,24 @@ struct OrganizerIconCache::Impl {
         : loader(std::move(loader)),keepRecent(keepRecent),maxWanted(maxWanted){}
     ~Impl(){Stop();}
     // Called under mutex. Active paths never lose their pixels to another tab.
+    std::size_t CachedBytes()const{
+        std::size_t bytes=0;
+        for(const auto& item:cache)
+            if(item.second.pixels)bytes+=item.second.pixels->pixels.size()*sizeof(std::uint32_t);
+        return bytes;
+    }
     void Trim(){
         const auto budget=std::max(MaxIconPaths,wanted.size());
-        if(cache.size()>budget+1){
+        if(cache.size()>budget+1||CachedBytes()>MaxIconCacheBytes){
             std::vector<decltype(cache)::iterator> inactive;
             for(auto it=cache.begin();it!=cache.end();++it)
                 if(!wanted.count(it->first))inactive.push_back(it);
-            const auto expired=std::min(inactive.size(),cache.size()-budget);
-            std::partial_sort(inactive.begin(),inactive.begin()+expired,inactive.end(),
+            std::sort(inactive.begin(),inactive.end(),
                 [](auto a,auto b){return a->second.used<b->second.used;});
-            for(std::size_t i=0;i<expired;++i){
-                attempts.erase(inactive[i]->first);
-                cache.erase(inactive[i]);
+            for(auto it:inactive){
+                if(cache.size()<=budget&&CachedBytes()<=MaxIconCacheBytes)break;
+                attempts.erase(it->first);
+                cache.erase(it);
             }
         }
         while(cache.size()>budget){

@@ -93,6 +93,9 @@ public:
     // still executes when the ordinary page-command queue is full.
     void EndPreview();
     std::wstring State()const;
+    // Metadata-only state for diagnostics and runtime logging; never builds or
+    // attaches the large manager library list.
+    std::wstring DiagnosticState()const;
     std::wstring MediaDirectory()const;
     std::uint64_t ThumbnailBytes(const std::string& name)const;
     bool HasWork()const;

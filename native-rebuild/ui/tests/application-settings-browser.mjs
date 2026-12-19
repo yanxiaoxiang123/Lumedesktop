@@ -29,6 +29,7 @@ function installNativeFixture(initialSettings={}) {
     available:true,storage:'ready',events:[],health:{},mismatches:[]};
   window.harness={commands,receive,navigate:section=>receive({version:1,type:'navigate',page:'applicationSettings',section}),
     diagnostics(fields={}) {diagnostic={...diagnostic,...fields,revision:diagnostic.revision+1};receive(diagnostic);},
+    duplicate(fields={}) {receive({...settings,...fields});},
     settingsSnapshot(fields={}) {settings={...settings,...fields,revision:settings.revision+1};receive(settings);}};
   window.chrome={webview:{
     addEventListener(type,listener) {if(type==='message')listeners.add(listener);},
@@ -46,13 +47,136 @@ function installNativeFixture(initialSettings={}) {
           queueMicrotask(()=>receive(island));
         }
       }
-      if(command?.scope==='app-settings' && command.action==='snapshot')queueMicrotask(()=>receive(settings));
+      if(command?.scope==='app-settings' && command.action==='snapshot')queueMicrotask(()=>{
+        if(window.harness.nextRead) {
+          window.harness.settingsSnapshot(window.harness.nextRead);window.harness.nextRead=null;
+        } else receive(settings);
+      });
       if(command?.scope==='diagnostics') {
         if(command.action==='clear')diagnostic={...diagnostic,revision:diagnostic.revision+1,events:[],health:{},mismatches:[]};
         queueMicrotask(()=>receive(diagnostic));
       }
     },
   }};
+}
+async function testRecoveryAndReports(browser,origin,errors) {
+  const page=await browser.newPage({viewport:{width:680,height:560},reducedMotion:'reduce'});
+  page.setDefaultTimeout(6000);page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(installNativeFixture);
+  await page.goto(origin);await page.waitForFunction(()=>harness.commands.includes('v1|ready'));
+  // Tray-style first entry, without clicking the sidebar.
+  await page.evaluate(()=>harness.navigate('performance'));
+  const section=key=>page.locator(`button[data-settings-section="${key}"]`);
+  const back=page.locator('[data-settings-back]'),message=page.locator('[data-settings-message]');
+  const field=page.locator('.application-settings__field:has([data-performance-setting="fullscreenBehavior"])');
+  const trigger=field.locator('[data-settings-choice-trigger]');
+  const actions=()=>page.evaluate(()=>harness.commands.filter(c=>c?.scope==='app-settings').map(c=>c.action));
+  const performance=page.locator('[data-settings-panel="performance"]');
+  await performance.waitFor();await page.evaluate(()=>document.fonts.ready);
+  const lower=performance.locator('[data-settings-choice-trigger]').nth(3);
+  await lower.click();
+  const popup=page.locator('[data-settings-choice-popup]');
+  const gap=async()=>{
+    const menu=await popup.boundingBox(),anchor=await lower.boundingBox();
+    assert.ok(menu&&anchor&&menu.y>=0&&menu.y+menu.height<=560);
+    return anchor.y-menu.y-menu.height;
+  };
+  assert.ok(Math.abs(await gap()-6)<1,'a menu close to the bottom opens above');
+  await performance.evaluate(node=>{node.scrollTop+=30;return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});
+  assert.ok(Math.abs(await gap()-6)<1,'the menu follows a moving trigger');
+  await page.keyboard.press('Escape');await performance.evaluate(node=>{node.scrollTop=0;});
+  await trigger.click();
+  const top=await trigger.boundingBox();
+  assert.ok(Math.abs((await popup.boundingBox()).y-top.y-top.height-6)<1,'the top menu opens below');
+  await page.locator('[data-settings-choice-option="ignore"]').click();
+  assert.match(await field.locator('[data-settings-message]').textContent(),/正在保存/);
+  await page.evaluate(()=>{
+    harness.settingsSnapshot({busy:true});
+    harness.duplicate({busy:false,error:'preferences-save'});
+    harness.duplicate({revision:1,busy:false});
+  });
+  assert.match(await trigger.textContent(),/继续播放/);
+  assert.equal(await trigger.getAttribute('aria-disabled'),'true');
+  await back.click();await back.waitFor({state:'detached'});
+  await page.locator('[data-titlebar-settings]').click();await section('performance').click();
+  assert.match(await field.locator('[data-settings-message]').textContent(),/正在保存/);
+  await page.waitForFunction(()=>document.querySelector('[data-settings-message]').textContent.includes('正在确认'),null,{timeout:7000});
+  assert.deepEqual(await actions(),['performanceSettings','snapshot']);
+  const retry=page.locator('[data-settings-recheck]');await retry.waitFor({state:'visible'});
+  assert.match(await message.textContent(),/暂时无法确认是否保存/);
+  await page.screenshot({path:path.join(output,'unconfirmed.png')});
+  await page.evaluate(()=>{
+    harness.nextRead={busy:false,performanceSettings:harness.commands.find(c=>c?.action==='performanceSettings').value};
+    const button=document.querySelector('[data-settings-recheck]');button.click();button.click();
+  });
+  await message.waitFor({state:'hidden'});
+  assert.deepEqual(await actions(),['performanceSettings','snapshot','snapshot']);
+  assert.equal(await trigger.getAttribute('aria-disabled'),'false');assert.match(await trigger.textContent(),/继续播放/);
+  await trigger.click();await page.locator('[data-settings-choice-option="pause"]').click();
+  await page.evaluate(()=>harness.duplicate({error:'preferences-save'}));
+  assert.match(await trigger.textContent(),/暂停壁纸/,'a duplicate from the previous write cannot settle this one');
+  await page.evaluate(()=>harness.settingsSnapshot({error:'preferences-save'}));
+  assert.match(await field.locator('[data-settings-message]').textContent(),/保存失败/);
+  assert.match(await trigger.textContent(),/继续播放/);
+  await section('general').click();const start=page.locator('[data-setting="autostart"]');
+  await start.click();await back.click();await back.waitFor({state:'detached'});
+  await page.evaluate(()=>harness.settingsSnapshot({autostart:true,error:''}));
+  assert.equal(await back.count(),0,'a delayed acknowledgement must not reopen settings');
+  await page.locator('[data-titlebar-settings]').click();await start.waitFor();
+  assert.equal(await start.isChecked(),true);assert.equal(await start.isEnabled(),true);
+  assert.deepEqual(await actions(),['performanceSettings','snapshot','snapshot','performanceSettings','autostart']);
+  // No busy or final acknowledgement: the one automatic read is sufficient
+  // when it returns a newer confirmed snapshot, even while the page is away.
+  await page.evaluate(()=>{harness.nextRead={autostart:false};});
+  await start.click();await back.click();await back.waitFor({state:'detached'});
+  await page.waitForFunction(()=>harness.commands.filter(c=>c?.action==='snapshot'&&c.scope==='app-settings').length===3,null,{timeout:7500});
+  await page.locator('[data-titlebar-settings]').click();await start.waitFor();
+  assert.equal(await start.isChecked(),false);assert.equal(await start.isEnabled(),true);
+  assert.deepEqual((await actions()).slice(5),['autostart','snapshot']);
+  await section('support').click();
+  const report=(action,status,fields={})=>page.evaluate(({action,status,fields})=>harness.receive({
+    version:1,type:'diagnostic-report-state',action,status,...fields,
+  }),{action,status,fields});
+  const support=action=>page.locator(`[data-support-action="${action}"]`);
+  const status=page.locator('[data-support-status]');
+  await report('self-check','failed',{error:'check-failed'});
+  assert.match(await page.locator('[data-support-checks]').textContent(),/自检失败.*check-failed/);
+  await report('self-check','done',{checks:[{id:'log',title:'日志目录',status:'problem',detail:'目录只读',fix:'检查权限'}]});
+  assert.deepEqual(await page.locator('[data-check-status] > *').allTextContents(),['日志目录','异常','目录只读\n建议：检查权限']);
+  await support('create').click();await support('create').press('Enter');
+  await report('create','working');assert.match(await status.textContent(),/正在生成/);
+  await report('create','done',{file:'test-$&.zip'});assert.match(await status.textContent(),/test-\$&\.zip/);
+  await page.screenshot({path:path.join(output,'report.png')});
+  await support('copy').click();await report('copy','failed',{error:'clipboard'});
+  assert.match(await status.textContent(),/复制失败.*clipboard/);
+  await support('copy').click();await report('copy','done');assert.match(await status.textContent(),/已复制/);
+  await support('open-logs').click();
+  assert.deepEqual(await page.evaluate(()=>harness.commands.filter(c=>c?.scope==='diagnostic-report')),
+    ['self-check','create','copy','copy','open-logs'].map(action=>({version:1,scope:'diagnostic-report',action,note:''})));
+  await section('about').click();
+  const agreement=page.locator('[data-settings-legal]'),close=page.locator('[data-agreement-back]');
+  await agreement.click();await close.waitFor();
+  const article=page.locator('[data-settings-legal-text]'),panel=page.locator('[data-settings-panel="about"]');
+  assert.ok(await article.locator('p').count()>5);
+  assert.deepEqual(await article.evaluate(el=>{const s=getComputedStyle(el);return [s.fontSize,s.lineHeight,s.userSelect];}),['14px','22px','text']);
+  await panel.evaluate(node=>{node.scrollTop=360;});await close.click();
+  assert.ok(await agreement.evaluate(node=>document.activeElement===node));
+  await agreement.click();await close.waitFor();assert.equal(await panel.evaluate(node=>node.scrollTop),360);
+  await page.keyboard.press('Escape');assert.ok(await agreement.isVisible());
+  await agreement.click();await close.waitFor();await back.click();assert.ok(await agreement.isVisible());
+  await page.setViewportSize({width:420,height:560});
+  await page.evaluate(()=>harness.settingsSnapshot({language:'en'}));
+  await page.waitForFunction(()=>{
+    const nav=document.querySelector('.application-settings__nav nav');
+    const active=nav.querySelector('[aria-current="page"]').getBoundingClientRect();
+    const track=nav.getBoundingClientRect();
+    return nav.scrollLeft>0&&active.left>=track.left-1&&active.right<=track.right+1;
+  });
+  await page.evaluate(()=>harness.navigate('general'));
+  assert.equal(await page.locator('.application-settings__nav nav').evaluate(node=>node.scrollLeft),0);
+  await page.setViewportSize({width:680,height:560});
+  await back.click();await back.waitFor({state:'detached'});
+  await page.close();
 }
 const server=http.createServer((req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname;
@@ -68,28 +192,32 @@ const results=[],errors=[],remoteRequests=[];
 try {
   browser=await chromium.launch({headless:true,channel:process.env.LUME_BROWSER_EXECUTABLE?undefined:'msedge',
     executablePath:process.env.LUME_BROWSER_EXECUTABLE,
-    args:['--disable-breakpad','--disable-crash-reporter']});
-  const sizes=[{width:1536,height:864},{width:1280,height:720},{width:960,height:540},{width:800,height:600},{width:680,height:864}];
+    args:['--disable-breakpad','--disable-crash-reporter','--disable-background-networking','--disable-component-update','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  const sizes=[{width:680,height:560},{width:800,height:600},{width:960,height:540},{width:1024,height:680},{width:1280,height:720},{width:1536,height:864}];
   const selected=process.env.LUME_UI_TEST_VIEWPORT;
   const viewports=selected?sizes.filter(v=>String(v.width)===selected):sizes;
   assert.ok(viewports.length,'choose a supported settings test width');
   const selectedViewport=selected?viewports[0]:null;
-  for(const viewport of viewports) {
+  for(const viewport of viewports)for(const language of viewport.width===680?['zh-CN','en']:viewport.width===800?['zh-CN','zh-TW']:['zh-CN']) {
     // Exercise settings state deterministically; shared transitions have their own real-browser suite.
     const page=await browser.newPage({viewport,reducedMotion:'reduce'});
     page.setDefaultTimeout(10000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',request=>{if(!request.url().startsWith('http://127.0.0.1:')&&!request.url().startsWith('data:'))remoteRequests.push(request.url());});
-    await page.addInitScript(installNativeFixture);
+    await page.addInitScript(installNativeFixture,{language,dataDirectory:'C:/Long Directory/Example/Desktop/My path',wallpaperDirectory:'D:/Wallpapers'});
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(()=>harness.commands.includes('v1|ready'));
     assert.equal(await page.locator('.lume-titlebar__login, [data-lume-account-menu], [data-account-host]').count(),0,
       '登录入口与账号面板已移除');
     assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href')??link.dataset.url)),
       ['assets/fonts/anthropic/fonts.css','reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css',
-        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css','atelier.css']);
+        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css','atelier.css','atelier-components.css','atelier-settings.css','atelier-library.css']);
     await page.locator('[data-titlebar-settings]').click();
     await page.locator('button[data-settings-section="general"]').waitFor();
+    await page.waitForFunction(language=>document.querySelector('.application-settings').lang===language,language);
+    await page.evaluate(()=>document.fonts.ready);
+    assert.equal(await page.evaluate(()=>harness.commands.filter(c=>c?.scope==='app-settings'&&c.action==='snapshot').length),0,
+      'native startup batch is reused; entering settings does not request another snapshot');
     assert.equal(await page.locator('[data-setting="updateReminders"]').count(),0);
     await page.evaluate(()=>harness.settingsSnapshot({gamePrograms:['C:/Games/Example.exe']}));
     assert.equal(await page.locator('[data-game-settings]').count(),0);
@@ -138,8 +266,14 @@ try {
         'settings panel stays inside the content column');
       assert.equal(geometry.horizontalOverflow,false,`${viewport.width}/${section} 横向溢出`);
       const back=await page.locator('[data-settings-back]').boundingBox();
-      assert.equal(back.width,viewport.width<=760?32:(viewport.width<=1020?24:30));assert.equal(back.height,back.width);
-      assert.ok(back.x<geometry.banner.x || viewport.width<=760,'back control sits in the left gutter beside the page title');
+      assert.equal(back.width,36);assert.equal(back.height,36);
+      const title=await page.locator('.management-page-head h1').boundingBox();
+      assert.ok(Math.abs(title.x-back.x-back.width-8)<1,'back and title are separated by 8px');
+      assert.ok(Math.abs(back.x-geometry.content.x)<1,'back, nav and content align');
+      assert.ok(geometry.content.width<=960);
+      assert.equal(await page.locator('.application-settings h1').count(),1);
+      const active=geometry.tabs.find((tab,index)=>['general','performance','support','about'][index]===section);
+      assert.ok(active.x>=geometry.nav.x-1&&active.x+active.width<=geometry.nav.x+geometry.nav.width+1);
       assert.ok(back.y>=geometry.banner.y-2 && back.y+back.height<=geometry.banner.y+geometry.banner.height+2,
         'back control aligns with the page title');
       if(section==='general') {
@@ -179,13 +313,39 @@ try {
           assert.ok(Math.abs(item.headingX-item.cardX)<1,'section captions share the card left line');
           assert.ok(item.headingBottom<=item.cardTop,'section caption sits above its card');
           assert.equal(item.cardRadius,16);
-          assert.equal(item.fontSize,'13px');
+          assert.equal(item.fontSize,'14px');
           assert.equal(item.fontWeight,'600');
         }
         for(const control of surface.switches){assert.equal(control.height,24);assert.equal(control.width,44);}
+        const rightEdges=await page.locator('[data-settings-panel="general"] :is([data-settings-choice-trigger],[role="switch"],[data-settings-action])').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().right));
+        assert.equal(rightEdges.length,4);
+        assert.ok(Math.max(...rightEdges)-Math.min(...rightEdges)<2,JSON.stringify(rightEdges));
+        if(viewport.height<=600) {
+          assert.equal(await page.locator('.scale-sample').isVisible(),false);
+          const scale=await page.locator('.setting-range-scale').boundingBox();
+          assert.ok(scale.y+scale.height<=viewport.height,'slider, current value and endpoints fit above the fold');
+          geometry.scaleBottom=scale.y+scale.height;
+        }
         geometry.surface=surface;
       }
-      if(section==='support') assert.equal(await page.locator('[data-support-note]').count(),0);
+      if(section==='performance') {
+        const rows=await page.locator('[data-settings-panel="performance"] .application-settings__field').evaluateAll(rows=>rows.map(row=>{
+          const r=row.getBoundingClientRect(),control=row.querySelector('[data-settings-choice-trigger], [role="switch"]').getBoundingClientRect(),label=row.querySelector('.application-settings__label').getBoundingClientRect();
+          return {height:r.height,width:r.width,controlWidth:control.width,controlHeight:control.height,bottomGap:r.bottom-control.bottom,
+            inside:r.top<=control.top&&r.bottom>=control.bottom&&r.left<=control.left&&r.right>=control.right,
+            overlap:label.right>control.left&&label.bottom>control.top};
+        }));
+        assert.equal(rows.length,8);assert.ok(rows.every(row=>row.height>=64&&row.inside&&!row.overlap),JSON.stringify(rows));
+        if(geometry.content.width<640)assert.ok(rows[0].height>=94&&rows[0].bottomGap>=12);
+        else assert.ok(rows.every(row=>row.controlWidth<=340));
+        geometry.rows=rows;
+      }
+      if(section==='support') {
+        assert.equal(await page.locator('[data-support-note]').count(),0);
+        const actions=await page.locator('[data-support-action]').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+        if(geometry.content.width<640)assert.ok(actions[0].bottom<actions[1].top&&actions[0].width>=geometry.content.width-2);
+      }
+      if(section==='about')assert.ok((await page.locator('.application-settings__brand').boundingBox()).width<=640);
       if(section==='diagnostics') {
         assert.equal(await page.locator('[data-diagnostic-field="summary"]').isVisible(),true);
         assert.match(await page.locator('[data-diagnostic-field="summary"]').getAttribute('placeholder'),/现象|context/i);
@@ -210,9 +370,8 @@ try {
         assert.match(await page.locator('[data-diagnostic-events]').textContent(),/0/);
         assert.equal(await page.locator('[data-diagnostic-field="summary"]').inputValue(),'');
       }
-      results.push({viewport,section,...geometry});
-      if(viewport.width===1536 || viewport.width===960 || viewport.width===680)
-        await page.screenshot({path:path.join(output,`${viewport.width}-${section}.png`)});
+      results.push({viewport,language,section,...geometry});
+      await page.screenshot({path:path.join(output,`${viewport.width}-${language}-${section}.png`)});
     }
     if(!DIAGNOSTICS_ENABLED) {
       assert.equal(await page.locator('button[data-settings-section="diagnostics"]').count(),0);
@@ -246,6 +405,7 @@ try {
   }
   assert.deepEqual(errors,[]);
   assert.deepEqual(remoteRequests,[],'UI 不得直接访问 HTTP 账号服务');
+  await testRecoveryAndReports(browser,`http://127.0.0.1:${server.address().port}/`,errors);
   const restored=await browser.newPage({viewport:selectedViewport||{width:960,height:540}});
   restored.on('pageerror',e=>errors.push(e.message));
   await restored.addInitScript(installNativeFixture,{language:'en',performanceSettings:{fullscreenBehavior:'ignore',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},error:'performance-runtime'});
@@ -327,7 +487,8 @@ try {
   assert.deepEqual(scaleCommands.filter(c=>c.action==='interfaceScale').map(c=>c.value),[50],
     'one completed drag persists only its final value');
   assert.ok(scaleCommands.filter(c=>c.action==='previewInterfaceScale').length>1,'drag previews update the whole interface');
-  await scalePage.evaluate(()=>{harness.settingsSnapshot({interfaceScale:75,error:'preferences-save'});document.documentElement.style.zoom='1';});
+  await scalePage.evaluate(()=>harness.settingsSnapshot({interfaceScale:75,error:'preferences-save'}));
+  assert.equal(await scalePage.evaluate(()=>document.documentElement.style.zoom),'1','failed save actively restores the preview zoom');
   assert.equal(await slider.inputValue(),'75','failed save restores the confirmed scale and thumb');
   await scalePage.evaluate(()=>{harness.settingsSnapshot({interfaceScale:75,error:''});document.activeElement?.blur();});
   await scalePage.evaluate(()=>{const field=document.querySelector('#application-interface-scale-number');field.value='60';
@@ -339,6 +500,18 @@ try {
   await scalePage.waitForTimeout(30);
   assert.equal(await scalePage.evaluate(()=>harness.commands.filter(c=>c?.action==='interfaceScale').length),1);
   await number.blur();
+  for(const cancel of ['Escape','pointercancel','lostpointercapture']) {
+    const track=await slider.boundingBox();
+    await scalePage.mouse.move(track.x+track.width-8,track.y+track.height/2);await scalePage.mouse.down();
+    await scalePage.mouse.move(track.x+8,track.y+track.height/2,{steps:4});
+    await scalePage.waitForFunction(()=>document.documentElement.style.zoom!=='1');
+    if(cancel==='Escape')await scalePage.keyboard.press('Escape');
+    else await slider.evaluate((el,type)=>el.dispatchEvent(new PointerEvent(type,{pointerId:1,bubbles:true})),cancel);
+    await scalePage.mouse.up();
+    assert.equal(await slider.inputValue(),'75',cancel);
+    assert.equal(await scalePage.evaluate(()=>document.documentElement.style.zoom),'1',cancel);
+    assert.equal(await scalePage.evaluate(()=>harness.commands.filter(c=>c?.action==='interfaceScale').length),1,cancel);
+  }
   await scalePage.screenshot({path:path.join(output,'interface-scale-general-75.png')});
   await scalePage.close();
   for(const width of selectedViewport?[selectedViewport.width]:[1536,680]){

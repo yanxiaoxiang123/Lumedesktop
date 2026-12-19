@@ -92,6 +92,22 @@ export function wallpaperBytes(value) {
   return `${Math.max(1,Math.round(value/1024))} KB`;
 }
 
+// A batch reply contains only its first error. Report additions by library ID,
+// never by subtracting failures from the number of dropped files.
+export function wallpaperImportFeedback(state) {
+  const {files=[],library}=state.wallpaperImport;
+  const previous=new Set(library.map(item=>item.id));
+  const added=state.wallpaper.library.filter(item=>!previous.has(item.id)).map(item=>item.title);
+  const unsupported=files.filter(name=>!/^.+\.(mp4|webm|mov|m4v|mkv|avi|jpe?g|png|webp|gif|bmp|avif)$/i.test(name));
+  const parts=[];
+  if(added.length)parts.push(t('库中新增','Added to library')+' '+added.join(', '));
+  if(new Set(files).size<files.length)parts.push(t('存在同名文件，重复路径只导入一次','Some names repeat. Each file path is imported once.'));
+  if(unsupported.length)parts.push(t('格式不支持','Unsupported format')+' '+unsupported.join(', '));
+  const reason=wallpaperNotice(state);
+  if(reason)parts.push(t('首个错误','First error')+' '+reason);
+  return parts.join(' · ');
+}
+
 export function wallpaperNotice(state) {
   const wallpaper=state.wallpaper;
   if (state.wallpaperStatus === "unavailable") return t("宿主未连接，壁纸操作不可用","Host disconnected. Wallpaper operations are unavailable.");

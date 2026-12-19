@@ -113,8 +113,8 @@ v1|calendar|reset
 `cmake/StageUi.cmake` 统一生成程序和恢复副本使用的清单。图标目录 `assets/icons/lume-rounded-v1/` 下的 `*-256.png` 是开发母版，运行时只使用各尺寸的派生图标。
 灵动岛设置保留展开态组件、样式卡片和工具拖放预览。通知页的下班提醒只设置启用状态和时间。
 
-## Lume 管理界面字体（assets/fonts/lume）
+## Lume 管理界面字体（assets/fonts/anthropic）
 
-- 管理界面随包使用 Inter 可变字体与 Noto Sans SC 可变字体。CSS 和 WOFF2 来自 Google Fonts 的 `Inter` v21 与 `Noto Sans SC` v41 分发，下载时使用桌面 Chrome User-Agent；Inter 保留 7 个 `unicode-range` 分片，Noto Sans SC 保留 101 个中文子集分片。运行时只读取本地 `assets/fonts/lume/`，不连接 Google Fonts 或其他 CDN。
-- 许可证原文保存在 `assets/fonts/lume/Inter-OFL.txt` 与 `assets/fonts/lume/NotoSansSC-OFL.txt`。前者为 Copyright 2020 The Inter Project Authors，后者为 Copyright 2014-2021 Adobe，均采用 SIL Open Font License 1.1。
-- `cmake/StageUi.cmake` 将 WOFF2、CSS 和两份许可证一起纳入 UI 清单及完整性校验。`design-system.css` 是管理界面的最终共享主题，取代仅作用于设置页的旧覆盖样式；`index.html` 预加载 Inter 拉丁分片并保留现有 `font-src 'self'` CSP。
+- 管理界面随包使用 Anthropic Sans（常规与斜体）与 Noto Sans SC 可变字体。CSS 和 WOFF2 位于 `assets/fonts/anthropic/`；Noto Sans SC 保留 101 个 `unicode-range` 分片，浏览器只会请求当前页面字符命中的子集，不预加载完整中文字库。运行时只读取本地资源，不连接 Google Fonts 或其他 CDN。
+- Noto Sans SC 许可证原文保存在 `assets/fonts/anthropic/NotoSansSC-OFL.txt`（Copyright 2014-2021 Adobe，SIL Open Font License 1.1）。`assets/fonts/lume/` 中的旧 Inter/Noto 资源保留在源码树供历史对照，不进入安装包。
+- `cmake/StageUi.cmake` 将 WOFF2、CSS 与 `OFL`/`LICENSE` 许可 `.txt` 文件一起纳入 UI 清单及完整性校验；其它 `.txt` 仍不打包。`font-src 'self'` CSP 保持不变。

@@ -15,10 +15,11 @@ file(GLOB_RECURSE previous_ui_files RELATIVE "${UI_DESTINATION}" "${UI_DESTINATI
 # Keep icon masters for the artwork tools, outside the installed and recovery UI.
 # Retired fonts (the light UI uses the system font stack) and unused icon sets
 # stay in the source tree for provenance/tools but are never staged.
+set(keep_music_desktop "^music-desktop(-[^/]+)?[.]js$")
 set(excluded_ui "^(assets/music/|assets/manager-y2k/|assets/fonts/lume/|assets/icons/lume-rounded-v1/(clock|control-center|launchpad|music|quick-launch)-(default|selected)-[0-9]+[.]png$|assets/icons/lume-rounded-v1/back[.]svg$|music[-.]|assets/icons/lume-rounded-v1/[^/]+-256[.]png$|assets/island-preview/|assets/notifications/(off-work-squidward[.]|lume[.]png$)|vendor/notes-|notes[-.]|radial[.]|minimize[.]js$|compact-widget(s|-thumbnails)[.]js$|island-preview-controller[.]js$|dynamic-island-preview[.]html$|(daily-update-reminder|lume-modal)[.]js$)")
 foreach(relative IN LISTS previous_ui_files)
   if(relative MATCHES "${ui_development_directories}" OR
-     (relative MATCHES "${excluded_ui}" AND NOT relative STREQUAL "music-desktop.js"))
+     (relative MATCHES "${excluded_ui}" AND NOT relative MATCHES "${keep_music_desktop}"))
     file(REMOVE "${UI_DESTINATION}/${relative}")
   endif()
 endforeach()
@@ -37,13 +38,13 @@ foreach(obsolete IN ITEMS island-customization.js account.js settings-account-pr
 endforeach()
 foreach(relative IN LISTS ui_files)
   if(relative STREQUAL "dynamic-island-preview.html" OR
-     (relative MATCHES "${excluded_ui}" AND NOT relative STREQUAL "music-desktop.js"))
+     (relative MATCHES "${excluded_ui}" AND NOT relative MATCHES "${keep_music_desktop}"))
     continue()
   endif()
   if(relative MATCHES "${ui_development_directories}" OR relative MATCHES "\\.test\\.")
     continue()
   endif()
-  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$")
+  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/.*(OFL|LICENSE)[^/]*\\.txt$")
     continue()
   endif()
   get_filename_component(parent "${relative}" DIRECTORY)

@@ -171,6 +171,10 @@ void TaskbarEffectRegression() {
     Check(check.status == shell::CheckStatus::Problem && check.detail.find("隐藏已应用") != std::string::npos &&
           check.detail.find("0x80070005") != std::string::npos,
           "independently working hiding is reported beside the transparency failure");
+    state["error"] = "foreign-taskbar-service";
+    check = checkState(state);
+    Check(check.status == shell::CheckStatus::Problem && check.detail.find("TranslucentTB") != std::string::npos &&
+          check.fix.find("资源管理器") != std::string::npos, "retained service identifies the conflicting tool");
     state["error"] = "core-restart-required";
     check = checkState(state);
     Check(check.detail.find("已停止自动重试") != std::string::npos && check.fix.find("重启 Windows") != std::string::npos,

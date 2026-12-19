@@ -34,13 +34,13 @@ test('installer and package outputs cannot overwrite the accepted old installer'
 
 test('settings and HTTP client identities use the new release', () => {
   for (const relative of [
-    'ui/application-settings.js',
+    'ui/application-settings-view.js',
     'platform/windows/weather/weather_http.cpp',
     'core/weather/weather_provider.cpp',
     'core/weather/weather_location.cpp'
   ]) {
     const source = read(relative);
-    if (relative === 'ui/application-settings.js') {
+    if (relative === 'ui/application-settings-view.js') {
       // The about page reads the shared desktopVersion from management.js.
       assert.match(source, /import \{[^}]*desktopVersion[^}]*\} from '\.\/management\.js'/, relative);
       assert.ok(read('ui/management.js').includes(`export const desktopVersion = "${version}";`), 'ui/management.js');

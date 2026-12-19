@@ -303,7 +303,8 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
     const auto hideDetail = flag("fullyHidden") ? "任务栏完全隐藏已应用" :
         flag("autoHideDemand") && !flag("autoHideTaskbar") ? "Dock 请求的任务栏自动隐藏已应用" : "任务栏自动隐藏已应用";
     if (!error.empty() || (flag("pendingRecovery") && !flag("applying"))) {
-        const auto detail = error == "core-access-denied"
+        const auto detail = error == "foreign-taskbar-service" ? "Windows 资源管理器仍加载着 TranslucentTB 的任务栏模块"
+            : error == "core-access-denied"
             ? "任务栏透明服务接入系统任务栏时被拒绝访问（0x80070005），已停止自动重试"
             : error == "core-restart-required" ? "任务栏接入模块仍被 Explorer 占用或版本不一致，需要重新加载，已停止自动重试"
             : error == "core-attach-timeout" ? "任务栏接入系统 XAML 超时（0x80070102），已停止自动重试"
@@ -313,7 +314,9 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         check.detail = check.status == CheckStatus::Ok ? detail : check.detail + "；" + detail;
         if (hideApplied) check.detail += std::string("；") + hideDetail;
         check.status = CheckStatus::Problem;
-        check.fix += error == "core-restart-required"
+        check.fix += error == "foreign-taskbar-service"
+            ? "请退出 TranslucentTB 并关闭其开机启动，保存工作后在任务管理器中重新启动 Windows 资源管理器。"
+            : error == "core-restart-required"
             ? "请保存工作后重启 Windows，再启动当前安装的 Lume；不需要反复切换透明开关。"
             : "请导出本地诊断报告，以核对任务栏背景、运行错误和权限信息。";
     } else if (check.status == CheckStatus::Ok) {

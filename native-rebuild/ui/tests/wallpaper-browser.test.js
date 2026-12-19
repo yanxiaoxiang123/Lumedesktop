@@ -106,6 +106,7 @@ test("my wallpapers browser commands, snapshot updates and preview cleanup",{ski
     await page.locator('.wallpaper-apply').click();
     await page.waitForFunction(()=>window.wallpaperCommands.some(command=>command.action==="stop"));
     await page.locator('[data-wallpaper-action="remove"]').click();
+    await page.locator('[data-wallpaper-remove-confirm]').click();
     await page.waitForFunction(()=>window.wallpaperCommands.some(command=>command.action==="remove"));
     await page.waitForSelector('[data-wallpaper-library]');
     assert.equal(await page.locator('.wallpaper-card[data-wallpaper-id="local-1"]').count(),0);

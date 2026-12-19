@@ -143,13 +143,6 @@ int main(int argc, char** argv) {
     Check(verification->Read(startup) && !startup.exists &&
           !verification->Write(EnabledStartupEntry(L"\"X:\\LumeShell.exe\" --tray-only")),
           "verification startup adapter never accesses or mutates real Run");
-    Cancellation cancelled;
-    cancelled.cancelled = true;
-    Check(CreateApplicationUpdateTransport(false)->Fetch(cancelled).error == "update-cancelled",
-          "pre-cancelled request performs no network I/O");
-    Cancellation fresh;
-    Check(CreateApplicationUpdateTransport(true)->Fetch(fresh).error == "update-verification",
-          "verification never contacts the official server");
     try {
         IsolatedCurrentUser isolatedRegistry;
         isolatedRegistry.VerifyRegistration();

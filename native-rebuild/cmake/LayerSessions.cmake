@@ -97,7 +97,14 @@ target_compile_definitions(lume-today-todo-session PRIVATE UNICODE _UNICODE WIN3
 target_link_libraries(lume-today-todo-session PUBLIC lume-native-calendar lume-widget-window lume-platform-windows)
 lume_enable_native_warnings(lume-today-todo-session)
 
-add_library(lume-desktop-application STATIC apps/shell/desktop_application.cpp apps/shell/glass_settings_session.cpp apps/shell/diagnostic_operations.cpp apps/shell/island_adapter.cpp platform/windows/application_tray.cpp
+add_library(lume-shell-memory-reclaimer STATIC apps/shell/shell_memory_reclaimer.cpp)
+target_include_directories(lume-shell-memory-reclaimer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(lume-shell-memory-reclaimer PUBLIC cxx_std_17)
+target_compile_definitions(lume-shell-memory-reclaimer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-shell-memory-reclaimer PRIVATE user32 psapi)
+lume_enable_native_warnings(lume-shell-memory-reclaimer)
+
+add_library(lume-desktop-application STATIC apps/shell/desktop_application.cpp apps/shell/desktop_launch_configuration.cpp apps/shell/deferred_environment_diagnostic.cpp apps/shell/desktop_navigation.cpp apps/shell/desktop_state_summary.cpp apps/shell/glass_settings_session.cpp apps/shell/diagnostic_operations.cpp apps/shell/island_adapter.cpp platform/windows/application_tray.cpp
   platform/windows/shell_activation.cpp)
 
 add_library(lume-desktop-service-lifecycle STATIC apps/shell/desktop_service_lifecycle.cpp)
@@ -129,6 +136,9 @@ lume_enable_native_warnings(lume-diagnostic-job-session)
 
 add_library(lume-wallpaper-session STATIC
     apps/shell/wallpaper_session.cpp
+    apps/shell/wallpaper_import_worker.cpp
+    apps/shell/wallpaper_library_projection.cpp
+    apps/shell/wallpaper_frame_index.cpp
     apps/shell/wallpaper_coverage.cpp
     platform/windows/wallpaper/protected_media.cpp)
 target_include_directories(lume-wallpaper-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -137,7 +147,7 @@ target_link_libraries(lume-wallpaper-session PUBLIC lume-platform-windows lume-w
 lume_enable_native_warnings(lume-wallpaper-session)
 target_include_directories(lume-desktop-application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-desktop-application PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-desktop-application PUBLIC lume-calendar-session lume-today-todo-session lume-performance-session lume-pomodoro-session lume-countdown-session lume-moments-session lume-spectrum-session lume-almanac-session lume-weather-session lume-organizer-session lume-desktop-icons-session lume-taskbar-session lume-wallpaper-session lume-native-clock lume-page-window lume-native-reminder lume-application-settings-session PRIVATE shell32 ole32 bcrypt)
+target_link_libraries(lume-desktop-application PUBLIC lume-calendar-session lume-today-todo-session lume-performance-session lume-pomodoro-session lume-countdown-session lume-moments-session lume-spectrum-session lume-almanac-session lume-weather-session lume-organizer-session lume-desktop-icons-session lume-taskbar-session lume-wallpaper-session lume-native-clock lume-page-window lume-native-reminder lume-application-settings-session lume-shell-memory-reclaimer PRIVATE shell32 ole32 bcrypt)
 lume_enable_native_warnings(lume-desktop-application)
 target_link_libraries(lume-desktop-application PUBLIC lume-dock-session)
 target_link_libraries(lume-desktop-application PUBLIC lume-dynamic-island)

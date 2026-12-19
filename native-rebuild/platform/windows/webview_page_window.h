@@ -10,6 +10,7 @@
 #include <vector>
 
 namespace lume::platform::windows {
+class WebViewIntegrityTask;
 // Owns only the presentation window and WebView lifetime. Business state stays in Shell.
 class WebViewPageWindow final {
 public:
@@ -40,6 +41,9 @@ public:
 private:
     struct State;
     std::shared_ptr<State> state_;
+    // Kept across Run() calls so reopening during slow verification resumes
+    // observing the same in-flight check. Destroyed after the window closes.
+    std::shared_ptr<WebViewIntegrityTask> integrityTask_;
     ThumbnailLookup thumbnailLookup_;
     WallpaperHandler wallpaperHandler_;
     WallpaperDropHandler wallpaperDropHandler_;

@@ -136,7 +136,7 @@ async function inspectPopup(page,popup,report,name) {
 test('shared settings choices: real Edge popups, native acknowledgements and keyboard/lifecycle behavior',
   {skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:150000},async t=>{
     const harness=await createBrowserHarness(process.env.LUME_SETTINGS_CHOICE_OUTPUT||
-      fileURLToPath(new URL('../../../build-artifacts/native-rebuild/browser/settings-choice/',import.meta.url)));
+      fileURLToPath(new URL('../../../build-artifacts/frontend-audit/settings/choices/',import.meta.url)));
     harness.report.scope='Desktop style accents and application selection colors, native acknowledgements and keyboard navigation';
     try {
       for(const [width,height,language] of [[1536,864,'zh-CN'],[1280,720,'en'],[680,864,'zh-CN'],[680,864,'en']])
@@ -204,7 +204,11 @@ test('shared settings choices: real Edge popups, native acknowledgements and key
             }
             if(width===1536)report.cases.push('0.75/1.25 CSS interface zoom: time popups remain next to triggers and within viewport');
 
-            await openChoice(page,time);await page.setViewportSize({width:width-20,height});await waitClosed(page);
+            popup=await openChoice(page,time);
+            await page.setViewportSize({width:width-20,height});
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            await inspectPopup(page,popup,report,'time-follow-resize');
+            await page.keyboard.press('Escape');await waitClosed(page);
             await page.setViewportSize({width,height});
             await page.setViewportSize({width,height:540});
             await timeTrigger.scrollIntoViewIfNeeded();await openChoice(page,time);
@@ -215,18 +219,33 @@ test('shared settings choices: real Edge popups, native acknowledgements and key
             await page.waitForTimeout(100);
             report.parentScroll={before:beforeScroll,after:await body.evaluate(node=>node.scrollTop),box:bodyBox,
               popupVisible:await page.locator(popupSelector).count()};
+            assert.notEqual(await body.evaluate(node=>node.scrollTop),beforeScroll,'real parent scrolling moves the trigger');
+            const inPanel=await timeTrigger.evaluate(node=>{
+              const trigger=node.getBoundingClientRect(),panel=node.closest('.settings-body').getBoundingClientRect();
+              return trigger.bottom>panel.top&&trigger.top<panel.bottom;
+            });
+            if(inPanel) {
+              await inspectPopup(page,page.locator(popupSelector),report,'time-follow-scroll');
+              await page.keyboard.press('Escape');
+            }
             await waitClosed(page);
-            assert.notEqual(await body.evaluate(node=>node.scrollTop),beforeScroll,'real parent scrolling closes the floating menu');
             await page.setViewportSize({width,height});
             await page.reload();await page.locator('[data-tab="notifications"]').click();
             assert.equal(await control('offWorkTime').inputValue(),'18:45');
             await root.locator('[data-island-notification-editor="off-work"]').click();
             assert.match(await triggerOf(control('offWorkTime')).textContent(),/18:45/);
-            report.cases.push('resize/real parent scroll close the popup; saved time reopen with confirmed proxy text');
+            report.cases.push('popup follows resize and scroll until its trigger leaves the panel; saved time reopens with confirmed proxy text');
 
             await page.locator('[data-titlebar-settings]').click();
             const languageSource=page.locator('[data-setting="language"]'),languageTrigger=triggerOf(languageSource);
             popup=await openChoice(page,languageSource);await inspectPopup(page,popup,report,'language-open');
+            if(width===680) {
+              for(const zoom of [.75,1.25,1]) {
+                await page.evaluate(zoom=>{document.documentElement.style.zoom=String(zoom);
+                  return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));},zoom);
+                await inspectPopup(page,popup,report,'language-live-zoom-'+zoom);
+              }
+            }
             await page.keyboard.press('Escape');await waitClosed(page);
             await page.evaluate(()=>choiceFixture.settingsSnapshot({interfaceScale:50}));
             assert.equal(await page.locator('#application-interface-scale').inputValue(),'50','real application settings snapshot updates its confirmed scale control');
@@ -256,6 +275,11 @@ test('shared settings choices: real Edge popups, native acknowledgements and key
             const legacy=page.locator('#dynamicIsland-layer');await legacy.click();
             const legacyPopup=page.locator('#dynamicIsland-layer-options');await legacyPopup.waitFor({state:'visible'});
             await inspectPopup(page,legacyPopup,report,'existing-select-open');
+            assert.ok(await legacyPopup.evaluate(node=>node.matches(':popover-open')),'legacy popup is above clipping ancestors');
+            assert.ok(await legacyPopup.evaluate(node=>{
+              const item=node.querySelector('[role="option"]'),rect=item.getBoundingClientRect();
+              return item.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+            }),'visible menu items are hit-testable');
             await legacyPopup.locator('[data-select-value="above"]').click();
             assert.equal(await page.evaluate(()=>choiceFixture.commands.filter(c=>c==='v1|dynamicIsland|topmost|true').length),1);
             await legacy.click();await page.keyboard.press('Escape');assert.equal(await legacy.getAttribute('aria-expanded'),'false');

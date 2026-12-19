@@ -50,8 +50,13 @@ void DiagnosticOperations::Begin(ui::PageCommand command, const std::function<st
 }
 void DiagnosticOperations::Record(std::string_view bytes) {
     if(!diagnostics::FeatureEnabled)return;
-    auto message=nlohmann::json::parse(bytes,nullptr,false);
-    if(!message.is_object())return;
+    const auto message=nlohmann::json::parse(bytes,nullptr,false);
+    if(message.is_object())Record(message);
+}
+void DiagnosticOperations::Record(const nlohmann::json& parsed) {
+    if constexpr(!diagnostics::FeatureEnabled)return;
+    if(!parsed.is_object())return;
+    auto message=parsed;
     const auto module=DiagnosticModuleForMessage(message);
     std::lock_guard<std::mutex> lock(mutex_);
     const auto pending=pending_.find(module);

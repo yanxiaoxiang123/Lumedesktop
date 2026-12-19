@@ -321,8 +321,8 @@ void RetryRegression(const TaskbarPaths& paths) {
         Check(state.starts == 2 && state.resets == 2 && runtime.Shutdown() && !state.autoHide,
               "explicit retry succeeds once and retains normal shutdown recovery");
     }
-    {
-        Files files; Shared state; state.startError = Error::CoreRestartRequired;
+    for (const auto failure : {Error::CoreRestartRequired, Error::ForeignTaskbarService}) {
+        Files files; Shared state; state.startError = failure;
         TaskbarRuntime runtime(paths, {}, &files,
             [&](const auto&, const auto& cancel) { return std::make_unique<Port>(state, cancel); });
         Check(runtime.Apply(on) && Wait([&] { return state.starts == 1 && !runtime.Snapshot().applying; }), "module reload requirement settles without retrying");
@@ -381,6 +381,7 @@ struct FixtureWindow {
     UINT closeDelay = 1;
     int exitCode = 0;
     bool closing = false;
+    bool lateDialog = false;
     std::filesystem::path statusFile;
     unsigned proofTicks = 0;
 };
@@ -396,6 +397,13 @@ LRESULT CALLBACK CoreFixtureWindow(HWND window, UINT message, WPARAM w, LPARAM l
     }
     if (message == WM_TIMER && w == 1) { DestroyWindow(window); return 0; }
     if (message == WM_TIMER && w == 2) { PostQuitMessage(9); return 0; }
+    if (message == WM_TIMER && w == 4 && fixture && fixture->lateDialog) {
+        MessageBoxW(window,
+            L"Failed to initialize XAML Diagnostics.\n\n0x80070005: Access is denied.",
+            L"Lume Taskbar Core - Error", MB_OK | MB_ICONERROR);
+        DestroyWindow(window);
+        return 0;
+    }
     if (message == WM_TIMER && w == 3 && fixture && !fixture->statusFile.empty()) {
         DWORD explorer = 0; GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &explorer);
         ++fixture->proofTicks;
@@ -413,9 +421,10 @@ LRESULT CALLBACK CoreFixtureWindow(HWND window, UINT message, WPARAM w, LPARAM l
     if (message == WM_DESTROY) { PostQuitMessage(fixture ? fixture->exitCode : 0); return 0; }
     return DefWindowProcW(window, message, w, l);
 }
-int RunCoreFixture(bool neverReady, std::filesystem::path statusFile = {}, int exitCode = 0) {
+int RunCoreFixture(bool neverReady, std::filesystem::path statusFile = {}, int exitCode = 0, bool lateDialog = false) {
     FixtureWindow fixture; fixture.closeDelay = 350;
     fixture.exitCode = exitCode;
+    fixture.lateDialog = lateDialog;
     fixture.statusFile = std::move(statusFile);
     WNDCLASSEXW type{}; type.cbSize = sizeof(type); type.hInstance = GetModuleHandleW(nullptr);
     type.lpfnWndProc = CoreFixtureWindow;
@@ -424,6 +433,7 @@ int RunCoreFixture(bool neverReady, std::filesystem::path statusFile = {}, int e
     const auto window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, type.lpszClassName,
         L"Lume isolated lifecycle fixture", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, &fixture);
     if (!window || !SetTimer(window, 2, 10000, nullptr)) return 3;
+    if (lateDialog && !SetTimer(window, 4, 1800, nullptr)) return 5;
     if (!fixture.statusFile.empty() && !SetTimer(window, 3, 200, nullptr)) return 4;
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
@@ -457,6 +467,25 @@ bool PopupDialogRegression() {
           "explicit retry after the dialog failure starts a repaired fixture");
     Check(core.Stop(false) == Error::None && launches == 2,
           "repaired fixture shuts down without a replacement process");
+    return true;
+}
+bool StableDialogRegression() {
+    std::atomic_bool cancel{false};
+    TaskbarCoreTimings timings;
+    timings.startTimeoutMs = 5000; timings.readySettleMs = 100;
+    timings.waitSliceMs = 10; timings.stopTimeoutMs = 1000;
+    timings.xamlWaitMs = 0;
+    TaskbarCoreProcess core(cancel, [&](bool, TaskbarCoreLaunch& launch) {
+        launch.executable = FixtureExecutable();
+        launch.arguments = L"--taskbar-core-fixture late-dialog";
+        return Error::None;
+    }, timings);
+    Check(core.Start() == Error::None && core.Ready(),
+          "late-dialog fixture becomes ready before showing its dialog");
+    Check(Wait([&] { return !core.Ready(); }, 5000),
+          "stable-running window-event guard notices and dismisses a late error dialog");
+    Check(core.Stop(false) == Error::CoreAccessDenied,
+          "late dialog failure remains terminal after stable running");
     return true;
 }
 bool RunPopupRegressionOnPrivateDesktop() {
@@ -688,6 +717,10 @@ bool ProcessLifecycleRegression() {
             }, static_cast<LPARAM>(child));
         }
         expect(started == Error::None && core.Alive() && core.Ready(), "real core fixture exposes its own ready window");
+        const auto identity = core.Identity();
+        expect(identity.processId == GetProcessId(reinterpret_cast<HANDLE>(core.ExitSignal())) &&
+                   identity.createdAt != 0,
+               "owned core identity reports the live child pid and creation time");
         expect(core.Stop(false) == Error::CoreStop, "real core fixture exceeds the first normal-shutdown deadline");
         expect(!core.Ready() && core.Start() == Error::CoreStop,
                "a core already shutting down cannot acknowledge a new enable request");
@@ -695,6 +728,7 @@ bool ProcessLifecycleRegression() {
                "the original delayed core really exits after the first deadline");
         expect(core.Stop(false) == Error::None && launches == 1 && !core.HasProcess(),
                "completed delayed normal shutdown is acknowledged without launching another core");
+        expect(core.Identity().processId == 0, "stopped core exposes no owned process identity");
     }
     return passed;
 }
@@ -808,12 +842,15 @@ int main(int count, char** args) {
         if (passed) std::cout << "taskbar atomic non-graphical process regressions passed\n";
         return passed ? 0 : 1;
     }
-    if (count == 3 && !std::strcmp(args[1], "--taskbar-core-fixture"))
-        return RunCoreFixture(!std::strcmp(args[2], "never-ready"), {},
-            !std::strcmp(args[2], "fail-close") ? 7 : 0);
+    if (count == 3 && !std::strcmp(args[1], "--taskbar-core-fixture")) {
+        const bool neverReady = !std::strcmp(args[2], "never-ready");
+        const bool lateDialog = !std::strcmp(args[2], "late-dialog");
+        return RunCoreFixture(neverReady, {}, !std::strcmp(args[2], "fail-close") ? 7 : 0, lateDialog);
+    }
     Check(AtomicProcessRegression(), "atomic non-graphical subprocess regressions");
     Check(ProcessLifecycleRegression(), "real subprocess lifecycle regressions");
     Check(DiagnosticReportRegression(), "structured effect report regressions");
+    Check(StableDialogRegression(), "stable-running dialog guard event regressions");
     Check(RunPopupRegressionOnPrivateDesktop(), "real core popup regression on a private desktop");
     Files files; Shared shared; std::atomic_int notifications{0};
     TaskbarPaths paths{"taskbar.json", {}, {}};

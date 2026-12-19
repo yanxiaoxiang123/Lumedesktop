@@ -55,6 +55,11 @@ void Check(bool ok, const char* message) {
 int main() {
     using namespace lume::platform::windows;
     using lume::taskbar::Error;
+    Check(IsTranslucentService(L"ExplorerTAP.dll", LR"(C:\Profiles\Test\Packages\28017CharlesMilette.TranslucentTB_v826wp6bftszj\TempState\ExplorerTAP.dll)"),
+          "the packaged service remains identifiable even without a running app");
+    Check(!IsTranslucentService(L"ExplorerTAP.dll", LR"(C:\Temp\Lume Taskbar Core\ExplorerTAP.dll)") &&
+          !IsTranslucentService(L"ExplorerHooks.dll", LR"(C:\Packages\28017CharlesMilette.TranslucentTB_test\ExplorerHooks.dll)"),
+          "Lume's own service and unrelated hooks are not a foreign taskbar service");
     std::atomic_bool cancelled{false};
     TaskbarPaths paths{};
     paths.allowSystemEffects = true;

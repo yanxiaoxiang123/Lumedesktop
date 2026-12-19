@@ -792,7 +792,6 @@ select {
 .wallpaper-detail-media,
 .wallpaper-detail-poster,
 .wallpaper-preview-video,
-.wallpaper-detail-shade,
 .wallpaper-detail-placeholder {
   position: absolute;
   inset: 0;
@@ -816,11 +815,6 @@ select {
 .wallpaper-preview-video { z-index: 1; opacity: 0; }
 .wallpaper-preview-video[data-ready="true"] { opacity: 1; }
 .wallpaper-preview-video:not([src]) { visibility: hidden; }
-.wallpaper-detail-shade {
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(180deg, rgba(3, 6, 10, 0.18), transparent 30%, rgba(3, 6, 10, 0.56));
-}
 .wallpaper-detail .wallpaper-detail-bar {
   z-index: 4;
   width: min(var(--wallpaper-detail-width, 520px), calc(100% - 20px));
@@ -1050,30 +1044,6 @@ select {
   .wallpaper-info-sidebar { bottom: 108px; }
   .wallpaper-preview-button { bottom: 114px; }
 }
-@media (max-width: 760px) {
-  .wallpaper-detail .wallpaper-detail-bar {
-    width: calc(100% - 20px);
-    gap: 8px;
-    padding: 8px;
-    grid-template-columns: 26px minmax(0, 1fr) 30px 30px 100px;
-    grid-template-areas: "back info remove settings actions";
-  }
-  .wallpaper-detail-meta { gap: 9px; }
-  .wallpaper-detail-actions, .wallpaper-detail-apply-wrap, .wallpaper-apply { width: 100px; min-width: 0; }
-}
-@media (max-width: 480px) {
-  .wallpaper-detail .wallpaper-detail-bar {
-    height: auto;
-    grid-template-columns: 26px minmax(0, 1fr) 30px 30px;
-    grid-template-areas: "back info remove settings" ". actions actions actions";
-    border-radius: 8px;
-    gap: 4px 8px;
-  }
-  .wallpaper-detail-actions { justify-self: end; }
-  .wallpaper-detail-meta { gap: 6px; }
-  .wallpaper-apply { height: 26px; }
-  .wallpaper-detail-target-menu { bottom: calc(100% + 48px); }
-}
 #notice {
   position: absolute;
   z-index: 10000;
@@ -1118,10 +1088,7 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
   box-shadow: 0 0 0 1000px transparent inset;
   transition: background-color 600000s 0s, color 600000s 0s;
 }
-/* Four cards a row on every display scale and window size. The flex rows
-   above wrapped to three once 4 x 260px no longer fit (125%/150% scaling or
-   a smaller window); a fixed grid shrinks the cards instead. Only a really
-   narrow window falls back to two. */
+/* The grid controller sets columns from the measured content width. */
 .wallpaper-grid {
   min-height: 0;
   align-content: start;
@@ -1129,9 +1096,10 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
   overflow: auto;
   padding: 0 8px clamp(28px, 2.2vw, 48px) 0;
 }
+.CardGrid { --card-columns: 4; }
+.wallpaper-grid { --card-columns: 1; }
 .CardGrid,
 .wallpaper-grid {
-  --card-columns: 4;
   --card-gap: clamp(22px, 1.7vw, 38px);
   display: grid;
   grid-template-columns: repeat(var(--card-columns), minmax(0, 1fr));
@@ -1141,9 +1109,7 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
 /* A min-height on a 16:9 box is transferred into a minimum width (146 px
    tall forces 260 px wide), which would overflow the columns. Size the height
    from the column width instead, never below the old minimum. */
-.CardGrid > .Card,
-.wallpaper-grid > .Card,
-.wallpaper-grid > .wallpaper-card {
+.CardGrid > .Card {
   min-width: 0;
   min-height: 0;
   aspect-ratio: auto;
@@ -1154,8 +1120,14 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
   grid-column: 1 / -1;
 }
 @media (max-width: 639px) {
-  .CardGrid,
-  .wallpaper-grid {
+  .CardGrid {
     --card-columns: 2;
   }
+}
+
+#app .page-load-error { display: block; color: #1d1d1f; }
+.page-load-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.page-load-actions button {
+  min-height: 36px; padding: 6px 12px; color: #005bbb;
+  background: white; border: 1px solid #d6d9e0; border-radius: 8px;
 }

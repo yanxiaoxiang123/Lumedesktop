@@ -8,7 +8,9 @@
    Sidebar numbers resolve from these tokens; surfaces stay flat, with no
    gradients, blur or decorative shadows. */
 :root {
-  --lume-sidebar-width: 232px;
+  --lume-sidebar-expanded: 232px;
+  --lume-sidebar-width: var(--lume-sidebar-expanded);
+  --page-gutter: 32px;
   --lume-size-16: 16px;
   --lume-size-24: 24px;
   --lume-size-32: 32px;
@@ -38,6 +40,9 @@
   --lume-sidebar-hover: #ececf0;
   --lume-sidebar-active: rgba(0, 122, 255, 0.12);
 }
+@media (min-width: 1440px) { :root { --page-gutter: 48px; } }
+@media (max-width: 1020px) { :root { --page-gutter: 24px; } }
+@media (max-width: 760px) { :root { --page-gutter: 16px; } }
 #app #titlebar {
   position: absolute;
   inset: 0;
@@ -74,7 +79,6 @@
   border-right: 1px solid #e5e5ea;
   color: #1d1d1f;
   pointer-events: auto;
-  transition: width 0.2s ease;
 }
 /* Brand row: 32px avatar + 40px row; icon centre and label line match the
    navigation rows below (centre x=32, label x=52 from the sidebar edge). */
@@ -130,6 +134,8 @@
   width: 100%;
   height: var(--lume-sidebar-row-height);
 }
+#titlebar .SearchToggle, #titlebar .SearchClose { display: none; }
+#titlebar .lume-search-panel { height: 100%; }
 #titlebar .ModuleSearch {
   box-sizing: border-box;
   position: relative;
@@ -164,8 +170,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: var(--lume-sidebar-icon-slot);
-  height: var(--lume-sidebar-icon-slot);
+  width: var(--lume-size-32);
+  height: var(--lume-size-32);
   padding: 0;
   border: 0;
   border-radius: var(--lume-sidebar-inner-radius);
@@ -194,18 +200,19 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: var(--lume-size-16);
-  height: var(--lume-size-16);
+  width: var(--lume-size-32);
+  height: var(--lume-size-32);
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: #d1d1d6;
-  color: #ffffff;
-  font-size: 12px;
+  border-radius: var(--lume-radius-8);
+  background: transparent;
+  color: #60616b;
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
-#titlebar .SearchClear:hover { background: #aeaeb2; color: #ffffff; }
+#titlebar .SearchClear[hidden] { display: none; }
+#titlebar :is(.SearchClear, .SearchSubmit, .SearchClose):hover { background: rgba(0, 0, 0, 0.06); }
 
 /* Sidebar navigation: 40px rows, 4px apart, 24px icon slots, 8px gap. */
 .lume-tabs {
@@ -347,52 +354,56 @@
   pointer-events: none;
 }
 
-/* Narrow windows fold the sidebar into a 64px icon rail. Padding 12px keeps
-   the 40px controls on the same 4px grid; the focused search expands flat
-   over the canvas while keeping its 24px icon slot. */
-@media (max-width: 760px) {
-  :root, :root[data-manager-skin="console"] { --lume-sidebar-width: 64px; }
-  .lume-sidebar {
-    align-items: center;
-    gap: var(--lume-sidebar-section-gap);
-    padding: var(--lume-sidebar-pad-y) var(--lume-sidebar-pad-x);
-  }
-  .lume-sidebar__brand { justify-content: center; width: auto; padding: 0; gap: 0; }
-  .lume-wordmark,
-  .lume-sidebar__version { display: none; }
-  .lume-tabs { width: 100%; align-items: center; gap: var(--lume-sidebar-item-gap); }
-  .lume-nav-link {
-    width: var(--lume-sidebar-row-height);
-    height: var(--lume-sidebar-row-height);
-    padding: 0;
-    justify-content: center;
-    gap: 0;
-    border-radius: var(--lume-sidebar-radius);
-  }
-  .lume-nav-link__label { display: none; }
-  #titlebar .lume-sidebar__search { height: var(--lume-sidebar-row-height); }
-  #titlebar .ModuleSearch {
-    width: var(--lume-sidebar-row-height);
-    height: var(--lume-sidebar-row-height);
-    padding: 0 var(--lume-space-8);
-    gap: 0;
-    overflow: hidden;
-  }
-  #titlebar .SearchInput { width: 0; flex: 0 0 0; }
-  #titlebar .ModuleSearch:focus-within {
-    position: fixed;
-    z-index: 10001;
-    top: var(--lume-space-12);
-    left: calc(var(--lume-sidebar-width) + var(--lume-space-8));
-    width: min(320px, calc(100vw - 190px));
-    height: var(--lume-sidebar-row-height);
-    padding: 0 var(--lume-space-8);
-    gap: var(--lume-space-8);
-    overflow: visible;
-    background: #ffffff;
-    box-shadow: inset 0 0 0 1px #007aff, 0 0 0 3px rgba(0, 122, 255, 0.15);
-  }
-  #titlebar .ModuleSearch:focus-within .SearchInput { width: 100%; flex: 1 1 auto; }
-  .lume-titlebar__controls { padding-right: var(--lume-space-4); }
-  .lume-titlebar__button { width: var(--lume-size-32); height: var(--lume-size-32); }
+/* The rail is selected from the expanded content width by updateSidebar(). */
+:root[data-sidebar-rail], :root[data-manager-skin][data-sidebar-rail] { --lume-sidebar-width: 64px; }
+[data-sidebar-rail] .lume-sidebar { align-items: center; padding-inline: 12px; }
+[data-sidebar-rail] .lume-sidebar__brand { justify-content: center; width: auto; padding: 0; }
+[data-sidebar-rail] :is(.lume-wordmark, .lume-sidebar__version, .lume-nav-link__label) { display: none; }
+[data-sidebar-rail] .lume-tabs { width: 100%; align-items: center; }
+[data-sidebar-rail] .lume-nav-link,
+[data-sidebar-rail] #titlebar .SearchToggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--lume-sidebar-row-height);
+  height: var(--lume-sidebar-row-height);
+  padding: 0;
 }
+[data-sidebar-rail] #titlebar .SearchToggle {
+  border: 0;
+  border-radius: var(--lume-sidebar-radius);
+  color: #4c505a;
+  background: var(--lume-sidebar-field);
+}
+[data-sidebar-rail] #titlebar .SearchToggle svg { width: 19px; height: 19px; }
+[data-sidebar-rail] #titlebar .SearchToggle:is(:hover,[aria-expanded="true"]) { background: #fff; color: #007aff; }
+[data-sidebar-rail] #titlebar .lume-search-panel { display: none; }
+[data-sidebar-rail] #titlebar .SearchToggle[aria-expanded="true"] + .lume-search-panel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: fixed;
+  left: calc(var(--lume-sidebar-width) + var(--page-gutter));
+  right: var(--page-gutter);
+  top: calc(var(--bar-height, 44px) + 4px);
+  height: var(--lume-sidebar-row-height);
+  -webkit-app-region: no-drag;
+}
+[data-sidebar-rail] #titlebar .ModuleSearch { min-width: 0; flex: 1; }
+[data-sidebar-rail] #titlebar .SearchClose {
+  display: block;
+  flex: none;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: #005fc9;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+/* Pages already reserve the 44px drag strip. Add only the temporary row. */
+[data-sidebar-rail] #app:has(> #titlebar .SearchToggle[aria-expanded="true"]) {
+  padding-top: calc(var(--lume-sidebar-row-height) + 12px);
+}
+[data-sidebar-rail] .lume-titlebar__controls { padding-right: 4px; }
+[data-sidebar-rail] .lume-titlebar__button { width: 32px; height: 32px; }

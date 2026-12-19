@@ -1,6 +1,7 @@
 #pragma once
 #include "platform/windows/taskbar/taskbar_runtime.h"
 #include <windows.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -17,10 +18,14 @@ public:
     bool RevealForTray();
     taskbar::Preferences Preferences() const;
     std::wstring State() const;
+    std::uint64_t Revision() const;
     bool Running() const;
     bool HasWork() const;
     bool HasRecovery() const;
     bool Shutdown();
+    // Identity of the taskbar helper owned by this shell instance; zero when
+    // the helper is not running or verification uses an injected port.
+    taskbar::CoreProcessIdentity OwnedCoreProcess() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

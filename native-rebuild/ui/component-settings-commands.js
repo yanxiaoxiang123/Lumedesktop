@@ -1,6 +1,6 @@
 import {t} from './localization.js';
-import {searchWeatherCities,selectWeatherLocation} from './weather.js';
-import {isGeoWeatherCity} from './weather-location.js';
+import {isGeoWeatherCity} from './weather-location-protocol.js';
+import {countdownDays} from './countdown-protocol.js';
 
 const selects={
   'clock-style':['clock','style'],'clock-material':['clock','material'],
@@ -22,7 +22,6 @@ const dockRanges={
   'dock-position-offset':'positionOffset',
   'dock-bottom-offset':'bottomOffset','dock-icon-spacing':'iconSpacing',
 };
-import {countdownDays} from './countdown.js';
 const toggles={
   toggle:['clock','enabled','enabled'],
   ...Object.fromEntries(['calendar','performance','spectrum','todayTodo','almanac','weather','pomodoro','countdown','moments',
@@ -109,7 +108,7 @@ export function createComponentSettingsCommands({getState,request,send,showNotic
     },
     input(target) {
       if (target.matches('[data-weather-city-search]')) {
-        searchWeatherCities(target);
+        import('./weather.js').then(({searchWeatherCities})=>searchWeatherCities(target)).catch(()=>{});
         return true;
       }
       if(target.matches('[data-setting-slider],[data-setting-number]'))return true;
@@ -128,7 +127,7 @@ export function createComponentSettingsCommands({getState,request,send,showNotic
     },
     change(target) {
       if(target.matches('[data-weather-location]')) {
-        selectWeatherLocation(target,getState(),request);
+        import('./weather.js').then(({selectWeatherLocation})=>selectWeatherLocation(target,getState(),request)).catch(()=>{});
         return true;
       }
       if(target.matches('[data-setting-slider],[data-setting-number]'))return true;

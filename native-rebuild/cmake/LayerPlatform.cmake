@@ -215,6 +215,10 @@ target_link_libraries(lume-native-calendar PUBLIC lume-core PRIVATE lume-widget-
 lume_enable_native_warnings(lume-native-calendar)
 
 add_library(lume-ui-integrity STATIC platform/windows/ui_integrity.cpp)
+# Make the generated manifest a rebuild dependency even when localized MSVC
+# include output cannot be parsed by Ninja on an incremental build.
+set_property(SOURCE platform/windows/ui_integrity.cpp APPEND PROPERTY OBJECT_DEPENDS
+  "${CMAKE_BINARY_DIR}/generated/ui_integrity_manifest.h")
 target_include_directories(lume-ui-integrity PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(lume-ui-integrity PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-ui-integrity PRIVATE bcrypt)
@@ -222,6 +226,9 @@ lume_enable_native_warnings(lume-ui-integrity)
 
 add_library(lume-page-window STATIC
   platform/windows/webview_page_window.cpp
+  platform/windows/webview_integrity_task.cpp
+  platform/windows/webview_message_intake.cpp
+  platform/windows/webview_environment_loader.cpp
   platform/windows/webview_thumbnails.cpp
   platform/windows/wallpaper/card_thumbnail.cpp
   platform/windows/webview_process_memory.cpp

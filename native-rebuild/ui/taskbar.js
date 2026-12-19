@@ -22,6 +22,7 @@ const errors=()=>({
   'framework-install':t('任务栏所需的 Windows 框架安装失败，请重新启用功能；若仍失败，请导出本地诊断报告','Could not install the Windows frameworks required by the taskbar. Enable the feature again; if it still fails, export a diagnostic report.'),
   'core-exited':t('任务栏透明服务意外退出，效果尚未恢复','The taskbar transparency service exited unexpectedly. Appearance has not been restored.'),
   'core-access-denied':t('任务栏透明服务接入系统任务栏时被拒绝访问（0x80070005），已停止自动重试，请导出本地诊断报告','The taskbar transparency service was denied access to the Windows taskbar (0x80070005). Automatic retries have stopped. Export a diagnostic report.'),
+  'foreign-taskbar-service':t('资源管理器仍加载着 TranslucentTB。请退出该程序并关闭其开机启动，保存工作后在任务管理器中重新启动 Windows 资源管理器。Lume 会在资源管理器重启后重试','Explorer still has TranslucentTB loaded. Exit it and disable its startup entry, save your work, then restart Windows Explorer in Task Manager. Lume will retry after Explorer restarts.'),
   'core-restart-required':t('任务栏接入模块需要重新加载，已停止自动重试。请保存工作后重启 Windows，再启动当前版本的 Lume','The taskbar integration module must be reloaded. Automatic retries have stopped. Save your work and restart Windows, then start the current Lume version.'),
   'core-attach-timeout':t('任务栏接入系统 XAML 超时（0x80070102），已停止自动重试，请导出本地诊断报告','Connecting to the Windows taskbar XAML timed out (0x80070102). Automatic retries have stopped. Export a diagnostic report.'),
   'core-failure':t('任务栏透明服务运行失败，已停止自动重试；请重新启用功能后再试','The taskbar transparency service failed. Automatic retries have stopped; enable the feature again to retry.'),
@@ -48,6 +49,7 @@ export function taskbarStatus(state) {
   // "Not fully restored" only applies when the feature is off. While it is on,
   // show the actual apply failure, including failures awaiting explicit retry.
   if(state.taskbar.pendingRecovery && !state.taskbar.enabled) {
+    if(['foreign-taskbar-service','core-restart-required'].includes(state.taskbarError))return message;
     const recovery=messages.recovery;
     return message && message!==recovery ? `${message}${t('；','; ')}${recovery}` : recovery;
   }

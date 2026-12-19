@@ -1,6 +1,7 @@
 import {escapeHTML as h,titlebarBackIcon} from './dom.js';
 import {t} from './localization.js';
 import {lumeIcon} from './lume-icons.js';
+import {anchorSettingsMenu} from './settings-choice.js';
 
 // All component settings use the island's sidebar frame; services and commands
 // remain owned by each component. Unfinished island pages stay out of navigation.
@@ -156,22 +157,8 @@ export function syncSettingsPending(root,pending) {
   }
 }
 
-// A pending native request must block activation without discarding keyboard focus.
-export function syncSettingsControlBusy(control,busy) {
-  const disabled=busy && control.ownerDocument?.activeElement!==control;
-  if(control.getAttribute?.('aria-disabled')!==String(busy))control.setAttribute('aria-disabled',String(busy));
-  if(control.disabled!==disabled)control.disabled=disabled;
-  if(control.tagName==='INPUT' && control.readOnly!==busy)control.readOnly=busy;
-}
-
-export function syncSettingsSwitch(control,enabled,busy) {
-  control.classList.toggle('checked',enabled);
-  if(control.getAttribute?.('aria-checked')!==String(enabled))control.setAttribute('aria-checked',String(enabled));
-  syncSettingsControlBusy(control,busy);
-}
-
-// Pages keep their own error translations, including recovery notices.
-// Do not format messages for panels that are not mounted.
+import {syncSettingsControlBusy,syncSettingsSwitch} from './settings-switch.js';
+export {syncSettingsControlBusy,syncSettingsSwitch} from './settings-switch.js';
 export function syncSettingsFeedback(root,scope,state,busy,format) {
   const action=scope==='clock'?'reset':scope+'-reset';
   const reset=root.querySelector(`[data-action="${action}"]`);
@@ -203,16 +190,38 @@ export function syncSettingsSelect(root,id,value,options,disabled,preserveFocus=
 }
 
 export function mountSettingsSelect(root,onChange) {
-  const close=()=>root.querySelectorAll('.setting-select').forEach(select=>{
-    select.querySelector('[role="listbox"]').hidden=true;
-    select.querySelector('[role="combobox"]').setAttribute('aria-expanded','false');
-  });
+  const doc=root.ownerDocument;
+  let active=null;
+  function close() {
+    if(!active)return;
+    const {list,trigger,observer,unanchor}=active;active=null;
+    observer.disconnect();unanchor?.();
+    if(list.matches(':popover-open'))list.hidePopover();
+    list.hidden=true;trigger.setAttribute('aria-expanded','false');
+  }
+  function open(trigger) {
+    if(active?.trigger===trigger)return;
+    close();
+    const list=trigger.nextElementSibling;
+    // Keep event delegation and host sync in the original DOM subtree, but
+    // let the browser paint outside rounded cards and scroll containers.
+    list.setAttribute('popover','manual');list.hidden=false;list.showPopover?.();
+    trigger.setAttribute('aria-expanded','true');
+    const observer=new doc.defaultView.MutationObserver(()=>{if(list.hidden)close();});
+    observer.observe(list,{attributes:true,attributeFilter:['hidden']});
+    active={trigger,list,observer};
+    const unanchor=anchorSettingsMenu(list,trigger,close);
+    if(active)active.unanchor=unanchor;else unanchor();
+  }
   const click=event=>{
     const trigger=event.target.closest('[data-select]');
     if(trigger && !trigger.disabled && trigger.getAttribute('aria-disabled')!=='true') {
       const list=trigger.nextElementSibling,opening=list.hidden;
-      close(); list.hidden=!opening; trigger.setAttribute('aria-expanded',String(opening));
-      if(opening) (list.querySelector('[aria-selected="true"]')||list.querySelector('button'))?.focus();
+      if(!opening)close();
+      else {
+        open(trigger);
+        (list.querySelector('[aria-selected="true"]')||list.querySelector('button'))?.focus({preventScroll:true});
+      }
     }
     const option=event.target.closest('[data-select-value]');
     if(option) {
@@ -231,15 +240,14 @@ export function mountSettingsSelect(root,onChange) {
     }
     if(event.key==='Escape') {close();select.querySelector('[role="combobox"]').focus();event.preventDefault();}
     if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
-      event.preventDefault(); const list=select.querySelector('[role="listbox"]'); list.hidden=false;
-      select.querySelector('[role="combobox"]').setAttribute('aria-expanded','true');
-      const options=[...list.querySelectorAll('button')]; const current=options.indexOf(document.activeElement);
+      event.preventDefault(); const list=select.querySelector('[role="listbox"]');open(trigger);
+      const options=[...list.querySelectorAll('button')]; const current=options.indexOf(doc.activeElement);
       const index=event.key==='Home'?0:event.key==='End'?options.length-1:(current+(event.key==='ArrowDown'?1:-1)+options.length)%options.length;
       options[index]?.focus();
     }
-    if(event.key==='Tab') close();
+    if(event.key==='Tab'&&active){close();trigger.focus({preventScroll:true});}
   };
   const outside=event=>{if(!event.target.closest('.setting-select'))close();};
-  root.addEventListener('click',click);root.addEventListener('keydown',key);document.addEventListener('pointerdown',outside);
-  return ()=>{root.removeEventListener('click',click);root.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);};
+  root.addEventListener('click',click);root.addEventListener('keydown',key);doc.addEventListener('pointerdown',outside);
+  return ()=>{close();root.removeEventListener('click',click);root.removeEventListener('keydown',key);doc.removeEventListener('pointerdown',outside);};
 }

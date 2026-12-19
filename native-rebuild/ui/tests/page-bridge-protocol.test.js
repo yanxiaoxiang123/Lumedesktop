@@ -97,10 +97,12 @@ test('everything the page sends is accepted by the host', () => {
     for (const value of [min - 1, min, min + 1, max - 1, max, max + 1]) numbers.add(value);
   }
   // Names the page knows that the host table may not mention.
-  const page = readFileSync(new URL('../bridge.js', import.meta.url), 'utf8');
-  const send = page.slice(page.indexOf('send(...parts)'), page.indexOf('subscribe(callback)'));
-  for (const m of send.matchAll(/['"]([A-Za-z][\w-]*)['"]/g)) words.add(m[1]);
-  for (const m of page.matchAll(/^const (?:styles|themes|materials|cities) = \[([^\]]*)\]/gm))
+  const page = readFileSync(new URL('../legacy-command-protocol.js', import.meta.url), 'utf8');
+  const protocol = readFileSync(new URL('../host-message-protocol.js', import.meta.url), 'utf8');
+  // Command words live in the pure allowlist module; bridge.js only sends the
+  // already encoded payload. Shared value tables live with the host validators.
+  for (const m of page.matchAll(/['"]([A-Za-z][\w-]*)['"]/g)) words.add(m[1]);
+  for (const m of protocol.matchAll(/^const (?:styles|themes|materials|cities) = \[([^\]]*)\]/gm))
     for (const w of m[1].matchAll(/"([^"]+)"/g)) words.add(w[1]);
   words.add('solid');
   const kinds = [...words], values = [...words, true, false, ...numbers];

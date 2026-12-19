@@ -401,7 +401,7 @@ foreach ($relative in Get-Content -LiteralPath (Join-Path $releaseRoot 'ui/paylo
     if ($relative -match '(^|/)(build-artifacts|test-results|playwright-report|coverage|\.cache|verification|evidence|tests|tools|node_modules)(/|$)') {
         throw "Development artifact must not enter the installer or recovery UI: $relative"
     }
-    if ($relative -match '^(assets/music/|music[-.])' -and $relative -ne 'music-desktop.js') {
+    if ($relative -match '^(assets/music/|music[-.])' -and $relative -notmatch '^music-desktop(-[^/]+)?\.js$') {
         throw "Unexpected player UI file: $relative"
     }
     $sourceUi = Join-Path $uiSource $relative

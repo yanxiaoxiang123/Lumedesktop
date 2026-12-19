@@ -1,4 +1,5 @@
-export const isGeoWeatherCity = value => typeof value === 'string' && /^geo-[1-9][0-9]{0,9}$/.test(value);
+import {isGeoWeatherCity} from './weather-location-protocol.js';
+export {isGeoWeatherCity} from './weather-location-protocol.js';
 
 let locations;
 export function loadWeatherLocations() {

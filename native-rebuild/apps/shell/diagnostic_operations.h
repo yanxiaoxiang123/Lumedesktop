@@ -28,6 +28,8 @@ public:
     // taskbarRevision is read only for taskbar commands.
     void Begin(ui::PageCommand command, const std::function<std::uint64_t()>& taskbarRevision);
     void Record(std::string_view bytes);
+    // Uses an already-parsed snapshot shared by logging and effect checks.
+    void Record(const nlohmann::json& message);
     void Clear();
 private:
     diagnostics::Collector& collector_;

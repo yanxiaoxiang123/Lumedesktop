@@ -11,6 +11,9 @@
 #include "core/ui/webview_lifecycle.h"
 #include "platform/windows/webview_process_memory.h"
 #include "platform/windows/ui_integrity.h"
+#include "platform/windows/webview_integrity_task.h"
+#include "platform/windows/webview_message_intake.h"
+#include "platform/windows/webview_environment_loader.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include <WebView2.h>
 #include <shlobj.h>
@@ -32,126 +35,39 @@
 namespace lume::platform::windows {
 using namespace webview_detail;
 namespace {
+class OwnedHandle final {
+public:
+    OwnedHandle()=default;
+    ~OwnedHandle(){reset();}
+    OwnedHandle(const OwnedHandle&)=delete;
+    OwnedHandle& operator=(const OwnedHandle&)=delete;
+    void reset(HANDLE value=nullptr)noexcept {if(value_)CloseHandle(value_);value_=value;}
+    HANDLE get()const noexcept {return value_;}
+    operator HANDLE()const noexcept {return value_;}
+private:
+    HANDLE value_=nullptr;
+};
 constexpr const wchar_t* kClassName = lume::window_ids::ManagerClass;
 constexpr wchar_t kPageUrl[] = L"https://lume.local/index.html";
 constexpr UINT kDragMessage = WM_APP + 21;
 constexpr UINT kFullscreenMessage = WM_APP + 22;
-constexpr UINT kPageCommandMessage = WM_APP + 29;
-constexpr UINT kWallpaperCommandMessage = WM_APP + 24;
-constexpr UINT kWallpaperDropMessage = WM_APP + 25;
-constexpr UINT kApplicationCommandMessage = WM_APP + 26;
-constexpr UINT kLifecycleCleanupMessage = WM_APP + 27;
 constexpr UINT_PTR kStartupTimeout = 1;
 constexpr UINT_PTR kCleanupTimeout = 2;
 constexpr UINT_PTR kIntegrityPoll = 3;
-constexpr UINT_PTR kWorkingSetTrim = 4;
-constexpr UINT kWorkingSetTrimIntervalMs = 5000;
-constexpr ULONGLONG kBackgroundMemoryTrimDelayMs = 3000;
-constexpr DWORD kForegroundMemoryIdleMs = 15000;
-constexpr ULONGLONG kWorkingSetRetrimIntervalMs = 15000;
-constexpr UINT kMaxDroppedFiles = 32;
+constexpr UINT_PTR kMemoryPressureCheck = 4;
+// The foreground page is not trimmed on an idle timer. This low-frequency
+// check only performs extra cleanup when Windows reports real low memory.
+constexpr UINT kMemoryPressureCheckIntervalMs = 30000;
+constexpr ULONGLONG kSystemPressureRetrimIntervalMs = 30000;
 constexpr auto kWebView3Id = L"{A0D6DF20-3B92-416D-AA0C-437A9C727857}";
 constexpr auto kController2Id = L"{c979903e-d4ca-4228-92eb-47ee3fa96eab}";
 constexpr auto kController3Id = L"{f9614724-5d2b-41dc-aef7-73d62b51543b}";
 constexpr auto kSettings4Id = L"{cb56846c-4168-4d53-b04f-03b6d6796ff2}";
-constexpr auto kMessageArgs2Id = L"{06fc7ab7-c90c-4297-9389-33ca01cf6d5e}";
-constexpr auto kWebViewFileId = L"{f2c19559-6bc1-4583-a757-90021be9afec}";
 constexpr auto kWebView19Id = L"{6921f954-79b0-437f-a997-c85811897c68}";
-constexpr wchar_t kBrowserArgumentsVariable[] = L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-
-std::wstring ReadEnvironmentVariable(const wchar_t* name) {
-    const auto length = GetEnvironmentVariableW(name, nullptr, 0);
-    if (!length) return {};
-    std::wstring value(length, L'\0');
-    const auto copied = GetEnvironmentVariableW(name, value.data(), length);
-    if (!copied || copied >= length) return {};
-    value.resize(copied);
-    return value;
-}
-
-class ScopedBrowserArguments final {
-public:
-    ScopedBrowserArguments() {
-        previous_ = ReadEnvironmentVariable(kBrowserArgumentsVariable);
-        hadPrevious_ = !previous_.empty();
-        std::wstring combined;
-        if (previous_.find(L"--js-flags") == std::wstring::npos)
-            combined = L"--js-flags=--max-old-space-size=32";
-        if (!previous_.empty()) {
-            if (!combined.empty()) combined += L' ';
-            combined += previous_;
-        }
-        installed_ = SetEnvironmentVariableW(kBrowserArgumentsVariable, combined.c_str()) != FALSE;
-    }
-    ~ScopedBrowserArguments() {
-        if (installed_) SetEnvironmentVariableW(kBrowserArgumentsVariable,
-            hadPrevious_ ? previous_.c_str() : nullptr);
-    }
-
-private:
-    std::wstring previous_;
-    bool hadPrevious_ = false;
-    bool installed_ = false;
-};
-
-std::filesystem::path ExecutableDirectory() {
-    std::wstring path(32768, L'\0');
-    const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-    if (!length || length >= path.size()) return {};
-    path.resize(length);
-    return std::filesystem::path(path).parent_path();
-}
-std::filesystem::path ProfileDirectory(bool verification) {
-    if (verification) return ExecutableDirectory() / L"test-webview-profile" / std::to_wstring(GetCurrentProcessId());
-    PWSTR local = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return {};
-    const auto path = std::filesystem::path(local) / L"Lume" / L"WebView2";
-    CoTaskMemFree(local);
-    return path;
-}
 bool IsPageUrl(const wchar_t* value) {
     if (!value) return false;
     const std::wstring_view uri(value), base(kPageUrl);
     return uri == base || (uri.size() > base.size() && uri.substr(0, base.size()) == base && uri[base.size()] == L'#');
-}
-}
-
-namespace {
-struct UiIntegrityTask {
-    std::atomic<bool> bootDone{false},done{false};
-    UiIntegrityResult bootResult;
-    UiIntegrityResult result;
-};
-std::shared_ptr<UiIntegrityTask> StartIntegrityTask(const std::filesystem::path& directory,
-    const std::filesystem::path& cache,bool verification) {
-    static std::mutex mutex;
-    static std::weak_ptr<UiIntegrityTask> active[2];
-    std::lock_guard lock(mutex);
-    auto& slot=active[verification?1:0];
-    auto task=slot.lock();
-    // Reopening during slow I/O reuses the sole in-flight check. The worker
-    // owns only paths/results, never a window, COM interface or State pointer.
-    if(task&&!task->done.load())return task;
-    task=std::make_shared<UiIntegrityTask>();
-    auto manifest=BuiltUiManifest();
-    std::vector<UiIntegrityEntry> boot;
-    for(const auto& entry:manifest){
-        const auto dot=entry.relative.rfind(L'.');
-        if(dot==std::wstring::npos)continue;
-        const auto extension=entry.relative.substr(dot);
-        if(extension==L".js"||extension==L".mjs"||extension==L".css"||extension==L".html")
-            boot.push_back(entry);
-    }
-    std::thread([task,directory,cache,boot=std::move(boot),manifest=std::move(manifest)]{
-        try{task->bootResult=PrepareUiDirectory(directory/L"ui",directory/L"ui-recovery",cache,boot);}
-        catch(...){task->bootResult.failedFile=L"ui";}
-        task->bootDone.store(true);
-        try{task->result=PrepareUiDirectory(directory/L"ui",directory/L"ui-recovery",cache,manifest);}
-        catch(...){task->result.failedFile=L"ui";}
-        task->done.store(true);
-    }).detach();
-    slot=task;
-    return task;
 }
 }
 
@@ -160,8 +76,8 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     HMODULE loader = nullptr;
     bool closing = false, ready = false, fullscreen = false, verification = false, ending = false;
     bool memoryPressureInFlight = false;
-    ULONGLONG backgroundMemorySince = 0;
-    ULONGLONG lastWorkingSetTrim = 0;
+    OwnedHandle lowMemoryNotification;
+    ULONGLONG lastSystemPressureTrim = 0;
     int result = 0;
     RECT windowed{};
     RECT windowedWorkArea{};
@@ -171,7 +87,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     unsigned verificationRasterDpi = 0;
     std::wstring error;
     std::filesystem::path uiDirectory;
-    std::shared_ptr<UiIntegrityTask> integrityTask;
+    std::shared_ptr<WebViewIntegrityTask>* integrityTaskSlot = nullptr;
     ULONGLONG startupAt=GetTickCount64();
     std::wstring verificationReadyScript;
     CommandHandler handler;
@@ -182,10 +98,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     WebViewThumbnails thumbnails;
     ThumbnailLookup thumbnailLookup;
     std::wstring wallpaperMediaDirectory;
-    std::deque<ui::WallpaperPageCommand> wallpaperCommands;
-    std::deque<std::vector<std::wstring>> wallpaperDrops;
-    std::deque<std::wstring> applicationCommands;
-    bool wallpaperDropZoneLocal = false;
+    WebViewMessageIntake intake;
     ComPtr<ICoreWebView2Environment> environment;
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> view;
@@ -212,16 +125,14 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     void Close() {
         if (closing) return;
         lifecycle.Close();
-        wallpaperCommands.clear();
-        wallpaperDrops.clear();
-        applicationCommands.clear();
+        intake.Clear();
         closing = true;
         thumbnails.Stop();
         if (hwnd) KillTimer(hwnd, kStartupTimeout);
         if (hwnd) KillTimer(hwnd, kCleanupTimeout);
         if (hwnd) KillTimer(hwnd, kIntegrityPoll);
-        if (hwnd) KillTimer(hwnd, kWorkingSetTrim);
-        integrityTask.reset();
+        if (hwnd) KillTimer(hwnd, kMemoryPressureCheck);
+        lowMemoryNotification.reset();
         if (view) {
             if (messageRegistered) view->remove_WebMessageReceived(messageToken);
             if (navigationRegistered) view->remove_NavigationStarting(navigationToken);
@@ -230,6 +141,8 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         }
         if (controller) controller->Close();
         suspendInFlight = false;
+        memoryPressureInFlight = false;
+        lastSystemPressureTrim = 0;
         environmentReady = false; controllerStarted = false;
         bootVerified = navigationStarted = integrityVerified = pendingReady = false;
         memoryView.Reset(); lifecycleView.Reset();
@@ -256,7 +169,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         if (controller) controller->put_IsVisible(FALSE);
         if (hwnd) {
             KillTimer(hwnd, kStartupTimeout);
-            KillTimer(hwnd, kWorkingSetTrim);
+            KillTimer(hwnd, kMemoryPressureCheck);
             InvalidateRect(hwnd, nullptr, TRUE);
             if (verification) PostMessageW(hwnd, WM_CLOSE, 0, 0);
             else { ShowWindow(hwnd, SW_SHOWNORMAL); UpdateWindow(hwnd); }
@@ -368,37 +281,22 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             TrimWebViewProcessWorkingSets(GetCurrentProcessId());
         }
     }
-    void TrimMemoryIfIdle() {
+    void CheckSystemMemoryPressure() {
         if (closing || !ready || !hwnd) return;
+        // Hidden/minimized windows follow WebViewLifecycle: cleanup, TrySuspend,
+        // and one working-set trim after a successful suspension. The periodic
+        // timer never simulates pressure by itself; only a real system low-memory
+        // notification adds this extra cleanup on top.
+        if (!lowMemoryNotification) {
+            lowMemoryNotification.reset(CreateMemoryResourceNotification(LowMemoryResourceNotification));
+            if (!lowMemoryNotification) return;
+        }
+        BOOL lowMemory = FALSE;
+        if (!QueryMemoryResourceNotification(lowMemoryNotification, &lowMemory) || !lowMemory) return;
         const auto now = GetTickCount64();
-        if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) {
-            if (!lastWorkingSetTrim || now - lastWorkingSetTrim >= kWorkingSetRetrimIntervalMs) {
-                StartMemoryPressureTrim();
-                lastWorkingSetTrim = now;
-            }
-            return;
-        }
-        if (GetForegroundWindow() != hwnd) {
-            if (!backgroundMemorySince) backgroundMemorySince = now;
-            if (now - backgroundMemorySince >= kBackgroundMemoryTrimDelayMs &&
-                (!lastWorkingSetTrim || now - lastWorkingSetTrim >= kWorkingSetRetrimIntervalMs)) {
-                StartMemoryPressureTrim();
-                lastWorkingSetTrim = now;
-            }
-            return;
-        }
-        backgroundMemorySince = 0;
-        LASTINPUTINFO input{sizeof(input)};
-        const bool idle = GetLastInputInfo(&input) &&
-            GetTickCount() - input.dwTime >= kForegroundMemoryIdleMs;
-        if (!idle) {
-            lastWorkingSetTrim = 0;
-            return;
-        }
-        if (!lastWorkingSetTrim || now - lastWorkingSetTrim >= kWorkingSetRetrimIntervalMs) {
-            StartMemoryPressureTrim();
-            lastWorkingSetTrim = now;
-        }
+        if (lastSystemPressureTrim && now - lastSystemPressureTrim < kSystemPressureRetrimIntervalMs) return;
+        lastSystemPressureTrim = now;
+        StartMemoryPressureTrim();
     }
     void ApplyLifecycleActions(const std::vector<ui::WebViewLifecycle::Action>& actions) {
         for (const auto& action : actions) {
@@ -464,35 +362,15 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             SetWindowPos(hwnd, nullptr, monitor.rcMonitor.left, monitor.rcMonitor.top,
                 monitor.rcMonitor.right-monitor.rcMonitor.left, monitor.rcMonitor.bottom-monitor.rcMonitor.top, SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    void SetDropZone(ui::PageCommand command) {
-        wallpaperDropZoneLocal = command == ui::PageCommand::WallpaperDropZoneLocal;
-    }
-    void QueueDrop(ICoreWebView2WebMessageReceivedEventArgs* args) {
-        auto& drops = wallpaperDrops;
-        if (!wallpaperDropZoneLocal || !wallpaperDropHandler || drops.size() >= 4) return;
-        ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> extended;
-        if (FAILED(args->QueryInterface(InterfaceId(kMessageArgs2Id),reinterpret_cast<void**>(extended.Put())))) return;
-        ComPtr<ICoreWebView2ObjectCollectionView> objects;
-        UINT count=0;
-        if (FAILED(extended->get_AdditionalObjects(objects.Put())) || !objects ||
-            FAILED(objects->get_Count(&count)) || !count || count>kMaxDroppedFiles) return;
-        std::vector<std::wstring> paths;
-        paths.reserve(count);
-        for (UINT index=0;index<count;++index) {
-            ComPtr<IUnknown> object;
-            ComPtr<ICoreWebView2File> file;
-            if (FAILED(objects->GetValueAtIndex(index,object.Put())) || !object ||
-                FAILED(object->QueryInterface(InterfaceId(kWebViewFileId),reinterpret_cast<void**>(file.Put())))) return;
-            LPWSTR path=nullptr;
-            const auto pathResult=file->get_Path(&path);
-            const auto length=path?wcsnlen(path,32768):0;
-            if (FAILED(pathResult) || !length || length>32767) {CoTaskMemFree(path);return;}
-            paths.emplace_back(path,length);
-            CoTaskMemFree(path);
-            if (!std::filesystem::path(paths.back()).is_absolute()) return;
-        }
-        drops.push_back(std::move(paths));
-        if (!PostMessageW(hwnd,kWallpaperDropMessage,0,0)) drops.pop_back();
+    WebViewMessageIntake::Ports IntakePorts() {
+        WebViewMessageIntake::Ports ports;
+        ports.hwnd=hwnd;ports.ready=ready;ports.mediaDirectory=wallpaperMediaDirectory;
+        ports.thumbnailLookup=&thumbnailLookup;ports.view=view.Get();
+        ports.thumbnail=[this](std::wstring_view payload,HWND window,const std::wstring& directory,
+            const WebViewThumbnails::Lookup& lookup,ICoreWebView2* target) {
+            return thumbnails.Handle(payload,window,directory,lookup,target);
+        };
+        return ports;
     }
     void Command(ui::PageCommand command) {
         if (closing || command == ui::PageCommand::Invalid) return;
@@ -503,7 +381,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         case C::Close: PostMessageW(hwnd, WM_CLOSE, 0, 0); return;
         case C::Drag: if (!fullscreen) PostMessageW(hwnd, kDragMessage, 0, 0); return;
         case C::WallpaperDropZoneLocal:
-        case C::WallpaperDropZoneNone: SetDropZone(command); return;
+        case C::WallpaperDropZoneNone: intake.SetDropZone(command); return;
         case C::WallpaperDropFiles: return;
         case C::Ready:
             if(ready)return;
@@ -522,7 +400,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         ready=true;lifecycle.OnReady();KillTimer(hwnd,kStartupTimeout);
         if(memoryView)
             memoryView->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-        SetTimer(hwnd,kWorkingSetTrim,kWorkingSetTrimIntervalMs,nullptr);
+        SetTimer(hwnd,kMemoryPressureCheck,kMemoryPressureCheckIntervalMs,nullptr);
         InvalidateRect(hwnd,nullptr,TRUE);NotifyWindow();
         const auto keepAlive=shared_from_this();const auto callback=handler;
         if(callback)Post(callback(ui::PageCommand::Ready));
@@ -580,48 +458,8 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
                 const auto self = weak.lock(); if (!self || self->closing) return S_OK;
                 LPWSTR source = nullptr, data = nullptr;
                 const bool trusted = SUCCEEDED(args->get_Source(&source)) && IsPageUrl(source);
-                if (trusted && SUCCEEDED(args->get_WebMessageAsJson(&data)) && data) {
-                    if(self->ready && self->thumbnails.Handle(data,self->hwnd,self->wallpaperMediaDirectory,
-                            self->thumbnailLookup,self->view.Get())) {
-                        CoTaskMemFree(source); CoTaskMemFree(data); return S_OK;
-                    }
-                    const auto command=ui::ParsePageJson(data);
-                    // WebView2 forbids modal loops inside an event callback.
-                    // Finish the COM event before dispatching any native command.
-                    if(command==ui::PageCommand::WallpaperDropZoneLocal ||
-                        command==ui::PageCommand::WallpaperDropZoneNone)
-                        self->SetDropZone(command);
-                    else if(command==ui::PageCommand::WallpaperDropFiles)self->QueueDrop(args);
-                    else if(command!=ui::PageCommand::Invalid)PostMessageW(self->hwnd,kPageCommandMessage,static_cast<WPARAM>(command),0);
-                    else {
-                        bool handled=false;
-                        // Scope literals let non-matching JSON objects skip the
-                        // full protocol parse while every accepted shape still
-                        // goes through the exact validators below.
-                        const std::wstring_view payload(data);
-                        if(payload.find(L"lifecycle")!=std::wstring_view::npos) {
-                            if(const auto lifecycleCommand=ui::ParseLifecyclePageJson(data)) {
-                                handled=true;
-                                if(lifecycleCommand->action==ui::LifecycleAction::Cleanup &&
-                                    !PostMessageW(self->hwnd,kLifecycleCleanupMessage,
-                                        lifecycleCommand->generation,0)) handled=false;
-                            }
-                        }
-                        if(self->wallpaperHandler&&self->wallpaperCommands.size()<32&&
-                            payload.find(L"wallpaper")!=std::wstring_view::npos) {
-                            if(!handled) if(const auto wallpaper=ui::ParseWallpaperPageJson(data)) {
-                                handled=true;
-                                self->wallpaperCommands.push_back(*wallpaper);
-                                if(!PostMessageW(self->hwnd,kWallpaperCommandMessage,0,0))self->wallpaperCommands.pop_back();
-                            }
-                        }
-                        const auto length=wcsnlen(data,8193);
-                        if(!handled&&self->applicationHandler&&self->applicationCommands.size()<16&&length<=8192) {
-                            self->applicationCommands.emplace_back(data,length);
-                            if(!PostMessageW(self->hwnd,kApplicationCommandMessage,0,0))self->applicationCommands.pop_back();
-                        }
-                    }
-                }
+                if (trusted && SUCCEEDED(args->get_WebMessageAsJson(&data)) && data)
+                    self->intake.Handle(std::wstring_view(data),args,self->IntakePorts());
                 CoTaskMemFree(source); CoTaskMemFree(data); return S_OK;
             });
         hr = view->add_WebMessageReceived(message.Get(), &messageToken);
@@ -668,52 +506,52 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         if(FAILED(hr))Fail(L"无法打开 Lume 页面",hr);
     }
     void Initialize() {
-        const auto directory = ExecutableDirectory();
+        const auto directory = WebViewInstallDirectory();
         Startup("integrity-check");
-        const auto profile = ProfileDirectory(verification);
+        const auto profile = WebViewProfileDirectory(verification);
         const auto cache=profile.empty()?std::filesystem::path{}:
             profile.parent_path()/L"UiRecovery"/BuiltUiIdentity();
-        try{integrityTask=StartIntegrityTask(directory,cache,verification);}
-        catch(...){Fail(L"无法启动界面文件检查",E_FAIL);return;}
+        if(!integrityTaskSlot){Fail(L"无法启动界面文件检查",E_FAIL);return;}
+        if(*integrityTaskSlot&&(*integrityTaskSlot)->Done())integrityTaskSlot->reset();
+        if(!*integrityTaskSlot){
+            try{*integrityTaskSlot=WebViewIntegrityTask::Start(directory/L"ui",directory/L"ui-recovery",cache,verification);}
+            catch(...){*integrityTaskSlot={};}
+            if(!*integrityTaskSlot){Fail(L"无法启动界面文件检查",E_FAIL);return;}
+        }
         if(!SetTimer(hwnd,kIntegrityPoll,5,nullptr)){
-            integrityTask.reset();Fail(L"无法等待界面文件检查",HRESULT_FROM_WIN32(GetLastError()));return;
+            if(*integrityTaskSlot)(*integrityTaskSlot)->Cancel();
+            Fail(L"无法等待界面文件检查",HRESULT_FROM_WIN32(GetLastError()));return;
         }
         if(!SetTimer(hwnd,kStartupTimeout,15000,nullptr)){
-            integrityTask.reset();Fail(L"无法初始化界面启动期限",HRESULT_FROM_WIN32(GetLastError()));return;
+            if(*integrityTaskSlot)(*integrityTaskSlot)->Cancel();
+            Fail(L"无法初始化界面启动期限",HRESULT_FROM_WIN32(GetLastError()));return;
         }
         StartEnvironment();
         CompleteIntegrity();
     }
     void StartEnvironment() {
-        const auto directory = ExecutableDirectory();
-        const auto profile = ProfileDirectory(verification);
-        loader = LoadLibraryExW((directory / L"WebView2Loader.dll").c_str(), nullptr,
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!loader) { Fail(L"无法加载 WebView2Loader.dll", HRESULT_FROM_WIN32(GetLastError())); return; }
-        using CreateEnvironment = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions*,
-            ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
-        const auto address = GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions");
-        CreateEnvironment create = nullptr; static_assert(sizeof(create) == sizeof(address));
-        std::memcpy(&create, &address, sizeof(create));
-        if (!create) { Fail(L"WebView2Loader 导出不完整", E_NOINTERFACE); return; }
-        if (profile.empty()) { Fail(L"无法定位页面数据目录", E_FAIL); return; }
-        auto environmentReadyHandler = Handler<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
-            HRESULT, ICoreWebView2Environment*>(
-            L"{4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d}",
-            [self = shared_from_this()](HRESULT result, ICoreWebView2Environment* created) {
-                if (self->closing) return S_OK;
-                if (FAILED(result) || !created) {
-                    self->Fail(L"WebView2 Runtime 启动失败", result); return S_OK;
-                }
+        const auto directory=WebViewInstallDirectory();
+        const auto profile=WebViewProfileDirectory(verification);
+        const auto started=StartWebViewEnvironment(loader,directory,profile,
+            [self=shared_from_this()](HRESULT result,ICoreWebView2Environment* created) {
+                if(self->closing)return;
+                if(FAILED(result)||!created){self->Fail(L"WebView2 Runtime 启动失败",result);return;}
                 self->environment.CopyFrom(created);
-                self->environmentReady = true;
+                self->environmentReady=true;
                 self->Startup("environment-ready");
                 self->EnsureController();
-                return S_OK;
             });
-        ScopedBrowserArguments browserArguments;
-        const auto hr = create(nullptr, profile.c_str(), nullptr, environmentReadyHandler.Get());
-        if (FAILED(hr)) Fail(L"无法创建 WebView2 Environment", hr);
+        switch(started.status) {
+        case WebViewEnvironmentStart::Status::Started: break;
+        case WebViewEnvironmentStart::Status::ModuleMissing:
+            Fail(L"无法加载 WebView2Loader.dll",started.error);break;
+        case WebViewEnvironmentStart::Status::ExportMissing:
+            Fail(L"WebView2Loader 导出不完整",started.error);break;
+        case WebViewEnvironmentStart::Status::ProfileMissing:
+            Fail(L"无法定位页面数据目录",E_FAIL);break;
+        case WebViewEnvironmentStart::Status::CreateFailed:
+            Fail(L"无法创建 WebView2 Environment",started.error);break;
+        }
     }
     void EnsureController() {
         if (closing || controllerStarted || !environmentReady || !environment) return;
@@ -745,14 +583,18 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         suspendInFlight=false;navigationStarted=false;pendingReady=false;
         memoryView.Reset();lifecycleView.Reset();view.Reset();controller.Reset();
         controllerStarted=false;
-        wallpaperCommands.clear();wallpaperDrops.clear();applicationCommands.clear();
+        intake.Clear();
         EnsureController();
     }
     void CompleteIntegrity() {
-        if(closing||!integrityTask)return;
-        if(!bootVerified&&integrityTask->bootDone.load()){
-            const auto boot=integrityTask->bootResult;
+        if(closing||!integrityTaskSlot||!*integrityTaskSlot)return;
+        const auto task=*integrityTaskSlot;
+        WebViewIntegritySnapshot progress;
+        if(!task->Snapshot(progress))return;
+        if(!bootVerified&&progress.bootReady){
+            const auto boot=progress.boot;
             if(boot.directory.empty()){
+                if(hwnd)KillTimer(hwnd,kIntegrityPoll);
                 Fail((L"界面脚本损坏或缺失："+boot.failedFile).c_str(),HRESULT_FROM_WIN32(ERROR_CRC),
                     L"自动恢复未完成，请使用同版本或更新的 Lume 安装包覆盖安装。账户、设置和壁纸数据可保留。");
                 return;
@@ -760,9 +602,13 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             uiDirectory=boot.directory;bootVerified=true;
             StartNavigation();
         }
-        if(!integrityTask->done.load())return;
-        const auto integrity=integrityTask->result;integrityTask.reset();KillTimer(hwnd,kIntegrityPoll);
+        if(!progress.done)return;
+        if(hwnd)KillTimer(hwnd,kIntegrityPoll);
+        if(integrityVerified)return;
+        integrityVerified=true;
+        const auto integrity=progress.result;
         if(integrity.directory.empty()){
+            if(integrity.cancelled)return;
             if(verification)std::cerr<<"UI integrity failed: "<<std::filesystem::path(integrity.failedFile).u8string()
                 <<" damaged="<<integrity.damaged<<'\n';
             const auto description=L"界面文件损坏或缺失："+integrity.failedFile;
@@ -770,7 +616,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
                 L"自动恢复未完成，请使用同版本或更新的 Lume 安装包覆盖安装。账户、设置和壁纸数据可保留。");return;
         }
         const bool moved=integrity.directory!=uiDirectory;
-        uiDirectory=integrity.directory;integrityVerified=true;
+        uiDirectory=integrity.directory;
         Startup(integrity.recovered?"ui-recovered":"ui-verified");
         diag::Log("webview-startup",std::string(integrity.recovered?"ui-recovered":"ui-verified")+
             " files="+std::to_string(BuiltUiManifest().size())+" damaged="+std::to_string(integrity.damaged));
@@ -816,33 +662,30 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
     case WM_DISPLAYCHANGE: if (state->fullscreen) state->FitFullscreenMonitor(); return 0;
     case WM_MOVE: if (state->controller) state->controller->NotifyParentWindowPositionChanged(); return 0;
     case kFullscreenMessage: state->ToggleFullscreen(); return 0;
-    case kPageCommandMessage: state->Command(static_cast<ui::PageCommand>(wparam)); return 0;
+    case kWebViewPageCommandMessage: state->Command(static_cast<ui::PageCommand>(wparam)); return 0;
     case WebViewThumbnails::Ready:
         if (!state->closing) state->thumbnails.Deliver(state->environment.Get(),state->view.Get());
         return 0;
-    case kWallpaperCommandMessage:
-        if(!state->closing&&state->wallpaperHandler&&!state->wallpaperCommands.empty()) {
-            auto command=std::move(state->wallpaperCommands.front());state->wallpaperCommands.pop_front();
-            state->wallpaperHandler(command);
-        }
+    case kWebViewWallpaperCommandMessage:
+        if(!state->closing&&state->wallpaperHandler)
+            if(auto command=state->intake.TakeWallpaper())state->wallpaperHandler(*command);
         return 0;
-    case kWallpaperDropMessage: {
-        if (state->closing || state->wallpaperDrops.empty()) return 0;
-        auto paths=std::move(state->wallpaperDrops.front());state->wallpaperDrops.pop_front();
+    case kWebViewWallpaperDropMessage: {
+        if (state->closing) return 0;
+        auto paths=state->intake.TakeDrop();
         const auto callback=state->wallpaperDropHandler;
-        if (callback) callback(std::move(paths));
+        if (paths&&callback) callback(std::move(*paths));
         return 0;
     }
-    case kApplicationCommandMessage: {
-        if(state->closing||state->applicationCommands.empty())return 0;
+    case kWebViewApplicationCommandMessage: {
+        if(state->closing)return 0;
         const auto keepAlive=state->shared_from_this();
-        auto command=std::move(state->applicationCommands.front());
-        state->applicationCommands.pop_front();
+        auto command=state->intake.TakeApplication();
         const auto callback=state->applicationHandler;
-        if(callback)callback(command);
+        if(command&&callback)callback(*command);
         return 0;
     }
-    case kLifecycleCleanupMessage:
+    case kWebViewLifecycleCleanupMessage:
         state->ApplyLifecycleActions(state->lifecycle.OnCleanupAcknowledged(
             static_cast<std::uint32_t>(wparam)));
         return 0;
@@ -854,7 +697,7 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
     case WM_TIMER:
         if(wparam==kIntegrityPoll)state->CompleteIntegrity();
         else if(wparam==kCleanupTimeout){KillTimer(hwnd,kCleanupTimeout);state->ApplyLifecycleActions(state->lifecycle.OnCleanupTimeout());}
-        else if(wparam==kWorkingSetTrim)state->TrimMemoryIfIdle();
+        else if(wparam==kMemoryPressureCheck)state->CheckSystemMemoryPressure();
         else if (wparam == kStartupTimeout && !state->ready) state->Fail(L"界面初始化超时", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         return 0;
     case WM_ERASEBKGND: return 1;
@@ -889,7 +732,11 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
     const std::wstring& verificationReadyScript,unsigned verificationRasterDpi) {
     const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(initialized)) return 1;
+    // A completed check is not reused across opens. Only an in-flight task is
+    // shared with a window that is being reopened.
+    if(integrityTask_&&integrityTask_->Done())integrityTask_.reset();
     state_ = std::make_shared<State>(); state_->handler = std::move(handler); state_->verification = verification;
+    state_->integrityTaskSlot=&integrityTask_;
     state_->thumbnailLookup=thumbnailLookup_;
     state_->wallpaperHandler=wallpaperHandler_;
     state_->wallpaperDropHandler=wallpaperDropHandler_;

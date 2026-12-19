@@ -5,6 +5,62 @@ const excluded='.wallpaper-select-native,[aria-hidden="true"]';
 const two=value=>String(value).padStart(2,'0');
 let nextId=0;
 
+// Both body-mounted choices and top-layer component menus use viewport
+// coordinates. Measure after applying the width, since long options can wrap.
+export function anchorSettingsMenu(popup,trigger,dismiss) {
+  const doc=trigger.ownerDocument,view=doc.defaultView,viewport=view.visualViewport;
+  const time=popup.classList.contains('settings-choice-popup--time');
+  const panel=trigger.closest('[data-settings-panel],.settings-body');
+  let frame=0;
+  function fit() {
+    frame=0;
+    const rect=trigger.getBoundingClientRect(),clip=panel?.getBoundingClientRect();
+    const left=viewport?.offsetLeft||0,top=viewport?.offsetTop||0,edge=8;
+    const width=viewport?.width||view.innerWidth,height=viewport?.height||view.innerHeight;
+    if(!rect.width||!rect.height||rect.bottom<=Math.max(top,clip?.top??top)||
+       rect.top>=Math.min(top+height,clip?.bottom??top+height)||rect.right<=left||rect.left>=left+width) {
+      dismiss();return;
+    }
+    const scroll=popup.scrollTop;
+    popup.style.maxHeight='none';popup.style.maxWidth='none';
+    popup.style.width='200px';
+    const scale=popup.currentCSSZoom||popup.getBoundingClientRect().width/popup.offsetWidth||1,gap=6*scale;
+    popup.style.width=Math.min(Math.max(rect.width,(time?248:180)*scale),width-edge*2)/scale+'px';
+    if(time)popup.style.removeProperty('--choice-list-height');
+    const natural=popup.getBoundingClientRect().height;
+    const below=top+height-rect.bottom-gap-edge,above=rect.top-top-gap-edge;
+    const useAbove=below<natural&&above>below;
+    const available=Math.max(0,useAbove?above:below);
+    popup.style.maxHeight=available/scale+'px';
+    if(time&&natural>available) {
+      const list=popup.querySelector('.settings-choice__time-list');
+      const fixed=natural-list.getBoundingClientRect().height;
+      popup.style.setProperty('--choice-list-height',Math.max(34,(available-fixed)/scale)+'px');
+    }
+    const size=popup.getBoundingClientRect();
+    popup.style.left=Math.max(left+edge,Math.min(rect.left,left+width-size.width-edge))/scale+'px';
+    popup.style.top=(useAbove?Math.max(top+edge,rect.top-gap-size.height):rect.bottom+gap)/scale+'px';
+    popup.scrollTop=scroll;
+  }
+  const schedule=event=>{
+    if(event?.target?.nodeType&&popup.contains(event.target))return;
+    if(!frame)frame=view.requestAnimationFrame(fit);
+  };
+  const resize=new view.ResizeObserver(schedule);
+  resize.observe(trigger);if(panel)resize.observe(panel);
+  const zoom=new view.MutationObserver(schedule);
+  for(const node of [doc.documentElement,doc.body])zoom.observe(node,{attributes:true,attributeFilter:['style','class']});
+  doc.addEventListener('scroll',schedule,true);view.addEventListener('resize',schedule);
+  viewport?.addEventListener('resize',schedule);viewport?.addEventListener('scroll',schedule);
+  fit();
+  return ()=>{
+    if(frame)view.cancelAnimationFrame(frame);
+    resize.disconnect();zoom.disconnect();
+    doc.removeEventListener('scroll',schedule,true);view.removeEventListener('resize',schedule);
+    viewport?.removeEventListener('resize',schedule);viewport?.removeEventListener('scroll',schedule);
+  };
+}
+
 export function mountSettingsChoice(root) {
   const doc=root.ownerDocument,view=doc.defaultView,entries=new Map();
   let active=null,disposed=false,queued=false;
@@ -16,6 +72,7 @@ export function mountSettingsChoice(root) {
     if(explicit)return explicit;
     const label=source.labels?.[0];
     if(label){
+      if(label.matches('.application-settings__label'))return label.textContent.trim();
       const preferred=label.querySelector('.application-settings__label,.tb-label')?.textContent?.trim();
       if(preferred)return preferred;
       const visibleSpan=[...label.querySelectorAll('span')].find(node=>!node.hasAttribute('aria-hidden')&&node.textContent.trim());
@@ -28,7 +85,7 @@ export function mountSettingsChoice(root) {
   const setText=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
   function close(restore=false) {
     if(!active)return;
-    const {entry,popup}=active;active=null;
+    const {entry,popup,unanchor}=active;active=null;unanchor?.();
     entry.trigger.setAttribute('aria-expanded','false');
     // The shared motion controller keeps outgoing pixels until its collapse
     // finishes. Without that controller (or with reduced motion), remove now.
@@ -88,25 +145,6 @@ export function mountSettingsChoice(root) {
     mark.className='settings-choice__check';mark.setAttribute('aria-hidden','true');mark.textContent='✓';
     button.append(text,mark);return button;
   }
-  function fit(popup,trigger) {
-    const rect=trigger.getBoundingClientRect(),viewport=view.visualViewport;
-    const left=viewport?.offsetLeft||0,top=viewport?.offsetTop||0;
-    const width=viewport?.width||view.innerWidth,height=viewport?.height||view.innerHeight,edge=8;
-    // getBoundingClientRect includes CSS zoom; fixed style coordinates are in
-    // the body's layout units. Native WebView zoom already uses CSS pixels.
-    popup.style.width='200px';
-    const scale=popup.getBoundingClientRect().width/popup.offsetWidth||1,gap=6*scale;
-    popup.style.maxWidth=Math.max(0,width-edge*2)/scale+'px';
-    popup.style.width=Math.min(Math.max(rect.width,(popup.classList.contains('settings-choice-popup--time')?248:180)*scale),width-edge*2)/scale+'px';
-    const below=top+height-rect.bottom-gap-edge,above=rect.top-top-gap-edge;
-    const useAbove=below<Math.min(popup.scrollHeight*scale,240*scale)&&above>below;
-    popup.style.maxHeight=Math.max(0,useAbove?above:below)/scale+'px';
-    const size=popup.getBoundingClientRect();
-    popup.style.left=Math.max(left+edge,Math.min(rect.left,left+width-size.width-edge))/scale+'px';
-    popup.style.top=(useAbove?Math.max(top+edge,rect.top-gap-size.height):rect.bottom+gap)/scale+'px';
-    if(popup.classList.contains('settings-choice-popup--time'))
-      popup.style.setProperty('--choice-list-height',Math.max(34,Math.min(196,(size.height/scale)-91))+'px');
-  }
   function chooseFocus(button) {
     if(!button)return;
     button.parentElement.querySelectorAll('[role="option"]').forEach(option=>{option.tabIndex=option===button?0:-1;});
@@ -142,7 +180,10 @@ export function mountSettingsChoice(root) {
         if(option.hidden)button.hidden=true;popup.append(button);
       }
     }
-    doc.body.append(popup);trigger.setAttribute('aria-expanded','true');fit(popup,trigger);
+    doc.body.append(popup);trigger.setAttribute('aria-expanded','true');
+    const unanchor=anchorSettingsMenu(popup,trigger,()=>close());
+    if(!active){unanchor();return;}
+    active.unanchor=unanchor;
     popup.querySelectorAll('.settings-choice__time-list').forEach(list=>list.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'center'}));
     const buttons=[...popup.querySelectorAll('[role="option"]:not(:disabled):not([hidden])')];
     chooseFocus(last?buttons.at(-1):(buttons.find(button=>button.getAttribute('aria-selected')==='true')||buttons[0]));
@@ -203,10 +244,8 @@ export function mountSettingsChoice(root) {
     }
   }
   const outside=event=>{if(active&&!active.popup.contains(event.target)&&!active.entry.wrapper.contains(event.target))close();};
-  const scrolling=event=>{if(active&&!active.popup.contains(event.target))close();};
   const focus=event=>{const entry=entries.get(event.target);if(entry)entry.trigger.focus({preventScroll:true});};
   const changed=event=>{if(entries.has(event.target))schedule();};
-  const resize=()=>close();
   refresh();
   const observer=new view.MutationObserver(records=>{
     if(records.some(record=>{
@@ -223,14 +262,10 @@ export function mountSettingsChoice(root) {
     attributeFilter:['disabled','aria-disabled','readonly','value','selected','label','aria-label','hidden','lang']});
   doc.addEventListener('click',click);doc.addEventListener('keydown',keydown,true);doc.addEventListener('pointerdown',outside);
   root.addEventListener('focusin',focus);root.addEventListener('input',changed);root.addEventListener('change',changed);
-  doc.addEventListener('scroll',scrolling,true);view.addEventListener('resize',resize);
-  view.visualViewport?.addEventListener('resize',resize);view.visualViewport?.addEventListener('scroll',resize);
   const unmount=()=>{
     if(disposed)return;disposed=true;close();observer.disconnect();entries.forEach(restore);entries.clear();
     doc.removeEventListener('click',click);doc.removeEventListener('keydown',keydown,true);doc.removeEventListener('pointerdown',outside);
     root.removeEventListener('focusin',focus);root.removeEventListener('input',changed);root.removeEventListener('change',changed);
-    doc.removeEventListener('scroll',scrolling,true);view.removeEventListener('resize',resize);
-    view.visualViewport?.removeEventListener('resize',resize);view.visualViewport?.removeEventListener('scroll',resize);
   };
   unmount.refresh=refresh;return unmount;
 }

@@ -1,15 +1,21 @@
-import {initialSearchCards,wallpaperCard} from "./pages.js";
+import {initialSearchCards,wallpaperCard} from "./search-page.js";
 import {searchWallpapers} from "./wallpapers.js";
+
+export function wallpaperColumns(width,gap=16) {
+  return Math.max(1,Math.min(5,Math.floor((width+gap)/(180+gap))));
+}
 
 // Give the scroll area the full grid geometry. Only visible rows, a small
 // overscan and the currently focused button need image loaders and DOM nodes.
 export function mountSearchGrid(root,state) {
-  const items=searchWallpapers(state);
-  if(items.length<=initialSearchCards)return null;
+  const searching=state.view==='search';
+  const items=searching?searchWallpapers(state):[];
+  const virtual=items.length>initialSearchCards;
+  const grid=root.querySelector('.wallpaper-grid');
+  if(!grid?.ownerDocument)return null;
   const view=root.ownerDocument.defaultView;
-  const surface=root.querySelector(".search-results-content");
-  const grid=surface.querySelector(".wallpaper-grid");
-  grid.style.minHeight="max-content";
+  const surface=searching?root.querySelector(".search-results-content"):grid;
+  if(virtual)grid.style.minHeight="max-content";
   grid.style.overflowAnchor="none";
   const live=new Map();
   let columns=0,pitch=0,first=-1,last=-1,frame=0,disposed=false;
@@ -23,7 +29,7 @@ export function mountSearchGrid(root,state) {
     live.set(index,node);
     if(columns)place(node,index);
   }
-  Array.from(grid.children).forEach(register);
+  if(virtual)Array.from(grid.children).forEach(register);
   function insert(index) {
     if(live.has(index))return live.get(index);
     // Keep DOM order for native tab navigation without detaching live images.
@@ -36,10 +42,10 @@ export function mountSearchGrid(root,state) {
   }
   const scrollOffset=()=>surface.getBoundingClientRect().top-grid.getBoundingClientRect().top;
   function refresh() {
-    if(disposed||!pitch)return;
+    if(disposed||!virtual||!pitch)return;
     const offset=scrollOffset();
-    const start=Math.max(0,Math.floor(offset/pitch)-3)*columns;
-    const length=Math.max(initialSearchCards,(Math.ceil(surface.clientHeight/pitch)+7)*columns);
+    const start=Math.max(0,Math.floor(offset/pitch)-2)*columns;
+    const length=Math.max(initialSearchCards,(Math.ceil(surface.clientHeight/pitch)+4)*columns);
     const end=Math.min(items.length,start+length);
     const begin=Math.max(0,end-length);
     if(begin===first&&end===last)return;
@@ -53,8 +59,18 @@ export function mountSearchGrid(root,state) {
   function measure() {
     if(disposed)return;
     const style=view.getComputedStyle(grid);
-    const width=Number.parseInt(style.getPropertyValue("--card-columns"),10)||4;
-    const height=Number.parseFloat(view.getComputedStyle(grid.firstElementChild).height);
+    const width=wallpaperColumns(grid.clientWidth,Number.parseFloat(style.columnGap)||16);
+    if(columns!==width)grid.style.setProperty('--card-columns',String(width));
+    if(!virtual){
+      columns=width;
+      const focused=root.ownerDocument.activeElement;
+      if(grid.contains(focused)&&focused.matches('.wallpaper-card'))focused.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+      return;
+    }
+    // During a column reduction the first live card may still occupy a now
+    // implicit, zero-width column. Calculate the pitch from the new tracks.
+    const gap=Number.parseFloat(style.columnGap)||0;
+    const height=(grid.clientWidth-gap*(width-1))/width*9/16;
     const step=height+(Number.parseFloat(style.rowGap)||0);
     if(!height||!step)return;
     if(columns!==width||step!==pitch){
@@ -80,15 +96,18 @@ export function mountSearchGrid(root,state) {
     if(!frame)frame=view.requestAnimationFrame(()=>{frame=0;refresh();});
   }
   function keydown(event) {
-    const node=event.target.closest("[data-result-index]");
+    const node=event.target.closest('.wallpaper-card');
     if(!node||event.altKey||event.metaKey||event.ctrlKey)return;
-    const i=Number(node.dataset.resultIndex);
+    const cards=virtual?null:Array.from(grid.querySelectorAll('.wallpaper-card'));
+    const length=virtual?items.length:cards.length;
+    const i=virtual?Number(node.dataset.resultIndex):cards.indexOf(node);
     const next={Tab:i+(event.shiftKey?-1:1),ArrowUp:i-columns,ArrowDown:i+columns,
-      ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:items.length-1}[event.key];
-    if(!Number.isInteger(next)||next<0||next>=items.length)return;
-    if(event.key==="Tab"&&live.has(next))return;
+      ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:length-1}[event.key];
+    if(!Number.isInteger(next)||next<0||next>=length)return;
+    if(event.key==="Tab"&&(!virtual||live.has(next)))return;
     event.preventDefault();
-    const target=insert(next);
+    const target=virtual?insert(next):cards[next];
+    if(target.disabled)return;
     target.focus({preventScroll:true});
     target.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
     first=-1;refresh();
@@ -97,8 +116,8 @@ export function mountSearchGrid(root,state) {
   const observer=view.ResizeObserver?new view.ResizeObserver(measure):null;
   observer?.observe(surface);
   observer?.observe(grid);
-  view.addEventListener("resize",measure);
-  surface.addEventListener("scroll",schedule,{passive:true});
+  if(!observer)view.addEventListener("resize",measure);
+  if(virtual)surface.addEventListener("scroll",schedule,{passive:true});
   grid.addEventListener("keydown",keydown);
   function restoreFocus(id,index) {
     if (items[index]?.id!==id) {
@@ -112,7 +131,7 @@ export function mountSearchGrid(root,state) {
     target.focus({preventScroll:true});
     target.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
   }
-  return {refresh,restoreFocus,dispose(){
+  return {refresh,restoreFocus:virtual?restoreFocus:null,dispose(){
     disposed=true;observer?.disconnect();
     view.removeEventListener("resize",measure);
     surface.removeEventListener("scroll",schedule);

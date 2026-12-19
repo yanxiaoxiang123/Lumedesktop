@@ -45,7 +45,19 @@
 .settings-choice__option:disabled { opacity: .4; cursor: default; }
 .settings-choice__check { color: currentColor; visibility: hidden; }
 .settings-choice__option[aria-selected="true"] .settings-choice__check { visibility: visible; }
-.settings-choice-popup--time { overflow: hidden; padding: 10px; }
+.settings-choice-popup--time { overflow: auto; padding: 10px; }
+.settings-choice__option > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.settings-choice__check { flex: none; }
+.setting-select-options[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.setting-select-options[popover] button { white-space: normal; overflow-wrap: anywhere; }
 .settings-choice__columns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .settings-choice__heading { padding: 1px 8px 8px; color: #6e6e73; font-size: 12px; }
 .settings-choice__time-list { max-height: var(--choice-list-height, min(196px, calc(100vh - 170px))); min-height: 34px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #666666 transparent; }

@@ -4,6 +4,7 @@
 #include "core/settings/strict_json.h"
 #include <algorithm>
 #include <cstring>
+#include <condition_variable>
 #include <deque>
 #include <mutex>
 #include <thread>
@@ -76,7 +77,8 @@ struct WebViewThumbnails::Work {
     PTP_WORK task;
     std::deque<Request> pending;
     Request current;
-    std::atomic<bool> cancelled{false}, done{false};
+    std::atomic<bool> cancelled{false}, done{false}, active{false};
+    std::condition_variable completion;
     CardThumbnail result;
 
     Work(HWND hwnd, const std::wstring& path) : window(hwnd), directory(path),
@@ -109,8 +111,13 @@ struct WebViewThumbnails::Work {
             work.result=ReadCardThumbnail(work.directory,job.file,job.bytes,job.width,job.height,work.cancelled);
             CoUninitialize();
         }
-        work.done=true;
         work.NotifyReady();
+        work.done=true;
+        work.active=false;
+        // Wake the retirement worker after the callback no longer uses the
+        // window. Its destructor still joins this threadpool callback before
+        // closing the work handle.
+        work.completion.notify_all();
     }
     void Start() {
         if (current.token || pending.empty() || !task) return;
@@ -118,25 +125,69 @@ struct WebViewThumbnails::Work {
         pending.pop_front();
         cancelled=false;
         done=false;
+        active=true;
         SubmitThreadpoolWork(task);
     }
 };
 
+// Finished or cancelled thumbnail work can outlive its window while a
+// synchronous file read is blocked. One process-owned worker retires those
+// objects and is joined at process shutdown; closing a manager only detaches
+// and hands the work over, so it never stalls the UI thread or creates an
+// untracked detached thread for every close.
+struct WebViewThumbnails::Cleanup final {
+    ~Cleanup() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stopping_=true;
+        }
+        ready_.notify_all();
+        if (worker_.joinable()) worker_.join();
+    }
+    void Retire(std::shared_ptr<Work> work) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            waiting_.push_back(std::move(work));
+            if (!worker_.joinable()) worker_=std::thread([this] { Run(); });
+        }
+        ready_.notify_all();
+    }
+private:
+    void Run() {
+        for (;;) {
+            std::shared_ptr<Work> work;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                ready_.wait(lock,[this] { return stopping_||!waiting_.empty(); });
+                if (waiting_.empty()) return;
+                work=std::move(waiting_.front());
+                waiting_.pop_front();
+            }
+            {
+                std::unique_lock<std::mutex> lock(work->mutex);
+                work->completion.wait(lock,[&] { return !work->active.load(); });
+            }
+            work.reset(); // waits for the callback to return, then closes its work item
+        }
+    }
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    std::deque<std::shared_ptr<Work>> waiting_;
+    bool stopping_=false;
+    std::thread worker_;
+};
+WebViewThumbnails::Cleanup& WebViewThumbnails::Cleaner() {
+    static Cleanup cleanup;
+    return cleanup;
+}
 WebViewThumbnails::WebViewThumbnails()=default;
 WebViewThumbnails::~WebViewThumbnails(){Stop();}
 void WebViewThumbnails::Stop() {
     if (!work_) return;
     auto work=std::move(work_);
     work->Detach();
-    // A synchronous file read already in progress cannot be interrupted.
-    // Waiting for the threadpool callback here would stall the window's close
-    // path, so the unfinished work finishes and closes itself off the UI thread.
-    try {
-        std::thread([work=std::move(work)]() mutable { work.reset(); }).detach();
-    } catch (...) {
-        // Thread creation failed: fall back to the synchronous wait.
-        work.reset();
-    }
+    // Ownership leaves the window before Retire starts the shared cleaner.
+    Cleaner().Retire(std::move(work));
 }
 void WebViewThumbnails::Cancel() {
     if (!work_) return;
@@ -160,7 +211,7 @@ bool WebViewThumbnails::Handle(std::wstring_view message, HWND window, const std
         }
         if (lookup && !directory.empty() && window) request.bytes=lookup(request.file);
         if (request.bytes) {
-            if (!work_) work_=std::make_unique<Work>(window,directory);
+            if (!work_) work_=std::make_shared<Work>(window,directory);
             if (work_->task && work_->pending.size()<3) {
                 work_->pending.push_back(std::move(request));
                 work_->Start();

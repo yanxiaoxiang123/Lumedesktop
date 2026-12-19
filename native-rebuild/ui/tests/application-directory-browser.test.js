@@ -5,7 +5,7 @@ import {createBrowserHarness} from './component-settings-browser.mjs';
 
 test('data folder cancellation, pending migration, errors and applied path in the real settings page',
   {skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:45000}, async()=>{
-    const harness=await createBrowserHarness(fileURLToPath(new URL('../../../build-artifacts/native-rebuild/browser/application-directory/',import.meta.url)));
+    const harness=await createBrowserHarness(fileURLToPath(new URL('../../../build-artifacts/frontend-audit/settings/directory/',import.meta.url)));
     try {
       const page=await harness.browser.newPage({viewport:{width:800,height:640},reducedMotion:'reduce'});
       page.setDefaultTimeout(5000);
@@ -19,6 +19,10 @@ test('data folder cancellation, pending migration, errors and applied path in th
             displayPausePolicy:'per-display',algorithm:'grid'}};
         const send=data=>listeners.forEach(listener=>listener({data}));
         window.folders={commands,reply(fields){state={...state,...fields,revision:state.revision+1};send(state);}};
+        Object.defineProperty(navigator,'clipboard',{value:{async writeText(value){
+          if(window.folders.denyCopy)throw Error('denied');
+          window.folders.copied=value;
+        }}});
         window.chrome={webview:{
           addEventListener(type,fn){if(type==='message')listeners.add(fn);},
           removeEventListener(type,fn){if(type==='message')listeners.delete(fn);},
@@ -72,6 +76,20 @@ test('data folder cancellation, pending migration, errors and applied path in th
       assert.match(await error.textContent(),/本次使用备用目录.*磁盘.*完全退出 Lume 后再启动/);
       await reply({dataDirectory:target,dataDirectoryError:''});
       assert.equal(await path.textContent(),target);
+      assert.equal(await path.getAttribute('title'),target);
+      const parts=await path.locator('span').allTextContents();
+      assert.equal(parts[0],'E:\\');assert.equal(parts[2],'\\Lume $& 数据');
+      assert.equal(await path.locator('span').nth(1).evaluate(el=>el.scrollWidth>el.clientWidth),true);
+      const copy=page.locator('[data-copy-path="data"]');
+      await copy.click();assert.equal(await page.evaluate(()=>folders.copied),target);
+      await page.locator('[data-copy-path="wallpaper"]').click();
+      assert.equal(await page.evaluate(()=>folders.copied),'D:\\Lume\\Wallpapers');
+      await page.evaluate(()=>{folders.denyCopy=true;});
+      await copy.click();
+      assert.match(await page.locator('[data-copy-status].error').textContent(),/Ctrl\+C/);
+      assert.ok(await path.evaluate(node=>document.activeElement===node&&node.clientWidth>=node.scrollWidth-1));
+      await path.blur();
+      await page.screenshot({path:harness.output+'/directories.png'});
       assert.equal(await error.isVisible(),false);
       assert.equal(await page.locator('[data-setting="autostart"]').isEnabled(),true);
       await reply({busy:true});

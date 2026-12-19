@@ -58,6 +58,7 @@ struct TaskbarSession::Impl {
         }
         return DefWindowProcW(window, message, w, l);
     }
+    std::uint64_t Revision() const { return runtime.Snapshot().revision; }
     std::wstring State() const {
         const auto status = runtime.Snapshot();
         const auto& p = requested;
@@ -219,6 +220,7 @@ bool TaskbarSession::Apply(taskbar::Preferences p) { return impl_->Apply(p); }
 bool TaskbarSession::RevealForTray() { return impl_->window && !impl_->stopped && impl_->runtime.RevealForTray(); }
 taskbar::Preferences TaskbarSession::Preferences() const { return impl_->requested; }
 std::wstring TaskbarSession::State() const { return impl_->State(); }
+std::uint64_t TaskbarSession::Revision() const { return impl_->Revision(); }
 bool TaskbarSession::Running() const { return impl_->runtime.Snapshot().state.running; }
 bool TaskbarSession::HasWork() const {
     const auto snapshot = impl_->runtime.Snapshot();
@@ -226,4 +228,5 @@ bool TaskbarSession::HasWork() const {
 }
 bool TaskbarSession::HasRecovery() const { return impl_->runtime.Snapshot().state.pendingRecovery; }
 bool TaskbarSession::Shutdown() { return impl_->Shutdown(); }
+taskbar::CoreProcessIdentity TaskbarSession::OwnedCoreProcess() const { return impl_->runtime.OwnedCoreProcess(); }
 }  // namespace lume::shell

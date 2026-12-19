@@ -74,6 +74,16 @@ test('taskbar effect evidence crosses the bridge without treating core liveness 
   assert.equal(state.taskbar.taskbarType,'xaml');
 });
 
+test('retained Explorer service has one recovery instruction even when disabled',()=>{
+  for(const error of ['foreign-taskbar-service','core-restart-required']){
+    const message=taskbarMessage({revision:2,loadStatus:'loaded',enabled:false,running:false,pendingRecovery:true,error});
+    assert.equal(validHostMessage(message),true);
+    const text=taskbarStatus(reduce(initialState(),{type:'host',message}));
+    assert.doesNotMatch(text,/再次关闭|设置已应用/);
+    if(error==='foreign-taskbar-service')assert.match(text,/TranslucentTB.*资源管理器/);
+  }
+});
+
 test('taskbar reload, timeout and hiding have independent truthful notices',()=>{
   for(const [error,detail] of [['core-restart-required',/重启 Windows/],['core-attach-timeout',/0x80070102/],['core-failure',/已停止自动重试/]]) {
     const state=reduce(initialState(),{type:'host',message:taskbarMessage({revision:1,enabled:true,running:false,

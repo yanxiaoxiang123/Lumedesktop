@@ -1,5 +1,5 @@
 import { localizeChinese } from "./localization.js";
-import { primaryNavigation, updateNavigation, searchBox, desktopVersion } from "./management.js";
+import { primaryNavigation, updateNavigation, searchBox, managementIcon, desktopVersion } from "./management.js";
 
 const windowGlyphs = {
   minimize: '<path d="M4 10h12"/>',
@@ -22,7 +22,13 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
         <span class="lume-brand-mark" aria-hidden="true">${brandMark}</span>
         <span class="lume-wordmark">Lume</span>
       </div>
-      <div class="lume-sidebar__search">${searchBox()}</div>
+      <div class="lume-sidebar__search">
+        <button type="button" class="SearchToggle" aria-expanded="false" aria-controls="lume-search-panel">${managementIcon("search")}</button>
+        <div class="lume-search-panel" id="lume-search-panel">
+          ${searchBox()}
+          <button type="button" class="SearchClose"></button>
+        </div>
+      </div>
       ${primaryNavigation()}
       <footer class="lume-sidebar__version">Lume Desktop <span>${desktopVersion}</span></footer>
     </aside>
@@ -39,6 +45,9 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
   const sidebar = find(".lume-sidebar"), topbar = find(".lume-titlebar__top");
   const nav = find(".lume-tabs"), form = find(".ModuleSearch"), input = find(".SearchInput");
   const clear = find(".SearchClear"), submit = find(".SearchSubmit");
+  const searchToggle = find(".SearchToggle"), searchClose = find(".SearchClose");
+  const panel = find(".lume-search-panel"), shell = doc.documentElement;
+  let rail = false, composing = false, imeKey = false;
   const controls = [...root.querySelectorAll("[data-window]")];
   const settings = find("[data-titlebar-settings]");
   let fullscreen = false, hovered = false, disposed = false, language = "zh-CN";
@@ -65,7 +74,9 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
     input.placeholder = local ? translate("搜索我的壁纸", "Search my wallpapers")
       : translate("搜索壁纸和功能", "Search Lume");
     input.setAttribute("aria-label", input.placeholder);
-    for (const [button, label] of [[submit, translate("搜索", "Search")], [clear, translate("清除搜索", "Clear search")]]) {
+    searchClose.textContent = translate("收起", "Close");
+    searchClose.setAttribute("aria-label", translate("收起搜索", "Close search"));
+    for (const [button, label] of [[searchToggle, input.placeholder], [submit, translate("搜索", "Search")], [clear, translate("清除搜索", "Clear search")]]) {
       button.title = label;
       button.setAttribute("aria-label", label);
     }
@@ -84,9 +95,67 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
   function startDrag() {
     if (!fullscreen) bridge?.send?.("window", "drag");
   }
+  function focusSearch() {
+    if (rail) searchToggle.setAttribute("aria-expanded", "true");
+    input.focus({ preventScroll: true });
+  }
+  function closeSearch(restoreFocus) {
+    if (searchToggle.getAttribute("aria-expanded") !== "true") return;
+    searchToggle.setAttribute("aria-expanded", "false");
+    if (restoreFocus) searchToggle.focus({ preventScroll: true });
+  }
+  function updateSidebar() {
+    // Always measure the *expanded* layout, never the space freed by the rail.
+    const style = win.getComputedStyle(shell);
+    const sidebar = parseFloat(style.getPropertyValue("--lume-sidebar-expanded")) || 232;
+    const gutter = parseFloat(style.getPropertyValue("--page-gutter")) || 0;
+    const width = host.clientWidth || win.innerWidth;
+    const next = width - sidebar - 2 * gutter < 560 + (rail ? 24 : 0);
+    if (next === rail) return;
+    const focused = panel.contains(doc.activeElement) || doc.activeElement === searchToggle;
+    rail = next;
+    shell.toggleAttribute("data-sidebar-rail", rail);
+    searchToggle.setAttribute("aria-expanded", String(rail && focused));
+    if (focused && doc.activeElement !== input) focusSearch();
+  }
+  updateSidebar();
+  // The titlebar spans the full window, even during an in-app zoom preview.
+  if (win.ResizeObserver) {
+    const observer = new win.ResizeObserver(updateSidebar);
+    observer.observe(host);
+    listeners.push(() => observer.disconnect());
+  } else listen(win, "resize", updateSidebar);
+  listen(searchToggle, "click", () => {
+    if (searchToggle.getAttribute("aria-expanded") === "true") closeSearch(true);
+    else focusSearch();
+  });
+  listen(searchClose, "click", () => closeSearch(true));
+  // Closing on blur would move a result out from under the pointer before click.
+  listen(doc, "click", event => {
+    if (rail && !event.target.closest(".lume-sidebar__search")) closeSearch(false);
+  });
+  listen(input, "compositionstart", () => { composing = true; });
+  listen(input, "compositionend", () => { composing = false; });
+  listen(input, "blur", () => { composing = imeKey = false; });
+  listen(panel, "keydown", event => {
+    // Some WebView2 IMEs end composition before the implicit form submit.
+    // Let the IME consume Enter/Escape, but not the app's global shortcuts.
+    imeKey = composing || event.isComposing || event.keyCode === 229;
+    if (imeKey) {
+      event.stopPropagation();
+      return;
+    }
+    if (rail && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSearch(true);
+    }
+  });
+  listen(panel, "keyup", () => { imeKey = false; });
   listen(form, "input", () => { clear.hidden = !input.value; });
   listen(form, "submit", event => {
     event.preventDefault();
+    if (composing || imeKey) return;
     input.value = input.value.trim();
     clear.hidden = !input.value;
     callbacks.onSearch?.(input.value);
@@ -150,13 +219,14 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
     },
     setPage(next, query) {
       if (disposed || (view === next && lastQuery === query)) return;
+      if (view !== next && next !== "search") closeSearch(false);
       view = next;
       lastQuery = query;
       if (input.value !== query) input.value = query;
       clear.hidden = !query;
       sync();
     },
-    focusSearch() { input.focus(); },
+    focusSearch,
     setLanguage(value) {
       language = ["en", "zh-TW"].includes(value) ? value : "zh-CN";
       sync();
@@ -165,6 +235,7 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
       if (disposed) return;
       disposed = true;
       listeners.forEach(remove => remove());
+      shell.removeAttribute("data-sidebar-rail");
       root.remove();
     },
   };

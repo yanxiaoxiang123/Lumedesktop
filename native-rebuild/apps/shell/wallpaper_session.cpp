@@ -1,4 +1,7 @@
 #include "apps/shell/wallpaper_session.h"
+#include "apps/shell/wallpaper_import_worker.h"
+#include "apps/shell/wallpaper_library_projection.h"
+#include "apps/shell/wallpaper_frame_index.h"
 #include "apps/shell/wallpaper_resource_monitor.h"
 #include "platform/windows/text_util.h"
 #include "core/wallpaper/library.h"
@@ -32,6 +35,31 @@
 #include <unordered_map>
 namespace lume::shell {
 namespace {
+
+class OwnedEvent final {
+public:
+    OwnedEvent()=default;
+    ~OwnedEvent(){reset();}
+    OwnedEvent(const OwnedEvent&)=delete;
+    OwnedEvent& operator=(const OwnedEvent&)=delete;
+    void reset(HANDLE value=nullptr)noexcept {if(value_)CloseHandle(value_);value_=value;}
+    HANDLE get()const noexcept {return value_;}
+    HANDLE* Put()noexcept {return &value_;}
+    operator HANDLE()const noexcept {return value_;}
+private:
+    HANDLE value_=nullptr;
+};
+class OwnedPowerNotification final {
+public:
+    OwnedPowerNotification()=default;
+    ~OwnedPowerNotification(){reset();}
+    OwnedPowerNotification(const OwnedPowerNotification&)=delete;
+    OwnedPowerNotification& operator=(const OwnedPowerNotification&)=delete;
+    void reset(HPOWERNOTIFY value=nullptr)noexcept {if(value_)UnregisterPowerSettingNotification(value_);value_=value;}
+    operator HPOWERNOTIFY()const noexcept {return value_;}
+private:
+    HPOWERNOTIFY value_=nullptr;
+};
 using Json=nlohmann::json;
 using namespace platform::windows;
 namespace net=platform::windows::wallpaper;
@@ -39,41 +67,6 @@ namespace fs=std::filesystem;
 using Action=ui::WallpaperAction;
 using PerformanceSettings=application_settings::Preferences::PerformanceSettings;
 constexpr UINT NotifyMessage=WM_APP+111;
-struct ImportPathLess {
-    bool operator()(const std::wstring& left,const std::wstring& right)const {
-        return CompareStringOrdinal(left.data(),static_cast<int>(left.size()),
-            right.data(),static_cast<int>(right.size()),TRUE)==CSTR_LESS_THAN;
-    }
-};
-constexpr auto SignInFrameGrace=std::chrono::minutes(2);
-constexpr DWORD SignInFrameGraceMs=static_cast<DWORD>(
-    std::chrono::duration_cast<std::chrono::milliseconds>(SignInFrameGrace).count());
-bool IsSignInFrameName(std::wstring_view name) {
-    constexpr std::wstring_view prefix=L"display-",suffix=L".jpg";
-    if(name.size()<=prefix.size()+suffix.size()||name.substr(0,prefix.size())!=prefix||
-        name.substr(name.size()-suffix.size())!=suffix)return false;
-    name.remove_prefix(prefix.size());
-    name.remove_suffix(suffix.size());
-    const auto hyphen=name.find(L'-');
-    const auto digits=[](std::wstring_view part){
-        return !part.empty()&&part.size()<=20&&std::all_of(part.begin(),part.end(),
-            [](wchar_t ch){return ch>=L'0'&&ch<=L'9';});
-    };
-    return hyphen!=name.npos&&digits(name.substr(0,hyphen))&&digits(name.substr(hyphen+1));
-}
-std::wstring ReferencedFileName(const fs::path& path) {
-    // Keep references through Windows short paths as well as ordinary paths.
-    const auto name=path.filename().wstring();
-    if(name.find(L'~')==name.npos)return name;
-    wchar_t expanded[MAX_PATH]{};
-    const auto length=GetLongPathNameW(path.c_str(),expanded,MAX_PATH);
-    return length&&length<MAX_PATH?fs::path(expanded).filename().wstring():name;
-}
-bool SafeFrameDirectory(const fs::path& directory) {
-    const auto attributes=GetFileAttributesW(directory.c_str());
-    return attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_DIRECTORY)&&
-        !(attributes&FILE_ATTRIBUTE_REPARSE_POINT);
-}
 using lume::text::Wide;
 using lume::text::Utf8;
 std::string Kind(lume::wallpaper::MediaKind value) {
@@ -101,19 +94,22 @@ std::string ChooseMedia(HWND owner) {
 }
 struct WallpaperSession::Impl {
     HINSTANCE instance;WallpaperSessionOptions options;Notify notify;
-    HWND window=nullptr;HANDLE wake=nullptr,actorFinished=nullptr;
-    HPOWERNOTIFY power=nullptr,energySaverPower=nullptr;
-    std::thread actor,network;
-    std::atomic<bool> stopping{false},cancel{false},work{false},locked{false},suspended{false},displayOff{false},
+    HWND window=nullptr;
+    OwnedEvent wake,actorFinished;
+    OwnedPowerNotification power,energySaverPower;
+    std::thread actor;
+    WallpaperImportWorker importWorker;
+    std::atomic<bool> stopping{false},work{false},locked{false},suspended{false},displayOff{false},
         energySaver{false},unlockedPending{false},rejected{false};
     std::atomic<std::uint64_t> resumeGeneration{0};
     std::atomic<std::uint64_t> gpuRefreshGeneration{0};
     std::atomic<bool> initializing{false};
     std::atomic<unsigned> pendingCommands{0};
-    std::atomic<std::uint64_t> operationCancellation{0};
     mutable std::mutex queueMutex,snapshotMutex;
     struct Job {std::uint64_t sequence;std::function<void()> run;};
-    std::deque<Job> jobs,completions;
+    // `reliable` is the reserved cleanup lane (EndPreview): unlike page commands
+    // it is never rejected when `jobs` reaches its capacity limit.
+    std::deque<Job> jobs,completions,reliable;
     struct PerformanceRequest {
         std::mutex mutex;
         std::condition_variable ready;
@@ -136,24 +132,41 @@ struct WallpaperSession::Impl {
     // Only the actor serializes state. Readers pin a consistent pair of
     // immutable buffers, never a mutable JSON tree or individually copied rows.
     using CardFiles=std::unordered_map<std::string,std::uint64_t>;
-    std::shared_ptr<const CardFiles> cardFiles;
+    std::shared_ptr<CardFiles> cardFiles;
     struct Published {
         std::shared_ptr<const std::string> metadata;
+        // Latest complete serialized library for State()/diagnostics. Page
+        // notifications only attach it after an explicit snapshot request.
         std::shared_ptr<const std::string> library;
-        std::wstring Encode(bool includeLibrary) const {
+        // Incremental replacement records for one contiguous revision range.
+        std::shared_ptr<const std::string> delta;
+        bool libraryFullPending=false;
+        bool deltaPending=false;
+        std::wstring Encode(bool includeLibrary,bool includeDelta) const {
             if(!metadata)return {};
-            if(!includeLibrary)return Wide(*metadata);
+            const bool full=includeLibrary&&library;
+            const bool patch=!full&&includeDelta&&delta;
+            if(!full&&!patch)return Wide(*metadata);
             std::string text;
-            text.reserve(metadata->size()+library->size()+12);
+            text.reserve(metadata->size()+(full?library->size():delta->size())+24);
             text.append(*metadata,0,metadata->size()-1);
-            text+=",\"library\":";
-            text+=*library;
+            if(full) {
+                text+=",\"library\":";
+                text+=*library;
+            } else {
+                text+=",\"libraryDelta\":";
+                text+=*delta;
+            }
             text+='}';
             return Wide(text);
         }
     };
-    Published published{nullptr,std::make_shared<const std::string>("[]")};
-    bool notifyPending=false,pendingLibrary=false;
+    Published published{nullptr,nullptr,nullptr,false,false};
+    // Manager-page snapshot state is independent from runtime playback state.
+    // The UI thread updates these atomics; the actor builds/releases snapshots.
+    std::atomic<bool> managerActive{true},managerReset{false};
+    bool managerActiveApplied=true;
+    bool notifyPending=false;
     std::unique_ptr<MpvProcessController> controller;
     WallpaperMediaServer media;
     LocalSettingsFileStore files;
@@ -182,9 +195,7 @@ struct WallpaperSession::Impl {
     static constexpr ULONGLONG HeartbeatMs=10*60*1000;
     ULONGLONG lastHeartbeat=0;
     std::unique_ptr<WallpaperResourceMonitor> resourceMonitor;
-    Json frames;
-    bool framesLoaded=false,framesDirty=false;
-    ULONGLONG frameSweepAt=0;
+    WallpaperFrameIndex frameIndex;
     std::map<std::uint64_t,std::uint64_t> lastPrivate;
     HWND foregroundCacheWindow=nullptr;
     DWORD foregroundCachePid=0;
@@ -279,12 +290,18 @@ struct WallpaperSession::Impl {
     std::set<std::uint64_t> automaticPause;
     std::map<std::string,std::string> mediaUrls;
     std::string previewId,loadStatus="fresh",error;
-    bool writable=true,networkBusy=false,playerAvailable=false,libraryDirty=true;
+    bool writable=true,importInProgress=false,playerAvailable=false;
     std::uint64_t revision=0;
+    // The library list is a page optimization, not playback state. A full
+    // snapshot is built only when the page asks for it; later local changes
+    // publish a revision-checked delta. Unchanged items are never re-stat'ed.
+    WallpaperLibraryProjection libraryProjection;
     Impl(HINSTANCE instance,WallpaperSessionOptions options,Notify notify)
         :instance(instance),options(std::move(options)),notify(std::move(notify)),
         performanceSettings(this->options.performanceSettings),
-        library(this->options.root){}
+        library(this->options.root),
+        libraryProjection(library,[this](const auto& entry){return Url(entry);}),
+        frameIndex(this->options.root,this->options.verification,this->options.verificationSystemWallpaperPaths){}
     std::string SettingsPath()const{return (fs::u8path(options.root)/"preferences.json").u8string();}
     void MigrateLegacyDisplayPreferences() {
         auto next = preferences;
@@ -331,14 +348,18 @@ struct WallpaperSession::Impl {
         if(!self)return DefWindowProcW(window,message,w,l);
         if(message==NotifyMessage) {
             Published ready;
-            bool includeLibrary=false;
+            bool includeLibrary=false,includeDelta=false;
             {
                 std::lock_guard<std::mutex> lock(self->snapshotMutex);
                 ready=self->published;
-                includeLibrary=self->pendingLibrary;
-                self->pendingLibrary=self->notifyPending=false;
+                includeLibrary=ready.libraryFullPending;
+                includeDelta=!includeLibrary&&ready.deltaPending;
+                self->published.libraryFullPending=false;
+                self->published.deltaPending=false;
+                self->published.delta.reset();
+                self->notifyPending=false;
             }
-            if(!self->stopping&&self->notify)self->notify(ready.Encode(includeLibrary));
+            if(!self->stopping&&self->notify)self->notify(ready.Encode(includeLibrary,includeDelta));
             return 0;
         }
         if(message==WM_WTSSESSION_CHANGE) {
@@ -380,6 +401,46 @@ struct WallpaperSession::Impl {
         if(stopping||!wake)return false;
         if(jobs.size()>=64){rejected=true;SetEvent(wake);return false;}
         jobs.push_back({++nextJob,std::move(job)});++pendingCommands;SetEvent(wake);return true;
+    }
+    bool EnqueueReliable(std::function<void()> job) {
+        std::lock_guard<std::mutex> lock(queueMutex);
+        if(stopping||!wake)return false;
+        // Reserved cleanup lane: EndPreview must not be dropped because page
+        // commands have filled the bounded ordinary queue.
+        reliable.push_back({++nextJob,std::move(job)});++pendingCommands;SetEvent(wake);return true;
+    }
+    void SetManagerActive(bool active) {
+        managerActive.store(active,std::memory_order_release);
+        if(!active) {
+            // Release the manager-page-only serialized list and thumbnail index
+            // immediately; runtime playback state is untouched.
+            managerReset.store(true,std::memory_order_release);
+            std::lock_guard<std::mutex> lock(snapshotMutex);
+            published.library.reset();
+            published.delta.reset();
+            published.libraryFullPending=false;
+            published.deltaPending=false;
+            cardFiles.reset();
+        }
+        if(wake)SetEvent(wake);
+    }
+    void ResetLibraryPresentation() {
+        libraryProjection.Reset();
+    }
+    void ReactToPageState() {
+        if(managerReset.exchange(false,std::memory_order_acq_rel))
+            ResetLibraryPresentation();
+        const bool active=managerActive.load(std::memory_order_acquire);
+        if(active!=managerActiveApplied) {
+            managerActiveApplied=active;
+            if(!active)ResetLibraryPresentation();
+        }
+    }
+    void FinishPreview() {
+        error.clear();
+        previewId.clear();
+        ReleaseMedia();
+        Publish();
     }
     void CancelPerformanceRequests() {
         // queueMutex also serializes admission with Restore/Shutdown.
@@ -479,7 +540,7 @@ struct WallpaperSession::Impl {
             std::lock_guard<std::mutex> lock(snapshotMutex);
             ready=published;
         }
-        return ready.Encode(true);
+        return ready.Encode(true,false);
     }
     bool NotificationPending()const {
         std::lock_guard<std::mutex> lock(snapshotMutex);
@@ -521,7 +582,7 @@ struct WallpaperSession::Impl {
                 return {false,entry.item.id,{},"WALLPAPER_MEDIA_CAPABILITY"};
             }
         }
-        mediaUrls[entry.item.id]=url;libraryDirty=true;
+        mediaUrls[entry.item.id]=url;MarkLibraryItemChanged(entry.item.id);
         return {true,entry.item.id,url,{}};
     }
     void ReleaseMedia() {
@@ -532,36 +593,38 @@ struct WallpaperSession::Impl {
             if(!retained.count(it->first)){
                 const auto slash=it->second.rfind('/');
                 if(slash!=std::string::npos)controller->RevokeMediaUrlPrefix(it->second.substr(0,slash+1));
-                media.Remove(it->first);it=mediaUrls.erase(it);libraryDirty=true;
+                media.Remove(it->first);
+                const auto id=it->first;
+                it=mediaUrls.erase(it);
+                MarkLibraryItemChanged(id);
             }
             else ++it;
         }
     }
-    void Publish(bool complete=false) {
+    void MarkLibraryItemChanged(const std::string& id) {
+        libraryProjection.MarkItemChanged(id);
+    }
+    void MarkLibraryContentsChanged() {
+        libraryProjection.MarkContentsChanged();
+    }
+    void Publish() {
         UpdateResourceMonitor();
-        if(complete)libraryDirty=true;
+        if(managerReset.exchange(false,std::memory_order_acq_rel))ResetLibraryPresentation();
+        const bool active=managerActive.load(std::memory_order_acquire);
+        if(!active)ResetLibraryPresentation();
+        bool fullPendingView=false,deltaPendingView=false;
+        {
+            std::lock_guard<std::mutex> lock(snapshotMutex);
+            fullPendingView=published.libraryFullPending;
+            deltaPendingView=published.deltaPending;
+        }
+        auto prepared=libraryProjection.Prepare(active,fullPendingView,deltaPendingView);
+        const bool publishFull=prepared.publishFull,publishDelta=prepared.publishDelta;
+        auto nextFull=std::move(prepared.full),nextDelta=std::move(prepared.delta);
+        auto nextStateLibrary=std::move(prepared.stateLibrary);
+        auto nextCards=std::move(prepared.cards);
+        bool resetAfter=false;
         Json screens=Json::array();
-        std::string local;
-        std::shared_ptr<CardFiles> allowed;
-        if(libraryDirty){
-            local.push_back('[');
-            allowed=std::make_shared<CardFiles>();
-        }
-        if(libraryDirty)for(const auto& entry:library.Items()) {
-            std::error_code ec;
-            Json record={{"id",entry.item.id},{"title",entry.item.title},{"kind",Kind(entry.item.kind)},
-                {"thumbnail",""},{"url",Url(entry)},{"bytes",entry.item.sizeBytes},
-                {"width",entry.item.width},{"height",entry.item.height},
-                {"missing",!fs::is_regular_file(fs::u8path(entry.localPath),ec)}};
-            if(entry.imported && !entry.protectedMedia && entry.item.kind==lume::wallpaper::MediaKind::Image &&
-               !record["missing"].get<bool>() && entry.item.sizeBytes<=32u*1024u*1024u){
-                const auto& ext=entry.item.extension;
-                if(ext==".jpg"||ext==".jpeg"||ext==".png"||ext==".bmp")
-                    allowed->emplace(fs::u8path(entry.localPath).filename().u8string(),entry.item.sizeBytes);
-            }
-            if(local.size()>1)local.push_back(',');
-            local+=record.dump();
-        }
         for(const auto& display:displays) {
             const auto pref=std::find_if(preferences.displays.begin(),preferences.displays.end(),[&](const auto& p){return p.display==display.id;});
             const bool has=pref!=preferences.displays.end(),running=controller&&controller->IsRunning(display.id);
@@ -576,30 +639,49 @@ struct WallpaperSession::Impl {
         // A temporarily disconnected or cooling-down display still needs the
         // actor to recover it later, even when no player process exists.
         const bool recoveryPending=!preferences.displays.empty();
-        work=networkBusy||recoveryPending||(controller&&!controller->ActiveDisplays().empty());
-        if(libraryDirty)local.push_back(']');
+        work=importInProgress||recoveryPending||(controller&&!controller->ActiveDisplays().empty());
         Json update={{"version",1},{"type","wallpaper-state"},{"revision",++revision},
-            {"status",networkBusy?"busy":"idle"},{"error",error},{"loadStatus",loadStatus},
+            {"libraryRevision",libraryProjection.Revision()},
+            {"status",importInProgress?"busy":"idle"},{"error",error},{"loadStatus",loadStatus},
             {"playerAvailable",playerAvailable},
             {"displays",std::move(screens)},
             {"pauseFullscreen",preferences.pauseFullscreen}};
         auto metadata=std::make_shared<const std::string>(update.dump());
-        std::shared_ptr<const std::string> libraryText;
-        if(libraryDirty)libraryText=std::make_shared<const std::string>(std::move(local));
-        std::shared_ptr<const CardFiles> nextCards=std::move(allowed);
         bool post=false;
         {
             std::lock_guard<std::mutex> lock(snapshotMutex);
             published.metadata.swap(metadata);
-            if(libraryDirty) {
-                published.library.swap(libraryText);
-                cardFiles.swap(nextCards);
-                pendingLibrary=true;
-                libraryDirty=false;
+            // Re-check after taking the mutex: SetManagerActive(false) may have
+            // cleared the page snapshot while this update was being built.
+            const bool activeNow=managerActive.load(std::memory_order_acquire);
+            if(!active||!activeNow) {
+                published.library.reset();
+                published.delta.reset();
+                published.libraryFullPending=false;
+                published.deltaPending=false;
+                cardFiles.reset();
+                resetAfter=true;
+            } else {
+                if(publishFull) {
+                    published.library.swap(nextFull);
+                    published.delta.reset();
+                    published.libraryFullPending=true;
+                    published.deltaPending=false;
+                    if(nextCards)cardFiles=std::move(nextCards);
+                    libraryProjection.ApplyPendingCards(cardFiles);
+                } else if(publishDelta) {
+                    published.library.swap(nextStateLibrary);
+                    published.delta.swap(nextDelta);
+                    published.libraryFullPending=false;
+                    published.deltaPending=true;
+                    libraryProjection.ApplyPendingCards(cardFiles);
+                } else {
+                    libraryProjection.ApplyPendingCards(cardFiles);
+                }
+                if(!notifyPending){notifyPending=true;post=true;}
             }
-            // An intervening display-only update must not consume an unsent library.
-            if(!notifyPending){notifyPending=true;post=true;}
         }
+        if(resetAfter&&!stopping)ResetLibraryPresentation();
         if(post&&window&&!stopping)PostMessageW(window,NotifyMessage,0,0);
     }
     bool StartPlayback(const lume::wallpaper::PlaybackPreference& pref,bool updateStill=true) {
@@ -664,7 +746,11 @@ struct WallpaperSession::Impl {
         }
         if(command.action==Action::StopAll) {
             auto next=preferences;next.displays.clear();
-            if(Save(next)){for(auto id:controller->ActiveDisplays())controller->Stop(id);errors.clear();automaticPause.clear();lockSuppressed.clear();healthySince.clear();ReleaseMedia();RestoreSystemWallpaper();}
+            if(Save(next)) {
+                for(auto id:controller->ActiveDisplays())controller->Stop(id);
+                errors.clear();automaticPause.clear();lockSuppressed.clear();healthySince.clear();
+                ReleaseMedia();RestoreSystemWallpaper();
+            }
             Publish();return;
         }
         const auto display=std::find_if(displays.begin(),displays.end(),[&](const auto& d){return d.id==command.display;});
@@ -695,7 +781,12 @@ struct WallpaperSession::Impl {
         } else if(pref==next.displays.end()){error="WALLPAPER_NOT_PLAYING";}
         else if(command.action==Action::Stop) {
             next.displays.erase(pref);
-            if(Save(next)){controller->Stop(command.display);errors.erase(command.display);automaticPause.erase(command.display);lockSuppressed.erase(command.display);healthySince.erase(command.display);RestoreSystemWallpaper(command.display);}
+            if(Save(next)) {
+                controller->Stop(command.display);
+                errors.erase(command.display);automaticPause.erase(command.display);
+                lockSuppressed.erase(command.display);healthySince.erase(command.display);
+                RestoreSystemWallpaper(command.display);
+            }
         } else {
             const auto original=*pref;bool applied=false;
             if(command.action==Action::Pause){pref->paused=true;applied=controller->Command(command.display,lume::wallpaper::MpvCommand::Pause);}
@@ -726,7 +817,7 @@ struct WallpaperSession::Impl {
         }
         if(!failure.empty()){error=failure;Publish();}
     }
-    void RequestApply(const ui::WallpaperPageCommand& command,std::uint64_t) {
+    void RequestApply(const ui::WallpaperPageCommand& command) {
         if(!writable){error="WALLPAPER_SAVE_FAILED";Publish();return;}
         std::vector<std::uint64_t> targets;
         for(const auto& display:displays) {
@@ -736,53 +827,25 @@ struct WallpaperSession::Impl {
         if(!library.Find(command.id)){error="WALLPAPER_LIBRARY_NOT_FOUND";Publish();return;}
         ApplyOnDisplays(command.id,targets);
     }
-    void ImportFiles(std::vector<std::string> imported,std::uint64_t requestCancellation) {
+    void ImportFiles(std::vector<std::string> imported) {
         if (imported.empty()) return;
-        if (networkBusy) { error="WALLPAPER_BUSY"; Publish(); return; }
-        if (network.joinable()) network.join();
-        networkBusy=true; cancel=false; error.clear(); Publish();
-        network=std::thread([this,imported=std::move(imported),requestCancellation] {
-            lume::wallpaper::Library isolated(options.root);
-            std::string failure;
-            const auto remember=[&](const std::string& value){if(failure.empty())failure=value;};
-            const auto cancelled=[&]{
-                if(stopping||cancel||requestCancellation!=operationCancellation) {
-                    cancel=true;remember("WALLPAPER_CANCELLED");return true;
-                }
-                return false;
-            };
-            if (!cancelled()) {
-                const auto loaded=isolated.Load();
-                if (!loaded.ok) remember(loaded.error);
-                std::set<std::wstring,ImportPathLess> seen;
-                std::vector<std::string> paths;
-                for (const auto& path:imported) {
-                    if (!loaded.ok||cancelled()) break;
-                    try {
-                        if(!path.empty() && path.find('\0')==std::string::npos) {
-                            const auto source=fs::absolute(fs::u8path(path)).lexically_normal().make_preferred();
-                            if(source.native().size()<=32767) {
-                                if(seen.insert(source.native()).second)paths.push_back(source.u8string());
-                                continue;
-                            }
-                        }
-                    }catch(...) {}
-                    paths.emplace_back(); // Preserve the first input error in order.
-                }
-                if(!paths.empty()&&!cancelled()) {
-                    const auto result=isolated.ImportLocalBatch(paths,&cancel);
-                    if(!result.ok)remember(result.error);
-                }
-            }
-            Complete([this,failure=std::move(failure)] {
-                if (network.joinable()) network.join();
-                networkBusy=false;
-                const auto refreshed=library.Load();
-                error=!failure.empty()?failure:refreshed.ok?std::string{}:refreshed.error;
-                if (refreshed.ok) libraryDirty=true;
-                Publish();
+        if (importWorker.Busy()) { error="WALLPAPER_BUSY"; Publish(); return; }
+        importInProgress=true; error.clear(); Publish();
+        const auto started=importWorker.Start(options.root,std::move(imported),
+            [this]{return stopping.load(std::memory_order_acquire);},
+            [this](std::string failure){
+                Complete([this,failure=std::move(failure)] {
+                    importWorker.Join();
+                    importInProgress=false;
+                    const auto refreshed=library.Load();
+                    error=!failure.empty()?failure:refreshed.ok?std::string{}:refreshed.error;
+                    if (refreshed.ok) MarkLibraryContentsChanged();
+                    Publish();
+                });
             });
-        });
+        if (started==WallpaperImportWorker::StartResult::Failed) {
+            importInProgress=false;error="WALLPAPER_RUNTIME_FAILED";Publish();
+        }
     }
     // The file picker returned nothing: acknowledge the page's import request
     // with a fresh idle revision so it leaves the saving state. A cancelled
@@ -792,15 +855,16 @@ struct WallpaperSession::Impl {
         error.clear();
         Publish();
     }
-    void Command(const ui::WallpaperPageCommand& command,const std::string& imported,
-        std::uint64_t requestCancellation) {
+    void Command(const ui::WallpaperPageCommand& command,const std::string& imported) {
         error.clear();
         switch(command.action) {
-        case Action::Snapshot:Publish(true);break;
-        case Action::Apply:case Action::ApplyAll:RequestApply(command,requestCancellation);break;
+        case Action::Snapshot:
+            if(managerActive.load(std::memory_order_acquire))libraryProjection.RequestFull();
+            Publish();break;
+        case Action::Apply:case Action::ApplyAll:RequestApply(command);break;
         case Action::Import: {
             if(imported.empty())break;
-            ImportFiles({imported},requestCancellation);
+            ImportFiles({imported});
             break;
         }
         case Action::Preview: {
@@ -810,13 +874,13 @@ struct WallpaperSession::Impl {
             }
             ReleaseMedia();Publish();break;
         }
-        case Action::EndPreview:previewId.clear();ReleaseMedia();Publish();break;
+        case Action::EndPreview:FinishPreview();break;
         case Action::Remove: {
-            if(networkBusy){error="WALLPAPER_BUSY";Publish();break;}
+            if(importInProgress){error="WALLPAPER_BUSY";Publish();break;}
             const bool active=std::any_of(preferences.displays.begin(),preferences.displays.end(),[&](const auto& p){return p.wallpaperId==command.id;});
             if(active||previewId==command.id){error="WALLPAPER_MEDIA_IN_USE";Publish();break;}
             const auto result=library.Remove(command.id);if(!result.ok)error=result.error;
-            else libraryDirty=true;
+            else MarkLibraryItemChanged(command.id);
             Publish();break;
         }
         default:Control(command);break;
@@ -847,7 +911,7 @@ struct WallpaperSession::Impl {
                 }
             }
             if(writable&&loadStatus=="loaded")RestoreSystemWallpaper();
-            ScheduleFrameSweep(5000);
+            frameIndex.Schedule(5000);
         }
         for(const auto id:controller->ActiveDisplays()) {
             if(std::none_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==id;})){
@@ -956,125 +1020,32 @@ struct WallpaperSession::Impl {
     // desktop looks right at once and the live wallpaper simply takes over.
     // frames.json keeps which still each display has and the user's own
     // wallpaper, put back when the Lume wallpaper is removed.
-    fs::path FramesDirectory()const{return fs::u8path(options.root)/"frames";}
-    void LoadFrames() {
-        if(framesLoaded)return;
-        const auto directory=FramesDirectory();
-        const auto directoryAttributes=GetFileAttributesW(directory.c_str());
-        if(directoryAttributes!=INVALID_FILE_ATTRIBUTES&&!SafeFrameDirectory(directory))return;
-        const auto file=directory/"frames.json";
-        const auto attributes=GetFileAttributesW(file.c_str());
-        if(attributes==INVALID_FILE_ATTRIBUTES) {
-            const auto code=GetLastError();
-            if(code==ERROR_FILE_NOT_FOUND||code==ERROR_PATH_NOT_FOUND) {
-                frames=Json::object();
-                framesLoaded=true;
-            }
-            return;
-        }
-        if(attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))return;
-        std::string contents;
-        if(!files.ReadBounded(file.u8string(),256*1024,contents))return;
-        auto index=Json::parse(contents,nullptr,false);
-        if(!index.is_object())return;
-        for(const auto& entry:index) {
-            if(!entry.is_object())return;
-            for(const auto field:{"key","image","original"})
-                if(entry.contains(field)&&!entry[field].is_string())return;
-        }
-        frames=std::move(index);
-        framesLoaded=true;
-    }
-    bool SaveFrames(const Json& index) {
-        const auto directory=FramesDirectory();
-        if(!SafeFrameDirectory(directory))return false;
-        const auto path=directory/"frames.json",temp=directory/"frames.json.tmp";
-        const auto attributes=GetFileAttributesW(temp.c_str());
-        if(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
-            return false;
-        return files.Write(temp.u8string(),index.dump(2))&&files.Rename(temp.u8string(),path.u8string());
-    }
-    void ScheduleFrameSweep(DWORD delay=SignInFrameGraceMs) {
-        if(options.verification&&!options.verificationSystemWallpaperPaths)return;
-        const auto due=GetTickCount64()+delay;
-        if(!frameSweepAt||due<frameSweepAt)frameSweepAt=due;
-    }
-    void SweepFrames() {
-        frameSweepAt=0;
-        const auto directory=FramesDirectory();
-        if(!SafeFrameDirectory(directory))return;
-        if(framesDirty) {
-            if(!SaveFrames(frames))return;
-            framesDirty=false;
-        }
-        // Check the durable index at the time of collection.
-        framesLoaded=false;
-        LoadFrames();
-        if(!framesLoaded)return;
-        std::set<std::wstring,ImportPathLess> referenced;
-        for(const auto& entry:frames) {
-            for(const auto field:{"image","original"}) {
-                const auto path=entry.value(field,std::string{});
-                if(!path.empty())referenced.insert(ReferencedFileName(fs::u8path(path)));
-            }
-        }
-        const auto now=fs::file_time_type::clock::now();
-        std::vector<fs::path> candidates;
-        std::error_code scanError;
-        for(fs::directory_iterator item(directory,scanError),end;!scanError&&item!=end;item.increment(scanError)) {
-            const auto& path=item->path();
-            const auto name=path.filename().wstring();
-            if(!IsSignInFrameName(name)||referenced.count(name))continue;
-            const auto attributes=GetFileAttributesW(path.c_str());
-            if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
-                continue;
-            std::error_code timeError;
-            const auto modified=item->last_write_time(timeError);
-            if(timeError)continue;
-            if(modified<=now-SignInFrameGrace)candidates.push_back(path);
-            else if(modified<=now)ScheduleFrameSweep();
-        }
-        if(scanError||candidates.empty())return;
-        const auto paths=options.verification?options.verificationSystemWallpaperPaths():net::SystemWallpaperPaths();
-        if(!paths)return;
-        for(const auto& path:*paths)referenced.insert(ReferencedFileName(fs::path(path)));
-        for(const auto& path:candidates) {
-            if(!referenced.count(path.filename().wstring()))DeleteFileW(path.c_str());
-        }
-    }
-    bool IsManagedFrame(const fs::path& path,const std::string& displayId={}) const {
-        if(path.empty())return false;
-        const auto name=ReferencedFileName(path);
-        if(!IsSignInFrameName(name))return false;
-        if(!displayId.empty()&&name.rfind(L"display-"+Wide(displayId)+L"-",0)!=0)return false;
-        std::error_code ec;
-        return fs::equivalent(path.parent_path(),FramesDirectory(),ec);
-    }
     void ApplySignInStill(const lume::wallpaper::PlaybackPreference& pref){
         if(options.verification)return;
         const auto display=std::find_if(displays.begin(),displays.end(),[&](const auto& d){return d.id==pref.display;});
         if(display==displays.end())return;
-        LoadFrames();
-        if(!framesLoaded)return;
+        frameIndex.Load();
+        if(!frameIndex.Loaded())return;
+        auto& frames=frameIndex.Frames();
         const auto displayId=std::to_string(pref.display);
         const auto key=pref.wallpaperId+(pref.cover?"|cover":"|fit");
         auto entry=frames.value(displayId,Json::object());
         std::error_code fsError;
         const auto current=fs::u8path(entry.value("image",std::string{}));
         if(entry.value("key",std::string{})==key&&!current.empty()&&fs::is_regular_file(current,fsError))return;
-        const auto directory=FramesDirectory();
+        const auto directory=frameIndex.Directory();
         fs::create_directories(directory,fsError);
-        if(fsError||!SafeFrameDirectory(directory))return;
+        if(fsError||!frameIndex.SafeDirectory())return;
         if(!entry.contains("original")) {
             const auto original=net::SystemWallpaper(display->bounds);
             if(!original)return;
-            entry["original"]=IsManagedFrame(fs::path(*original))?std::string{}:Utf8(*original);
+            entry["original"]=frameIndex.IsManaged(fs::path(*original))?std::string{}:Utf8(*original);
             // Save the original before changing Windows, even on the first apply.
             auto next=frames;
             next[displayId]=entry;
-            if(!SaveFrames(next))return;
+            if(!frameIndex.Save(next))return;
             frames=std::move(next);
-            framesDirty=false;
+            frameIndex.MarkDirty(false);
         }
         // A new name per still: Windows keeps its cached copy for an unchanged path.
         ULONGLONG stamp=GetTickCount64();
@@ -1085,7 +1056,7 @@ struct WallpaperSession::Impl {
             if(GetLastError()!=ERROR_FILE_NOT_FOUND)return;
             break;
         }
-        ScheduleFrameSweep();
+        frameIndex.Schedule();
         if(!controller->SaveFrame(pref.display,image.wstring())||!fs::is_regular_file(image,fsError)||
             fs::file_size(image,fsError)==0||fsError) {
             diag::Log("wallpaper","display "+std::to_string(pref.display)+" sign-in still not captured: "+controller->LastError());
@@ -1097,15 +1068,16 @@ struct WallpaperSession::Impl {
         }
         entry["key"]=key;entry["image"]=image.u8string();
         frames[displayId]=std::move(entry);
-        framesDirty=!SaveFrames(frames);
-        if(framesDirty)diag::Log("wallpaper","sign-in still index could not be saved");
+        frameIndex.MarkDirty(!frameIndex.Save(frames));
+        if(frameIndex.Dirty())diag::Log("wallpaper","sign-in still index could not be saved");
         diag::Log("wallpaper","display "+std::to_string(pref.display)+" sign-in still set to "+pref.wallpaperId);
     }
     // Puts the user's own Windows wallpaper back (one display, or all of them).
     void RestoreSystemWallpaper(std::optional<std::uint64_t> only={}){
         if(options.verification)return;
-        LoadFrames();
-        if(!framesLoaded||frames.empty())return;
+        frameIndex.Load();
+        if(!frameIndex.Loaded()||frameIndex.Frames().empty())return;
+        auto& frames=frameIndex.Frames();
         auto next=frames;
         bool changed=false;
         for(auto item=next.begin();item!=next.end();) {
@@ -1120,22 +1092,22 @@ struct WallpaperSession::Impl {
             if(display==displays.end()){++item;continue;}
             const auto system=net::SystemWallpaper(display->bounds);
             if(!system){++item;continue;}
-            if(IsManagedFrame(fs::path(*system),displayId)) {
+            if(frameIndex.IsManaged(fs::path(*system),displayId)) {
                 // A failed or interrupted restore must leave Windows' still available.
                 const auto original=fs::u8path(item.value().value("original",std::string{}));
                 std::error_code fsError;
-                if(original.empty()||IsManagedFrame(original)||!fs::is_regular_file(original,fsError)||
+                if(original.empty()||frameIndex.IsManaged(original)||!fs::is_regular_file(original,fsError)||
                     !net::SetSystemWallpaper(display->bounds,original.wstring(),true)) {++item;continue;}
             }
             item=next.erase(item);
             changed=true;
         }
         if(changed) {
-            if(SaveFrames(next)) {
+            if(frameIndex.Save(next)) {
                 frames=std::move(next);
-                framesDirty=false;
+                frameIndex.MarkDirty(false);
             }
-            ScheduleFrameSweep(5000);
+            frameIndex.Schedule(5000);
         }
     }
     void UpdateResourceMonitor() {
@@ -1179,8 +1151,8 @@ struct WallpaperSession::Impl {
             (suspended?" suspended":"")+(displayOff?" display-off":""));
     }
     void StopWorkers() {
-        cancel=true;
-        if(network.joinable())network.join();
+        importWorker.Cancel();
+        importWorker.Join();
     }
     void RunActor() {
         const auto historyDirectory=!options.verification?diag::Directory():
@@ -1195,6 +1167,7 @@ struct WallpaperSession::Impl {
             ConfirmUnchangedPerformanceRequests();
         }
         std::error_code ec;playerAvailable=!options.executable.empty()&&fs::is_regular_file(options.executable,ec);
+        managerActiveApplied=managerActive.load(std::memory_order_acquire);
         library.SetProtectedResolver([this](const auto& entry){return ResolveProtected(entry);});
         const auto loaded=library.Load();
         if(!loaded.ok){error=loaded.error;writable=false;loadStatus="failed";}
@@ -1211,36 +1184,46 @@ struct WallpaperSession::Impl {
                 retryAfter[pref.display]=GetTickCount64()+(errors[pref.display]=="MPV_DESKTOP_NOT_READY"?DesktopRetryMs:5000);
             }
         }
-        if(options.verification&&options.verificationSystemWallpaperPaths)SweepFrames();
-        else ScheduleFrameSweep(5000);
+        if(options.verification&&options.verificationSystemWallpaperPaths)frameIndex.Sweep();
+        else frameIndex.Schedule(5000);
         Publish();
         initializing=false;
         if(!work&&!NotificationPending())Publish();
         if(!stopping&&writable&&config.status=="loaded")RestoreSystemWallpaper();
         while(!stopping) {
             auto wait=preferences.displays.empty()?INFINITE:WaitingForDesktop()?static_cast<DWORD>(DesktopRetryMs):500;
-            if(frameSweepAt) {
+            if(frameIndex.DueAt()) {
                 const auto now=GetTickCount64();
-                wait=std::min(wait,frameSweepAt<=now?0UL:static_cast<DWORD>(frameSweepAt-now));
+                wait=std::min(wait,frameIndex.DueAt()<=now?0UL:static_cast<DWORD>(frameIndex.DueAt()-now));
             }
-            MsgWaitForMultipleObjects(1,&wake,FALSE,wait,QS_ALLINPUT);
+            MsgWaitForMultipleObjects(1,wake.Put(),FALSE,wait,QS_ALLINPUT);
             MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
             std::deque<Job> pending;
             {
                 std::lock_guard<std::mutex> lock(queueMutex);
                 // Terminal callbacks have reserved capacity, not priority:
-                // earlier commands must precede a completed import.
-                while(!jobs.empty()||!completions.empty()) {
-                    auto& source=jobs.empty()?completions:completions.empty()?jobs:
-                        jobs.front().sequence<completions.front().sequence?jobs:completions;
-                    pending.push_back(std::move(source.front()));source.pop_front();
+                // earlier commands must precede a completed import. The
+                // reliable cleanup lane shares sequence ordering but never
+                // shares the ordinary queue's bounded admission.
+                const auto nextSource=[&]() -> std::deque<Job>* {
+                    std::deque<Job>* best=nullptr;
+                    const auto consider=[&](std::deque<Job>& queue){
+                        if(!queue.empty()&&(!best||queue.front().sequence<best->front().sequence))
+                            best=&queue;
+                    };
+                    consider(jobs);consider(completions);consider(reliable);
+                    return best;
+                };
+                while(auto* source=nextSource()) {
+                    pending.push_back(std::move(source->front()));source->pop_front();
                 }
             }
             for(auto& job:pending){if(stopping)break;job.run();--pendingCommands;}
             if(rejected.exchange(false)&&!stopping){error="WALLPAPER_BUSY";Publish();}
             if(!stopping) {
+                ReactToPageState();
                 Poll();
-                if(frameSweepAt&&GetTickCount64()>=frameSweepAt)SweepFrames();
+                if(frameIndex.DueAt()&&GetTickCount64()>=frameIndex.DueAt())frameIndex.Sweep();
             }
             // A page can close while a command is queued. Notify again after
             // the final command finishes so Shell can reevaluate keep-alive.
@@ -1256,22 +1239,22 @@ struct WallpaperSession::Impl {
         if(actor.joinable())return true;
         if(options.root.empty())return false;
         std::error_code ec;fs::create_directories(fs::u8path(options.root)/"media",ec);if(ec)return false;
-        wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!wake)return false;
-        actorFinished=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-        if(!actorFinished){CloseHandle(wake);wake=nullptr;return false;}
+        wake.reset(CreateEventW(nullptr,FALSE,FALSE,nullptr));if(!wake)return false;
+        actorFinished.reset(CreateEventW(nullptr,TRUE,FALSE,nullptr));
+        if(!actorFinished){wake.reset();return false;}
         WNDCLASSEXW klass{};klass.cbSize=sizeof(klass);klass.hInstance=instance;klass.lpfnWndProc=WindowProc;
         klass.lpszClassName=L"LumeNativeWallpaperSession";
         if(!RegisterClassExW(&klass)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS){
-            CloseHandle(wake);wake=nullptr;CloseHandle(actorFinished);actorFinished=nullptr;return false;
+            wake.reset();actorFinished.reset();return false;
         }
         window=CreateWindowExW(0,klass.lpszClassName,L"",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
         if(!window){
-            CloseHandle(wake);wake=nullptr;CloseHandle(actorFinished);actorFinished=nullptr;return false;
+            wake.reset();actorFinished.reset();return false;
         }
         if(!options.verification) {
             WTSRegisterSessionNotification(window,NOTIFY_FOR_THIS_SESSION);
-            power=RegisterPowerSettingNotification(window,&GUID_CONSOLE_DISPLAY_STATE,DEVICE_NOTIFY_WINDOW_HANDLE);
-            energySaverPower=RegisterPowerSettingNotification(window,&GUID_POWER_SAVING_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
+            power.reset(RegisterPowerSettingNotification(window,&GUID_CONSOLE_DISPLAY_STATE,DEVICE_NOTIFY_WINDOW_HANDLE));
+            energySaverPower.reset(RegisterPowerSettingNotification(window,&GUID_POWER_SAVING_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE));
         }
         initializing=true;
         try{
@@ -1302,14 +1285,14 @@ struct WallpaperSession::Impl {
     void Shutdown() {
         {
             std::lock_guard<std::mutex> lock(queueMutex);
-            stopping=true;cancel=true;CancelPerformanceRequests();if(wake)SetEvent(wake);
+            stopping=true;importWorker.Cancel();CancelPerformanceRequests();if(wake)SetEvent(wake);
         }
         if(actor.joinable()) {
             // Destroying an actor-owned child can synchronously notify its
             // UI-thread parent. A plain join would block both threads.
             // Only service sent messages; do not reenter page/timer callbacks
             // or consume WM_QUIT while ownership is being torn down.
-            while(MsgWaitForMultipleObjectsEx(1,&actorFinished,INFINITE,QS_SENDMESSAGE,
+            while(MsgWaitForMultipleObjectsEx(1,actorFinished.Put(),INFINITE,QS_SENDMESSAGE,
                 MWMO_INPUTAVAILABLE)!=WAIT_OBJECT_0) {
                 MSG sent{};PeekMessageW(&sent,nullptr,0,0,PM_NOREMOVE|PM_QS_SENDMESSAGE);
             }
@@ -1317,12 +1300,10 @@ struct WallpaperSession::Impl {
         }
         StopWorkers();
         media.Stop();work=false;pendingCommands=0;initializing=false;
-        if(power){UnregisterPowerSettingNotification(power);power=nullptr;}
-        if(energySaverPower){UnregisterPowerSettingNotification(energySaverPower);energySaverPower=nullptr;}
+        power.reset();energySaverPower.reset();
         if(window){WTSUnRegisterSessionNotification(window);DestroyWindow(window);window=nullptr;}
-        if(wake){CloseHandle(wake);wake=nullptr;}
-        if(actorFinished){CloseHandle(actorFinished);actorFinished=nullptr;}
-        std::lock_guard<std::mutex> lock(queueMutex);jobs.clear();completions.clear();
+        wake.reset();actorFinished.reset();
+        std::lock_guard<std::mutex> lock(queueMutex);jobs.clear();completions.clear();reliable.clear();
     }
 };
 WallpaperSession::WallpaperSession(HINSTANCE instance,WallpaperSessionOptions options,Notify notify)
@@ -1337,6 +1318,12 @@ bool WallpaperSession::SetPerformanceSettings(
 bool WallpaperSession::SetBalancedMode(bool enabled){return impl_->SetBalancedMode(enabled);}
 void WallpaperSession::HandlePage(const ui::WallpaperPageCommand& command,HWND owner) {
     if(impl_->stopping)return;
+    if(command.action==Action::EndPreview) {
+        // Preview cleanup uses the reliable lane even when page commands fill
+        // the bounded ordinary queue.
+        impl_->EnqueueReliable([self=impl_.get()]{self->FinishPreview();});
+        return;
+    }
     std::string path;
     if(command.action==Action::Import){
         if(!impl_->options.verification)path=ChooseMedia(owner);
@@ -1347,34 +1334,36 @@ void WallpaperSession::HandlePage(const ui::WallpaperPageCommand& command,HWND o
             return;
         }
     }
-    const auto requestCancellation=impl_->operationCancellation.load();
-    impl_->Enqueue([self=impl_.get(),command,path=std::move(path),requestCancellation]{
-        self->Command(command,path,requestCancellation);
+    impl_->Enqueue([self=impl_.get(),command,path=std::move(path)]{
+        self->Command(command,path);
     });
 }
 void WallpaperSession::HandleDroppedFiles(std::vector<std::wstring> paths) {
     if(impl_->stopping||paths.empty())return;
-    const auto requestCancellation=impl_->operationCancellation.load();
     std::vector<std::string> imported;
     imported.reserve(paths.size());
     for(const auto& path:paths) {
         // Keep invalid inputs in order so the worker reports the first error.
         imported.push_back(path.size()>32767?std::string{}:Utf8(path));
     }
-    impl_->Enqueue([self=impl_.get(),imported=std::move(imported),requestCancellation]{
-        self->ImportFiles(std::move(imported),requestCancellation);
+    impl_->Enqueue([self=impl_.get(),imported=std::move(imported)]{
+        self->ImportFiles(std::move(imported));
     });
+}
+void WallpaperSession::SetManagerActive(bool active) {
+    if(impl_->stopping)return;
+    impl_->SetManagerActive(active);
+}
+void WallpaperSession::EndPreview() {
+    if(impl_->stopping)return;
+    impl_->EnqueueReliable([self=impl_.get()]{self->FinishPreview();});
 }
 std::wstring WallpaperSession::State()const{return impl_->Snapshot();}
 std::uint64_t WallpaperSession::ThumbnailBytes(const std::string& name)const {
-    std::shared_ptr<const Impl::CardFiles> files;
-    {
-        std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
-        files=impl_->cardFiles;
-    }
-    if(!files)return 0;
-    const auto found=files->find(name);
-    return found==files->end()?0:found->second;
+    std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
+    if(!impl_->cardFiles)return 0;
+    const auto found=impl_->cardFiles->find(name);
+    return found==impl_->cardFiles->end()?0:found->second;
 }
 std::wstring WallpaperSession::MediaDirectory()const {
     return impl_->options.root.empty()?std::wstring{}:(fs::u8path(impl_->options.root)/"media").wstring();

@@ -30,6 +30,16 @@ struct TaskbarCoreTimings {
     std::uint32_t waitSliceMs = 50;
     std::uint32_t stopTimeoutMs = 3000;
     std::uint32_t xamlWaitMs = 15000;
+    // Guard cadence before readiness (and during failure) versus the low
+    // frequency fallback used only when window event registration fails.
+    std::uint32_t guardPollMs = 500;
+    std::uint32_t guardFallbackPollMs = 2000;
+};
+// Identity of the child process owned by this instance. The creation time
+// prevents a recycled PID from addressing another process.
+struct TaskbarCoreProcessIdentity {
+    DWORD processId = 0;
+    std::uint64_t createdAt = 0;
 };
 // A narrow Win32 boundary also lets isolated tests observe the real creation
 // instant and inject failed waits without replacing the child process itself.
@@ -58,6 +68,7 @@ public:
     taskbar::TransparencyStatus Transparency() const;
     bool ReloadResolved() const;
     std::uintptr_t ExitSignal() const;
+    TaskbarCoreProcessIdentity Identity() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

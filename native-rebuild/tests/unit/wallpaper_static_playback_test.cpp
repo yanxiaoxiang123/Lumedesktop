@@ -466,6 +466,9 @@ bool RunSession(const std::filesystem::path& executable,
     const auto restored = session.Restore();
     Expect(restored, "static session restores through the production actor");
     if (!restored) return false;
+    lume::ui::WallpaperPageCommand snapshot;
+    snapshot.action = lume::ui::WallpaperAction::Snapshot;
+    session.HandlePage(snapshot);
 
     const auto loaded = WaitFor([&] {
         const auto state = State(session);

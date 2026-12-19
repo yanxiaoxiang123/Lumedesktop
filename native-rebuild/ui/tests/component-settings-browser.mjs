@@ -23,7 +23,7 @@ export const components=[
   {scope:'icons',controls:['icons-autoHide','icons-delay','icons-restoreOnInput']},
   {scope:'taskbar',controls:['taskbar-transparent','taskbar-autoHide']},
 ];
-const stylesheets=['assets/fonts/anthropic/fonts.css','reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css','island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css','atelier.css'];
+const stylesheets=['assets/fonts/anthropic/fonts.css','reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','dynamic-island.css','island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','interaction-motion.css','settings-choice.css','manager-settings.css','manager-library.css','manager-widgets.css','design-system.css','atelier.css','atelier-components.css','atelier-settings.css','atelier-library.css'];
 const ui=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const action=scope=>scope==='clock'?'toggle':`${scope}-toggle`;
 const reset=scope=>scope==='clock'?'reset':`${scope}-reset`;
@@ -128,7 +128,7 @@ function installNativeFixture({messages,initial}) {
         else unexpected.push(command);
       } else if(command?.action==='snapshot'&&command.scope==='app-settings') {
         queueMicrotask(()=>receive(initial.find(message=>message.type===`${command.scope}-state`)));
-      } else if(command?.scope==='wallpaper'&&command.action==='loadCatalog') {
+      } else if(command?.scope==='wallpaper'&&['snapshot','loadCatalog'].includes(command.action)) {
         queueMicrotask(()=>receive(initial.find(message=>message.type==='wallpaper-state')));
       } else if(command?.action==='snapshot'&&command.scope==='glass-settings') {
         return;

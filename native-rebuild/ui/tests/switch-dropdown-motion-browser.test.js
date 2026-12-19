@@ -81,6 +81,17 @@ async function sampleSwitch(page,selector,name,output) {
 }
 
 async function sampleMenu(page,triggerSelector,menuSelector,name,output) {
+  // Capture the real Web Animation before a slow automation round trip can
+  // outlast the 120 ms exit. The samples below seek and finish it explicitly.
+  await page.evaluate(selector=>{
+    const animate=Element.prototype.animate;
+    window.restoreMenuClock=()=>{Element.prototype.animate=animate;delete window.restoreMenuClock;};
+    Element.prototype.animate=function(...args){
+      const animation=animate.apply(this,args);
+      if(this.matches(selector))animation.pause();
+      return animation;
+    };
+  },menuSelector);
   await page.locator(triggerSelector).click();
   const menu=page.locator(menuSelector).filter({visible:true});
   const sample=await menu.evaluate(async menu=>{
@@ -104,6 +115,7 @@ async function sampleMenu(page,triggerSelector,menuSelector,name,output) {
     for(const fraction of [0,.35,.999]){animation.currentTime=duration*fraction;const style=getComputedStyle(menu);samples.push({fraction,clip:style.clipPath,opacity:Number(style.opacity)});}
     const inert=menu.inert,ariaHidden=menu.getAttribute('aria-hidden');animation.finish();return {duration,samples,inert,ariaHidden};
   });
+  await page.evaluate(()=>window.restoreMenuClock());
   assert.ok((sample.close.samples[2].clip.match(/[\d.]+(?=%)/g)||[]).some(value=>Number(value)>99),'dropdown collapses towards the same trigger edge');
   assert.notEqual(sample.close.samples[0].clip,sample.close.samples[1].clip,'collapse has visible intermediate geometry');
   assert.equal(sample.close.inert,true,'outgoing menu cannot receive clicks');

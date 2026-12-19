@@ -20,7 +20,15 @@ export function createWallpaperScrollMemory() {
       const id=focused && grid.contains(focused) ? focused.dataset.wallpaperId : undefined;
       const index=focused?.dataset.resultIndex ??
         (id ? Array.from(grid.querySelectorAll("[data-wallpaper-id]")).indexOf(focused) : undefined);
-      positions.set(current.view,{key:current.key,top:grid.scrollTop,id,index});
+      positions.set(current.view,{key:current.key,top:grid.scrollTop,id,index:Number(index)});
+    },
+    detach(){current=null;},
+    previousPage(page){
+      const saved=positions.get('wallpaperLocal');
+      if(!saved)return;
+      const [kind,query]=JSON.parse(saved.key);
+      saved.key=JSON.stringify([kind,query,page]);
+      saved.atEnd=true;
     },
     restore(root,state,searchGrid) {
       current=listContext(state);
@@ -28,17 +36,18 @@ export function createWallpaperScrollMemory() {
       if (!current || !grid) return;
       const saved=positions.get(current.view);
       const sameList=saved?.key===current.key;
-      grid.scrollTop=sameList ? saved.top : 0;
+      grid.scrollTop=sameList ? (saved.atEnd?grid.scrollHeight:saved.top) : 0;
       searchGrid?.refresh();
       // Restore keyboard focus after returning from detail, without stealing it
       // from the search input while the user is changing the query.
       if (!sameList || !saved.id || root.ownerDocument.activeElement!==root.ownerDocument.body) return;
-      if (searchGrid) searchGrid.restoreFocus(saved.id,Number(saved.index));
+      if (searchGrid?.restoreFocus) searchGrid.restoreFocus(saved.id,Number(saved.index));
       else {
         const cards=Array.from(grid.querySelectorAll("[data-wallpaper-id]"));
-        const node=cards.find(node=>node.dataset.wallpaperId===saved.id) ||
-          (Number.isInteger(saved.index) ? cards[saved.index] : null);
+        const node=(saved.atEnd?cards.at(-1):cards.find(node=>node.dataset.wallpaperId===saved.id)) ||
+          (Number.isInteger(saved.index) ? cards[Math.min(saved.index,cards.length-1)] : null) || grid.querySelector("button");
         node?.focus({preventScroll:true});
+        node?.scrollIntoView?.({block:'nearest',inline:'nearest',behavior:'instant'});
       }
     },
     reset() {

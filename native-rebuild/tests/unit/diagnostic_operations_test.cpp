@@ -1,4 +1,5 @@
 #include "apps/shell/diagnostic_operations.h"
+#include "apps/shell/desktop_state_summary.h"
 #include <iostream>
 
 using namespace lume;
@@ -24,6 +25,14 @@ int main() {
     Check(shell::LatestEventIdentity(nlohmann::json::object()).empty(), "no events");
     Check(shell::LatestEventIdentity({{"events", {{{"module", "dock"}, {"kind", "error"}, {"firstAt", 5}, {"error", "x"}}}}}) ==
           "dock|error|5|x|1", "event identity");
+    const auto summary=shell::SummarizeStateLog(
+        L"{\"type\":\"dock-state\",\"nested\":{\"error\":\"nested\"},\"enabled\":true,\"error\":\"dock-not-running\"}");
+    Check(summary && summary->type=="dock-state" && summary->signature==" error=dock-not-running enabled=true",
+        "shallow state summary ignores nested health fields and preserves order");
+    const auto ignored=shell::SummarizeStateLog(L"{\"type\":\"dock-state\",\"payload\":\"unterminated}");
+    Check(!ignored,"malformed state messages are ignored without throwing");
+    const auto nonState=shell::SummarizeStateLog(L"{\"type\":\"navigate\",\"error\":\"save\"}");
+    Check(!nonState,"non-state messages do not enter the transition log");
     if (!failures) std::cout << "diagnostic operations passed\n";
     return failures ? 1 : 0;
 }

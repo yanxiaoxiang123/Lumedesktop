@@ -15,7 +15,7 @@
   --input-border: #e5e5ea;
   --input-shadow: none;
   --label-size: clamp(16px,1.26vw,26px);
-  --detail-size: clamp(14px,1.06vw,22px);
+  --detail-size: 16px;
   --panel-radius: 12px;
   display: grid;
   grid-template-columns: clamp(216px,18vw,376px) minmax(0,1fr);
@@ -59,7 +59,7 @@
   background: none;
   box-shadow: none;
   color: #1d1d1f;
-  font-size: clamp(20px, 1.48vw, 28px);
+  font-size: 22px;
   font-weight: 600;
   line-height: 1.2;
   text-shadow: none;
@@ -648,18 +648,6 @@
   padding: var(--lume-space-12, 12px) var(--lume-space-16, 16px);
   justify-content: center;
 }
-#content .application-settings .application-settings__fields > label.application-settings__field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(320px, 50%);
-  align-items: center;
-  gap: var(--lume-space-16, 16px);
-}
-#content .application-settings .application-settings__fields > .application-settings__field + .application-settings__field,
-#content .application-settings .application-settings__fields > .application-settings__field + label.application-settings__field,
-#content .application-settings .application-settings__fields > label.application-settings__field + .application-settings__field,
-#content .application-settings .application-settings__fields > label.application-settings__field + label.application-settings__field {
-  border-top: 1px solid #f0f0f3;
-}
 #content .application-settings .application-settings__copy {
   display: flex;
   flex-direction: column;
@@ -910,14 +898,6 @@
 }
 
 /* Storage locations: read-only path plus one outlined change button. */
-#content .application-settings .application-settings__fields.locations > .application-settings__field {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--lume-space-8, 8px);
-  min-height: 0;
-  padding: var(--lume-space-16, 16px);
-}
 #content .application-settings .application-settings__path-row {
   display: flex;
   align-items: center;

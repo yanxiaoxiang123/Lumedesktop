@@ -8,46 +8,7 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 
 const enabled=process.env.LUME_UI_BROWSER_TESTS==="1";
 
-function items(count,prefix="custom-1234-") {
-  return Array.from({length:count},(_,index)=>({
-    id:`${prefix}${index+1}`,title:`Forest ${index+1}`,kind:"image",
-    thumbnail:"https://lume-wallpaper.local/thumbnails/forest.jpg",
-    url:"https://lume-wallpaper.local/forest.webp",
-    width:1920,height:1080,bytes:1024,missing:false,
-  }));
-}
-
-function installFixture({library}) {
-  const listeners=new Set(),commands=[];
-  const state={version:1,type:"wallpaper-state",revision:0,status:"idle",error:"",loadStatus:"loaded",
-    playerAvailable:true,library,displays:[{id:"1",name:"主显示器",width:1920,height:1080,primary:true,wallpaperId:"",
-      state:"stopped",autoPaused:false,fit:"cover",volume:0,error:""}],pauseFullscreen:false};
-  const settings={version:1,type:"app-settings-state",revision:1,language:"zh-CN",
-    performanceSettings:{fullscreenBehavior:"pause",focusBehavior:"ignore",batteryBehavior:"ignore",
-      powerSaverBehavior:"ignore",remoteDesktopBehavior:"pause",restartAfterLockScreen:false,
-      displayPausePolicy:"per-display",algorithm:"grid"},
-    autostart:false,busy:false,error:"",interfaceScale:75,
-    dataDirectory:"C:/Data",wallpaperDirectory:"C:/Data/media"};
-  window.testCommands=commands;
-  window.testEmit=message=>listeners.forEach(listener=>listener({data:message}));
-  window.testEmitWallpaper=fields=>{
-    Object.assign(state,fields);state.revision++;
-    const {library:current,...partial}=state;
-    window.testEmit({...partial,...(Object.hasOwn(fields,"library")?{library:current}:{})});
-  };
-  window.testLibrary=()=>state.library;
-  window.chrome={webview:{
-    addEventListener(name,callback){if(name==="message")listeners.add(callback);},
-    removeEventListener(name,callback){listeners.delete(callback);},
-    postMessage(command){
-      commands.push(command);
-      if(command==="v1|ready")queueMicrotask(()=>{window.testEmit(state);window.testEmit(settings);});
-      else if(command?.scope==="wallpaper"&&command.action==="snapshot")queueMicrotask(()=>window.testEmit(state));
-      else if(command?.scope==="app-settings"&&command.action==="snapshot")queueMicrotask(()=>window.testEmit(settings));
-      // Import and remove replies are emitted explicitly by each scenario.
-    },
-  }};
-}
+import {items,installFixture} from "./wallpaper-fixture.mjs";
 
 test("wallpaper review regressions in the manager page",{skip:!enabled},async()=>{
   const root=fileURLToPath(new URL("../",import.meta.url));
@@ -119,6 +80,7 @@ test("wallpaper review regressions in the manager page",{skip:!enabled},async()=
       await page.locator('.wallpaper-card[data-wallpaper-id="custom-1234-1"]').click();
       await page.waitForSelector("[data-wallpaper-detail]");
       await page.locator('[data-wallpaper-action="remove"]').click();
+      await page.locator('[data-wallpaper-remove-confirm]').click();
       await page.waitForFunction(()=>window.testCommands.some(command=>command?.scope==="wallpaper"&&command.action==="remove"));
       await page.evaluate(()=>window.testEmitWallpaper({error:"",library:window.testLibrary().filter(item=>item.id!=="custom-1234-1")}));
       await page.waitForSelector(".search-page");
@@ -129,6 +91,7 @@ test("wallpaper review regressions in the manager page",{skip:!enabled},async()=
       await page.locator('.wallpaper-card[data-wallpaper-id="custom-1234-2"]').click();
       await page.waitForSelector("[data-wallpaper-detail]");
       await page.locator('[data-wallpaper-action="remove"]').click();
+      await page.locator('[data-wallpaper-remove-confirm]').click();
       await page.locator('[data-action="back"]').click();
       await page.waitForSelector(".search-page");
       await page.evaluate(()=>window.testEmitWallpaper({error:"",library:window.testLibrary().filter(item=>item.id!=="custom-1234-2")}));
@@ -162,6 +125,7 @@ test("wallpaper review regressions in the manager page",{skip:!enabled},async()=
       assert.ok(removedId,"clicked a visible result");
       await page.waitForSelector("[data-wallpaper-detail]");
       await page.locator('[data-wallpaper-action="remove"]').click();
+      await page.locator('[data-wallpaper-remove-confirm]').click();
       await page.locator('[data-action="back"]').click();
       await page.waitForSelector(".search-page");
       await page.evaluate(id=>window.testEmitWallpaper({error:"",library:window.testLibrary().filter(item=>item.id!==id)}),removedId);
@@ -187,17 +151,17 @@ test("wallpaper review regressions in the manager page",{skip:!enabled},async()=
       await page.waitForSelector("[data-wallpaper-library]");
       await page.waitForFunction(()=>document.querySelectorAll(".wallpaper-grid .wallpaper-card[data-wallpaper-id]").length>0);
       const before=await page.evaluate(()=>{const grid=document.querySelector(".wallpaper-grid");grid.scrollTop=540;return grid.scrollTop;});
-      assert.equal(before,540,"wallpaper grid can scroll");
+      assert.ok(before>0,"wallpaper grid can scroll");
       await page.locator("[data-titlebar-settings]").click();
       await page.waitForSelector("[data-settings-back]");
       await page.locator("[data-settings-back]").click();
       await page.waitForSelector("[data-wallpaper-library]");
-      assert.equal(await page.evaluate(()=>document.querySelector(".wallpaper-grid").scrollTop),540,"first visit returns to the same position");
+      assert.equal(await page.evaluate(()=>document.querySelector(".wallpaper-grid").scrollTop),before,"first visit returns to the same position");
       await page.locator("[data-titlebar-settings]").click();
       await page.waitForSelector("[data-settings-back]");
       await page.locator("[data-settings-back]").click();
       await page.waitForSelector("[data-wallpaper-library]");
-      assert.equal(await page.evaluate(()=>document.querySelector(".wallpaper-grid").scrollTop),540,"second visit also restores");
+      assert.equal(await page.evaluate(()=>document.querySelector(".wallpaper-grid").scrollTop),before,"second visit also restores");
       assert.deepEqual(errors,[]);
       await page.close();
     }

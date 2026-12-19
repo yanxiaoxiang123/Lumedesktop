@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <algorithm>
+#include <atomic>
 
 namespace {
 namespace fs=std::filesystem;
@@ -32,6 +33,43 @@ int main(){
     }
     auto result=PrepareUiDirectory(ui,backup,cache,entries);
     Check(result.directory==ui&&!result.recovered&&!fs::exists(cache),"healthy UI needs no recovery cache or writes");
+    {
+        // Staged startup verification must hash each file once on the healthy
+        // path and report boot only after the selected entries are usable.
+        int bootCalls=0;UiIntegrityResult boot;
+        const auto staged=PrepareUiDirectoryStaged(ui,backup,cache,entries,{0,1},[&](const UiIntegrityResult& value){
+            ++bootCalls;boot=value;
+        });
+        Check(bootCalls==1&&boot.directory==ui&&boot.filesChecked==2&&!boot.recovered,"staged boot reports only verified startup files");
+        Check(staged.directory==ui&&staged.filesChecked==entries.size()&&!staged.damaged&&!staged.recovered,
+            "healthy staged verification hashes every manifest entry exactly once");
+        const auto stageRoot=root/L"staged",stageUi=stageRoot/L"ui",stageBackup=stageRoot/L"backup";
+        for(const auto& entry:entries){
+            for(const auto& target:{stageUi,stageBackup}){
+                fs::create_directories((target/entry.relative).parent_path());
+                fs::copy_file(built/L"ui"/entry.relative,target/entry.relative);
+            }
+        }
+        Zero(stageUi,entries[2]); // a non-startup resource is damaged
+        bootCalls=0;boot={};
+        const auto restDamaged=PrepareUiDirectoryStaged(stageUi,stageBackup,{},entries,{0,1},[&](const UiIntegrityResult& value){
+            ++bootCalls;boot=value;
+        });
+        Check(bootCalls==1&&boot.directory==stageUi&&restDamaged.directory==stageBackup&&restDamaged.recovered,
+            "late damage switches to a single complete verified tree after boot has been reported");
+        Zero(stageUi,entries[0]); // a startup script is damaged
+        bootCalls=0;boot={};
+        const auto startupDamaged=PrepareUiDirectoryStaged(stageUi,stageBackup,{},entries,{0,1},[&](const UiIntegrityResult& value){
+            ++bootCalls;boot=value;
+        });
+        Check(bootCalls==1&&boot.directory==stageBackup&&startupDamaged.directory==stageBackup&&startupDamaged.recovered,
+            "startup damage waits for complete-tree recovery before reporting boot");
+        std::atomic<bool> cancel{true};bootCalls=0;
+        const auto stopped=PrepareUiDirectoryStaged(stageUi,stageBackup,{},entries,{0,1},[&](const UiIntegrityResult&){
+            ++bootCalls;
+        },&cancel);
+        Check(stopped.cancelled&&bootCalls==0&&stopped.directory.empty(),"cancelled startup verification never reports a usable tree");
+    }
     for(std::size_t index=1;index<entries.size();++index)Zero(ui,entries[index]);
     result=PrepareUiDirectory(ui,backup,cache,entries);
     Check(result.directory==backup&&result.recovered&&result.damaged==3&&!fs::exists(cache),"the three real all-zero scripts recover immediately from the exact-version backup without copying");

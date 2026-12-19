@@ -30,8 +30,11 @@ export function mountInterfaceScaleControl(field,{onPreview,onCommit}) {
     if(active&&slider.hasPointerCapture?.(active.id))slider.releasePointerCapture(active.id);
   }
   function cancel() {
-    const needsRestore=shown!==confirmed||(lastPreview!==null&&lastPreview!==confirmed)||frame;
-    release();shown=confirmed;paint();if(needsRestore)flush();
+    if(disabled||disposed)return; // A submitted value belongs to the host now.
+    release();delete number.dataset.editing;
+    if(frame)view.cancelAnimationFrame(frame);
+    frame=0;shown=confirmed;paint();
+    if(lastPreview!==null&&lastPreview!==confirmed)flush();
   }
   function commit() {
     if(disabled||disposed)return;
@@ -85,12 +88,21 @@ export function mountInterfaceScaleControl(field,{onPreview,onCommit}) {
   }
   const events={pointerdown:down,pointermove:move,pointerup:up,pointercancel:lost,
     lostpointercapture:lost,input,change,keydown:key,focusout:blur};
+  const cancelDrag=()=>{if(drag)cancel();};
+  view.addEventListener('blur',cancelDrag);
   for(const [type,handler] of Object.entries(events))field.addEventListener(type,handler);
   return {
-    sync(value,busy,label) {
-      confirmed=valid(value)?value:75;disabled=busy;
-      if(busy&&drag)release();
-      if(!drag){shown=confirmed;paint();if(!frame)lastPreview=confirmed;}
+    sync(value,busy,label,submitted) {
+      const next=valid(value)?value:75;
+      if(!valid(submitted)&&(busy||next!==confirmed))cancel();
+      confirmed=next;disabled=busy;
+      if(!drag&&!number.dataset.editing) {
+        shown=valid(submitted)?submitted:confirmed;paint();
+        // A failed write can leave the host at the last preview zoom. Restore
+        // both the window and the controls, not just the slider's DOM value.
+        if(!busy&&lastPreview!==null&&lastPreview!==confirmed)flush();
+        if(!busy)lastPreview=null;
+      }
       for(const control of [slider,number]){
         control.disabled=busy&&field.ownerDocument.activeElement!==control;
         control.setAttribute('aria-disabled',String(busy));
@@ -103,7 +115,7 @@ export function mountInterfaceScaleControl(field,{onPreview,onCommit}) {
     cancel,
     dispose() {
       if(disposed)return;
-      cancel();disposed=true;
+      cancel();disposed=true;view.removeEventListener('blur',cancelDrag);
       for(const [type,handler] of Object.entries(events))field.removeEventListener(type,handler);
     },
   };

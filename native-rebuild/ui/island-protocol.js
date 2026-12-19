@@ -1,6 +1,9 @@
 import {t} from './localization.js';
-import {validScreenNames} from './settings-frame.js';
-import {validExpandedLayout} from './expanded-widgets.js';
+import {validScreenNames} from './settings-protocol.js';
+import {expandedWidgets,validExpandedLayout} from './expanded-widgets-protocol.js';
+
+// Catalog order of the widget styles toggled on the Dynamic Island page.
+export const islandStyleWidgets=[0,1,4,5,3,6].map(id=>expandedWidgets[id][0]);
 
 export function validIslandState(m) {
   const keys=['version','type','enabled','running','locked','expanded','focusing','finished','remaining',

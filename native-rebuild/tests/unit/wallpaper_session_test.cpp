@@ -83,6 +83,11 @@ Json State(const Session& session) {
     const auto text=session.State();
     return text.empty()?Json::object():Json::parse(Utf8(text));
 }
+void RequestLibrarySnapshot(Session& session) {
+    lume::ui::WallpaperPageCommand snapshot;
+    snapshot.action=Action::Snapshot;
+    session.HandlePage(snapshot);
+}
 Json Screen(const Json& state,std::uint64_t display) {
     if(!state.is_object()||!state.contains("displays")||!state["displays"].is_array())return Json::object();
     for(const auto& item:state["displays"])
@@ -225,6 +230,9 @@ struct ImportFixture {
         Expect(session.Restore(),"restore verification session under explicit isolated root");
         Expect(Wait([&]{return !session.State().empty()&&!session.HasWork();}),
             "isolated import session initializes");
+        RequestLibrarySnapshot(session);
+        Expect(Wait([&]{return State(session)["library"].is_array()&&!session.HasWork();}),
+            "isolated import session publishes the requested library snapshot");
     }
     fs::path Source(const fs::path& name,const std::string& content="import fixture")const {
         const auto path=sources/name;
@@ -289,8 +297,11 @@ void MultiFileImport(const fs::path& base) {
     fixture.session.Shutdown();
     Session reopened(GetModuleHandleW(nullptr),ImportOptions(fixture.root),[](const auto&){});
     Expect(reopened.Restore(),"reopen isolated imported library");
-    Expect(Wait([&]{return State(reopened).contains("library")&&!reopened.HasWork();}),
+    Expect(Wait([&]{return !reopened.State().empty()&&!reopened.HasWork();}),
         "reopened import session initializes");
+    RequestLibrarySnapshot(reopened);
+    Expect(Wait([&]{return State(reopened).contains("library")&&!reopened.HasWork();}),
+        "reopened import session serves its library on request");
     Expect(State(reopened)["library"].size()==2,"all imported items survive session restart");
 }
 void DuplicatePaths(const fs::path& base) {
@@ -837,8 +848,11 @@ void NativeStaticWithoutPlayer(const fs::path& base,bool official) {
     try {
         Session session(GetModuleHandleW(nullptr),options,[](const auto&){});
         Expect(session.Restore(),"restore native static session without a player");
+        Expect(Wait([&]{return !State(session).empty()&&!session.HasWork();}),
+            "native static session publishes initial metadata");
+        RequestLibrarySnapshot(session);
         Expect(Wait([&]{return State(session).contains("library")&&!session.HasWork();}),
-            "native static session publishes initial state");
+            "native static session publishes the requested library");
         Expect(State(session)["playerAvailable"]==false,"video player remains accurately unavailable");
         lume::ui::WallpaperPageCommand command;
         command.action=Action::Apply;command.id=registered.id;command.display=displays.front().id;
@@ -920,8 +934,7 @@ void BalancedDuringImport(const fs::path& base) {
         "mode jobs do not wait for or cancel the independent network worker");
     Expect(fixture.Persisted().size()==1,"network operation finishes normally after mode changes");
 }
-void SessionLifecycle(const fs::path& root) {
-    std::filesystem::create_directories(root);
+void SessionLifecycle(const fs::path& root) {    std::filesystem::create_directories(root);
     lume::shell::WallpaperSessionOptions options;
     options.root=root.u8string();options.executable=(root/"missing-mpv.exe").wstring();options.verification=true;
     unsigned notifications=0;
@@ -934,8 +947,11 @@ void SessionLifecycle(const fs::path& root) {
     Expect(notifications>0,"host receives asynchronous initial snapshot");
     const auto wide=session.State();
     const auto state=nlohmann::json::parse(wide);
-    Expect(state["type"]=="wallpaper-state"&&state["library"].empty()&&!state["playerAvailable"]&&
-        !state["pauseFullscreen"],"fresh snapshot preserves original muted and unthrottled defaults");
+    Expect(state["type"]=="wallpaper-state"&&!state.contains("library")&&!state["playerAvailable"]&&
+        !state["pauseFullscreen"],"initial metadata is sent before the page requests the library");
+    RequestLibrarySnapshot(session);
+    Expect(Wait([&]{return State(session).contains("library")&&State(session)["library"].empty()&&!session.HasWork();}),
+        "explicit snapshot delivers the complete empty library");
     Expect(!session.HasWork(),"empty wallpaper does not keep shell alive");
     Expect(!state.contains("catalog")&&!state.contains("likedIds")&&!state.contains("download"),
         "snapshot no longer exposes the removed official catalog, likes or downloads");
@@ -958,11 +974,158 @@ void SessionLifecycle(const fs::path& root) {
     lume::shell::WallpaperSession reopened(GetModuleHandleW(nullptr),options,[](const auto&){});
     Expect(reopened.Restore(),"reopen independent wallpaper session");
     for(unsigned i=0;i<100&&reopened.State().empty();++i)Pump(10);
-    Expect(reopened.State().find(L"\"library\":[]")!=std::wstring::npos,
-        "a fresh session starts with an empty local library");
+    Expect(reopened.State().find(L"\"library\"")==std::wstring::npos,
+        "a fresh session omits the library until requested");
+    RequestLibrarySnapshot(reopened);
+    Expect(Wait([&]{return reopened.State().find(L"\"library\":[]")!=std::wstring::npos;},3000),
+        "a fresh session serves an empty local library on request");
     reopened.Shutdown();
     lume::shell::WallpaperSession invalid(GetModuleHandleW(nullptr),{},[](const auto&){});
     Expect(!invalid.Restore(),"missing explicit config root cannot access installed data");
+}
+void ManagerPageSnapshotLifecycle(const fs::path& base) {
+    fs::create_directories(base);
+    const auto root=base/"library";
+    const auto source=base/"photo.jpg";
+    Write(source,"image payload");
+    lume::wallpaper::Library library(root.u8string());
+    Expect(library.Load().ok,"load library for manager page snapshot fixture");
+    const auto imported=library.ImportLocal(source.u8string());
+    Expect(imported.ok,"import manager page snapshot fixture");
+    const auto stored=library.Find(imported.id);
+    Expect(stored.has_value(),"find manager page snapshot fixture");
+    const auto thumbnailName=fs::u8path(stored->localPath).filename().u8string();
+    auto options=ImportOptions(root);
+    std::wstring lastUpdate;
+    Session session(GetModuleHandleW(nullptr),options,[&](const std::wstring& update){lastUpdate=update;});
+    Expect(session.Restore(),"restore manager page snapshot fixture");
+    Expect(Wait([&]{return !State(session).empty()&&!session.HasWork();}),
+        "manager page session publishes metadata first");
+    Expect(!State(session).contains("library"),"manager startup does not eagerly push the library");
+    RequestLibrarySnapshot(session);
+    Expect(Wait([&]{return State(session).contains("library")&&State(session)["library"].size()==1&&!session.HasWork();}),
+        "requested manager snapshot includes the serialized library");
+    Expect(session.ThumbnailBytes(thumbnailName)>0,"active manager snapshot publishes thumbnail index");
+    session.SetManagerActive(false);
+    const auto hidden=State(session);
+    Expect(hidden.is_object()&&!hidden.contains("library")&&hidden.contains("displays")&&!hidden["displays"].empty(),
+        "closing manager releases serialized library while keeping display state");
+    Expect(session.ThumbnailBytes(thumbnailName)==0,"closing manager releases thumbnail index");
+    Pump(50);
+    lastUpdate.clear();
+    const auto display=hidden["displays"][0]["id"].get<std::string>();
+    lume::ui::WallpaperPageCommand missing;missing.action=Action::Apply;missing.id="missing";missing.display=std::stoull(display);
+    session.HandlePage(missing);
+    Expect(Wait([&]{return State(session).value("error",std::string{})=="WALLPAPER_LIBRARY_NOT_FOUND";}),
+        "inactive manager session still handles runtime state updates");
+    Pump(60);
+    Expect(lastUpdate.find(L"\"library\"")==std::wstring::npos,
+        "inactive manager does not generate large library UI messages");
+    session.SetManagerActive(true);
+    RequestLibrarySnapshot(session);
+    Expect(Wait([&]{return State(session).contains("library")&&State(session)["library"].size()==1;},3000),
+        "reopening manager rebuilds the page snapshot on the background actor");
+    Expect(session.ThumbnailBytes(thumbnailName)>0,"reopening manager restores the thumbnail index");
+    Expect(Wait([&]{return lastUpdate.find(L"\"library\"")!=std::wstring::npos;}),
+        "reopened manager receives a full library snapshot notification");
+    session.Shutdown();
+}
+void IncrementalLibraryUpdates(const fs::path& base) {
+    fs::create_directories(base);
+    const auto root=base/"library";
+    const auto firstSource=base/"first.jpg",secondSource=base/"second.jpg";
+    Write(firstSource,"first payload");Write(secondSource,"second payload");
+    lume::wallpaper::Library library(root.u8string());
+    Expect(library.Load().ok,"load incremental library fixture");
+    const auto first=library.ImportLocal(firstSource.u8string());
+    const auto second=library.ImportLocal(secondSource.u8string());
+    Expect(first.ok&&second.ok,"import incremental library fixtures");
+    std::wstring lastUpdate;
+    Session session(GetModuleHandleW(nullptr),ImportOptions(root),[&](const std::wstring& update){
+        lastUpdate=update;
+    });
+    Expect(session.Restore(),"restore incremental library session");
+    Expect(Wait([&]{return !State(session).empty()&&!session.HasWork();}),
+        "incremental library session publishes metadata");
+    RequestLibrarySnapshot(session);
+    Expect(Wait([&]{return State(session).contains("library")&&State(session)["library"].size()==2&&!session.HasWork();}),
+        "incremental fixture receives the complete snapshot");
+    const auto initial=State(session);
+    const auto initialLibraryRevision=initial.value("libraryRevision",std::uint64_t{0});
+    auto revision=initial.value("revision",std::uint64_t{0});
+    lastUpdate.clear();
+    lume::ui::WallpaperPageCommand remove;remove.action=Action::Remove;remove.id=second.id;
+    session.HandlePage(remove);
+    Expect(Wait([&]{return State(session).value("revision",std::uint64_t{0})>revision&&!session.HasWork();}),
+        "remove completes with an incremental library notification");
+    Pump(20);
+    const std::string removalUpdate=Utf8(lastUpdate);
+    Expect(removalUpdate.find("\"libraryDelta\"")!=std::string::npos&&
+        removalUpdate.find("\"library\":")==std::string::npos,
+        "local removal sends a delta instead of resending the complete library");
+    const auto removal=Json::parse(removalUpdate);
+    Expect(removal["libraryRevision"]==initialLibraryRevision+1&&
+        removal["libraryDelta"]["fromRevision"]==initialLibraryRevision&&
+        removal["libraryDelta"]["toRevision"]==initialLibraryRevision+1&&
+        removal["libraryDelta"]["remove"]==Json::array({second.id})&&
+        removal["libraryDelta"]["upsert"].empty(),
+        "removal delta carries contiguous library revisions and the removed id");
+    Expect(State(session)["library"].size()==1,"removed item disappears from the full state view");
+    revision=State(session).value("revision",std::uint64_t{0});
+    lastUpdate.clear();
+    const auto thirdSource=base/"third.jpg";
+    Write(thirdSource,"third payload");
+    session.HandleDroppedFiles({thirdSource.wstring()});
+    Expect(Wait([&]{return State(session)["library"].size()==2&&!session.HasWork();}),
+        "import publishes its delta through the incremental path");
+    Pump(20);
+    const std::string importUpdate=Utf8(lastUpdate);
+    Expect(importUpdate.find("\"libraryDelta\"")!=std::string::npos&&
+        importUpdate.find("\"library\":")==std::string::npos,
+        "import sends only the upserted record");
+    const auto imported=Json::parse(importUpdate);
+    Expect(imported["libraryDelta"]["fromRevision"]==initialLibraryRevision+1&&
+        imported["libraryDelta"]["toRevision"]==initialLibraryRevision+2&&
+        imported["libraryDelta"]["upsert"].size()==1&&
+        imported["libraryDelta"]["upsert"][0]["title"]=="third"&&
+        imported["libraryDelta"]["remove"].empty(),
+        "import delta contains the new item and advances the library revision");
+    // Remove an unchanged media file and import another item. The snapshot
+    // cache must stay consistent without re-stat'ing every existing item.
+    const auto firstStored=library.Find(first.id);
+    Expect(firstStored.has_value(),"first imported item still exists in the persistence view");
+    std::error_code ignored;fs::remove(fs::u8path(firstStored->localPath),ignored);
+    const auto fourthSource=base/"fourth.jpg";
+    Write(fourthSource,"fourth payload");
+    revision=State(session).value("revision",std::uint64_t{0});
+    session.HandleDroppedFiles({fourthSource.wstring()});
+    Expect(Wait([&]{return State(session).value("revision",std::uint64_t{0})>revision&&!session.HasWork();}),
+        "second import completes incrementally");
+    Pump(20);
+    const auto finalState=State(session);
+    Expect(finalState["library"].size()==3,"all surviving cached records remain in the snapshot");
+    bool firstRecordUnchanged=false;
+    for(const auto& item:finalState["library"]){
+        if(item["id"]==first.id)firstRecordUnchanged=item["missing"]==false;
+    }
+    Expect(firstRecordUnchanged,"unchanged records are not re-checked on each local change");
+    session.Shutdown();
+}
+void ReliableEndPreviewFullQueue(const fs::path& base) {
+    ImportFixture fixture(base,false);
+    Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
+    ReadGate startup(fixture.root/"library.json");
+    Expect(fixture.session.Restore(),"start gated actor for reliable preview cleanup");
+    Expect(Wait([&]{return startup.Blocked();}),"actor is held before preview cleanup lane test");
+    lume::ui::WallpaperPageCommand snapshot;snapshot.action=Action::Snapshot;
+    for(unsigned i=0;i<64;++i)fixture.session.HandlePage(snapshot);
+    fixture.session.EndPreview();
+    lume::ui::WallpaperPageCommand end;end.action=Action::EndPreview;
+    fixture.session.HandlePage(end);
+    startup.Release();
+    Expect(Wait([&]{return !fixture.session.HasWork();},5000),"reliable cleanup lane drains behind a full page queue");
+    Expect(State(fixture.session).value("error",std::string{}).empty(),
+        "full page queue never rejects EndPreview as WALLPAPER_BUSY");
 }
 }
 int main(int argc,char** argv) {
@@ -994,6 +1157,9 @@ int main(int argc,char** argv) {
     }
     if(!(argc==2&&std::string_view(argv[1])=="--imports-only")) {
         run("session-lifecycle",SessionLifecycle);
+        run("manager-page-snapshot",ManagerPageSnapshotLifecycle);
+        run("incremental-library-updates",IncrementalLibraryUpdates);
+        run("reliable-end-preview",ReliableEndPreviewFullQueue);
         run("desktop-coverage",DesktopCoverage);
         run("sign-in-frame-cleanup",SignInFrameCleanup);
     }

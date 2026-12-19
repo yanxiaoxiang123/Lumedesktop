@@ -22,7 +22,7 @@ int main() {
         const auto json = nlohmann::json::parse(message);
         const auto scope = json.value("scope", "");
         const auto action = json.value("action", "");
-        // The real page asks for its initial settings and account state at startup.
+        // Ignore any fallback reads while testing the deferred message queue.
         if (action == "snapshot" && (scope == "app-settings" || scope == "account")) return;
         if (scope == "app-settings") {
             valid = valid && action == "language" && json.value("value", "") == "en";

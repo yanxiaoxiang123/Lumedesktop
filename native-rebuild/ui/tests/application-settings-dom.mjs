@@ -9,7 +9,8 @@ let sent=true,backs=0;
 const bridge={applicationSettings:(action,fields={})=>{commands.push([action,fields]);return sent;},
   diagnosticReport:(action,note='')=>{commands.push(['diagnostic-report',action,note]);return sent;},send:()=>true};
 const titlebar=mountTitlebar(document.querySelector('header'),bridge,()=>{});
-const controller=mountApplicationSettings(host,{bridge,onBack:()=>backs++,onLanguage:language=>{
+const snapshotRequester={ensure(){},requestNow(){commands.push(['snapshot',{}]);return sent;},dispose(){}};
+const controller=mountApplicationSettings(host,{bridge,snapshotRequester,onBack:()=>backs++,onLanguage:language=>{
   languages.push(language);titlebar.setLanguage(language);
 }});
 const find=selector=>{const e=host.querySelector(selector);assert.ok(e,selector);return e;};
@@ -139,7 +140,7 @@ try {
   fullscreenBehavior.dispatchEvent(new Event('change',{bubbles:true}));
   assert.equal(commands.length,count);
   sent=true;
-  const recovered=mountApplicationSettings(host,{bridge});
+  const recovered=mountApplicationSettings(host,{bridge,snapshotRequester});
   recovered.handleMessage(snapshot(40,{language:'en',performanceSettings:performanceSettings({fullscreenBehavior:'ignore'}),autostart:true,error:'performance-runtime'}));
   assert.equal(find('[data-settings-heading]').textContent,'General','初次带错误快照仍包含已确认的语言');
   recovered.show('performance');

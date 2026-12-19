@@ -69,9 +69,9 @@ const chineseBaseline = {
   "toolbar": "2a10c2ca02436bebc69bcfef4f81ff2bc7c53da476d79b81a37e08c1c81dfdc9",
   "catalog": "f0b397e0c4b974ddd8cd4c61057f9b8749a998561af23b6e671e182ed49551f4",
   "widgets": "b8f234e9daa4da4138e771c56b4d1c12aa3922ee4918739b40d6e356e09bd927",
-  "library": "fee2308c1fa2a904c611fe8c19d69ee304ef8870cc7f100b9affd91c887bd160",
-  "search": "83caf04c0f088d7ae596fb10fbe62f9f421e42fba0233e7a43e7de0f6df9dac2",
-  "detail": "3d5eae2117dbd705f995e0a428532f0e66cf92f6513bf7db67ad54833eef6484",
+  "library": "a177be4536649fb4cdb1450e98e2b9494ec5a63ba59322bd5cd3ef7a5800f616",
+  "search": "302e83d8927fbba4f547b73da330089d4509c17c25d24a12691d1abbf54c9311",
+  "detail": "c9a0a574d159f2d6c790cc678f360a53dadd8a485153025a9cf1aebb4410e40a",
   "clock-settings": "621713d80cb90a26bad290f122102d9631f51376318d465db2d278302f69460f",
   "clock-details": "a42a63b030ac610525ea8f82bebe351e1ccc9fe1df36610eb28a5acb3e5e7a29",
   "calendar-settings": "8316ec2d8bc1ed3046594ad50cb93895f8e4341f73cb8b85dbd9b9cbd3981b52",
@@ -319,7 +319,7 @@ test("wallpaper names identical to UI labels remain literal data in both languag
     for (const language of ["en", "zh-CN"]) {
       setLanguage(language);
       assert.ok(pages.wallpaperCard(state.wallpaper.library[0]).includes(`<div class="CardTitle">${title}</div>`));
-      assert.ok(pages.wallpaperDetail(state).includes(`title="${title}">${title}</h2>`));
+      assert.ok(pages.wallpaperDetail(state).includes(`title="${title}">${title}</h1>`));
       assert.equal(state.wallpaper.library[0].title, title);
     }
   }
@@ -352,6 +352,9 @@ test("empty, unavailable and static wallpaper surfaces translate only their owne
   const state = initialState();
   state.view = "wallpaperLocal";
   state.wallpaperStatus = "idle";
+  assert.match(pages.library(state), /Loading your wallpaper library/);
+  assert.doesNotMatch(pages.library(state), /No wallpapers yet/);
+  state.wallpaperLibraryStatus = "loaded";
   assert.ok(pages.library(state).includes("No wallpapers yet"));
   assert.match(pages.library(state), /Add wallpaper/);
   const filtered = { ...state, wallpaperBrowse: { local: { kind: "image", query: "", page: 1 } } };

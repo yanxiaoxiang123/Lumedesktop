@@ -1,9 +1,16 @@
 #pragma once
 #include "core/taskbar/taskbar_store.h"
+#include <cstdint>
 #include <optional>
 
 namespace lume::taskbar {
 enum class RestoreResult { Restored, Gone, Failed };
+// Identity of a taskbar helper process owned by this runtime. The creation
+// time prevents a recycled process id from matching an unrelated process.
+struct CoreProcessIdentity {
+    std::uint32_t processId = 0;
+    std::uint64_t createdAt = 0;
+};
 class ITaskbarPort {
 public:
     virtual ~ITaskbarPort() = default;
@@ -32,6 +39,9 @@ public:
     // the same verified core's normal shutdown path, and reports failure honestly.
     virtual Error StopCore(bool recoverPreviousProcess) = 0;
     virtual std::uintptr_t ExitSignal() const { return 0; }
+    // Only the verified owned helper may be targeted by background memory
+    // maintenance; other instances' helpers are deliberately invisible here.
+    virtual CoreProcessIdentity CoreIdentity() const { return {}; }
 };
 class Controller final {
 public:

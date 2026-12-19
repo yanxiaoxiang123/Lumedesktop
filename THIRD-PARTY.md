@@ -29,6 +29,8 @@ Lume 客户端整体按 AGPL-3.0 发布（见 `LICENSE`）。其中包含的第�
 |---|---|
 | Font Awesome Free 7.1.0 图标 | CC BY 4.0，署名见 `ui/assets/sources/` |
 | 字体 Allura、Quicksand | SIL OFL 1.1 |
+| 管理界面字体 Noto Sans SC（`ui/assets/fonts/anthropic/`） | SIL OFL 1.1，许可原文见同目录 `NotoSansSC-OFL.txt`，随 UI 清单打包 |
+| 管理界面字体 Anthropic Sans（`ui/assets/fonts/anthropic/`） | 来源与说明见 `ui/SOURCES.md`；再分发前请确认其许可 |
 | 字体 GeosansLight、Ruthligos、Anurati、Futurist Fixed-width；时钟皮肤 Welfare、Mond、Inside Dream 的布局 | 归原作者所有，来源见 `ui/assets/sources/`；不在 AGPL 授权范围内，再分发前请自行确认其许可 |
 
 ## 微软组件

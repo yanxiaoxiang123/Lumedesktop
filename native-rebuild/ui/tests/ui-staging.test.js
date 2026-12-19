@@ -24,7 +24,8 @@ test('UI staging excludes browser evidence and removes artifacts from incrementa
     assert.equal(result.status,0,result.error?.message||result.stderr||result.stdout);
   };
   const included=['index.html','app.js','assets/icons/example.png','assets/sources/example.md',
-    'assets/icons/lume-rounded-v1/example-64.png','music-desktop.js'];
+    'assets/icons/lume-rounded-v1/example-64.png','music-desktop.js','music-desktop-controller.js','music-desktop-protocol.js',
+    'assets/fonts/anthropic/NotoSansSC-OFL.txt','assets/icons/island-compact/LUCIDE-LICENSE.txt'];
   const retired=['vendor/notes-editor/LICENSE.txt','vendor/notes-editor/editor.js','notes.js','notes.css',
     'radial.js','radial.css','minimize.js','compact-widgets.js','compact-widget-thumbnails.js',
     'island-preview-controller.js','dynamic-island-preview.html','assets/island-preview/test.webp',
@@ -36,7 +37,8 @@ test('UI staging excludes browser evidence and removes artifacts from incrementa
   const excluded=[...retired,'build-artifacts/screenshots/new.png','test-results/example.png','playwright-report/report.html',
     'coverage/report.js','.cache/example.png','tests/fixture.js','tools/probe.js','node_modules/example/index.js',
     'music-visualizers/reference/verification/frame.png','music-effects/rain/evidence/frame.png',
-    'music-visualizers/reference/source/editor.js','music.js','music.css','music.html','assets/music/forest.webp'];
+    'music-visualizers/reference/source/editor.js','music.js','music.css','music.html','assets/music/forest.webp',
+    'assets/icons/example.txt','vendor/example-LICENSE.txt'];
   for(const relative of [...included,...excluded])await put(source,relative);
   run();
   const manifest=await readFile(path.join(destination,'payload-manifest.txt'),'utf8');

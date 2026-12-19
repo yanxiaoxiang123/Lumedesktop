@@ -46,6 +46,33 @@ bool Current(const taskbar::Appearance& saved) {
     return Identity(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(saved.window)), current) &&
         taskbar::SameTarget(saved, current);
 }
+DWORD ShellProcess() {
+    DWORD pid = 0;
+    if (const auto window = FindWindowW(L"Shell_TrayWnd", nullptr)) GetWindowThreadProcessId(window, &pid);
+    return pid;
+}
+// The packaged TranslucentTB service can remain registered for the lifetime
+// of Explorer after its owning app exits. Never unload another app's module.
+bool IsTranslucentService(const wchar_t* name, const wchar_t* path) {
+    return !_wcsicmp(name, L"ExplorerTAP.dll") &&
+        FindStringOrdinal(FIND_FROMSTART, path, -1, L"\\Packages\\28017CharlesMilette.TranslucentTB_", -1, TRUE) >= 0;
+}
+bool HasForeignService(DWORD pid) {
+    if (!pid) return false;
+    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+    if (snapshot == INVALID_HANDLE_VALUE) return false; // Normal core diagnostics remain authoritative.
+    MODULEENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    bool found = false;
+    for (BOOL more = Module32FirstW(snapshot, &entry); more; more = Module32NextW(snapshot, &entry)) {
+        if (IsTranslucentService(entry.szModule, entry.szExePath)) {
+            found = true;
+            break;
+        }
+    }
+    CloseHandle(snapshot);
+    return found;
+}
 bool Conflict() {
     DWORD session = 0; ProcessIdToSessionId(GetCurrentProcessId(), &session);
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -65,7 +92,7 @@ bool Conflict() {
 struct WindowsTaskbarPort::Impl {
     Impl(TaskbarPaths value, const std::atomic_bool& c) : paths(std::move(value)), cancel(c) {
         core = std::make_unique<TaskbarCoreProcess>(cancel, [this](bool recovery, TaskbarCoreLaunch& launch) {
-            if (Conflict()) return Error::Conflict;
+            if (const auto blocked = CheckConflict(); blocked != Error::None) return blocked;
             std::atomic_bool recoveryCancellation{false};
             const auto& cancellation = recovery ? recoveryCancellation : cancel;
             const bool arm64 = mode == taskbar::Mode::Windows11Arm64;
@@ -91,6 +118,17 @@ struct WindowsTaskbarPort::Impl {
     void Release() {
         if (ownership) { ReleaseMutex(ownership); CloseHandle(ownership); ownership = nullptr; }
     }
+    DWORD blockedShell = 0;
+    Error CheckConflict() {
+        if (mode != taskbar::Mode::Classic) {
+            const auto pid = ShellProcess();
+            if (pid && (pid == blockedShell || HasForeignService(pid))) {
+                blockedShell = pid;
+                return Error::ForeignTaskbarService;
+            }
+        }
+        return Conflict() ? Error::Conflict : Error::None;
+    }
     Error Acquire(bool transparency, taskbar::Mode& output) {
         if (!paths.allowSystemEffects) return Error::SystemEffectsDisabled;
         const bool alreadyOwned = ownership != nullptr;
@@ -114,7 +152,10 @@ struct WindowsTaskbarPort::Impl {
         else return fail(Error::Unsupported);
         output = mode;
         if (transparency) {
-            if (!core->HasProcess() && Conflict()) return fail(Error::Conflict);
+            if (!core->HasProcess()) {
+                const auto blocked = CheckConflict();
+                if (blocked != Error::None) return fail(blocked);
+            }
             if (mode == taskbar::Mode::Classic) {
                 get = Function<Composition>(GetModuleHandleW(L"user32.dll"), "GetWindowCompositionAttribute");
                 set = Function<Composition>(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute");
@@ -269,10 +310,21 @@ taskbar::RestoreResult WindowsTaskbarPort::RestoreAppearance(const taskbar::Appe
         ? taskbar::RestoreResult::Restored : taskbar::RestoreResult::Failed;
 }
 Error WindowsTaskbarPort::StartCore() { return impl_->StartCore(); }
-void WindowsTaskbarPort::ResetCoreFailure() { impl_->core->ResetFailure(); }
+void WindowsTaskbarPort::ResetCoreFailure() {
+    impl_->blockedShell = 0;
+    impl_->core->ResetFailure();
+}
 bool WindowsTaskbarPort::CoreAlive() const { return impl_->core->Ready(); }
 taskbar::TransparencyStatus WindowsTaskbarPort::Transparency() const { return impl_->core->Transparency(); }
-bool WindowsTaskbarPort::CoreReloadResolved() const { return impl_->core->ReloadResolved(); }
+bool WindowsTaskbarPort::CoreReloadResolved() const {
+    if (!impl_->blockedShell) return impl_->core->ReloadResolved();
+    const auto pid = ShellProcess();
+    return pid && pid != impl_->blockedShell;
+}
 Error WindowsTaskbarPort::StopCore(bool recover) { return impl_->StopCore(recover); }
 std::uintptr_t WindowsTaskbarPort::ExitSignal() const { return impl_->core->ExitSignal(); }
+taskbar::CoreProcessIdentity WindowsTaskbarPort::CoreIdentity() const {
+    const auto identity = impl_->core->Identity();
+    return {identity.processId, identity.createdAt};
+}
 }  // namespace lume::platform::windows

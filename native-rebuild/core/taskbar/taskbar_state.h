@@ -21,10 +21,10 @@ enum class Error {
     Discover, ReadAppearance, ApplyAppearance, ReadAutoHide, ApplyAutoHide,
     CoreStart, CoreExited, CoreStop, Cancelled, Recovery, Watch, SystemEffectsDisabled,
     ReadVisibility, ApplyVisibility, FrameworkInstall, CoreAccessDenied,
-    CoreRestartRequired, CoreAttachTimeout, CoreEffectUnconfirmed, CoreFailure
+    CoreRestartRequired, CoreAttachTimeout, CoreEffectUnconfirmed, CoreFailure, ForeignTaskbarService
 };
 inline bool RequiresExplicitRetry(Error error) {
-    return error == Error::FrameworkInstall || error == Error::CoreAccessDenied ||
+    return error == Error::ForeignTaskbarService || error == Error::FrameworkInstall || error == Error::CoreAccessDenied ||
            error == Error::CoreRestartRequired || error == Error::CoreAttachTimeout ||
            error == Error::CoreFailure;
 }

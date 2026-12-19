@@ -33,6 +33,9 @@ public:
     bool RevealForTray(unsigned milliseconds = 10000);
     bool Shutdown();
     TaskbarRuntimeStatus Snapshot() const;
+    // Identity of the live taskbar helper owned by this runtime, or zero when
+    // no owned helper is running.
+    taskbar::CoreProcessIdentity OwnedCoreProcess() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

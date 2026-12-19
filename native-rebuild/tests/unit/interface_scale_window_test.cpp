@@ -161,7 +161,8 @@ int main(int argc,char** argv) {
             if(!scaleWait.ready)scaleTimeouts.push({page,percent,...scaleWait});
             const nodes=[...document.querySelectorAll('header,main,h1,h2,h3,label,button,input,select,.ModuleToolbar,.setting-row,.component-card')]
               .filter(node=>{const r=node.getBoundingClientRect();return r.width&&r.height&&getComputedStyle(node).visibility!=='hidden';})
-              .slice(0,48).map(node=>{const r=node.getBoundingClientRect();const scroller=node.closest('.management-layout');
+              .slice(0,48).map(node=>{const r=node.getBoundingClientRect();let scroller=node;
+                while(scroller&&!['auto','scroll'].includes(getComputedStyle(scroller).overflowY))scroller=scroller.parentElement;
                 const gutter=scroller?scroller.offsetWidth-scroller.clientWidth:0;
                 return {tag:node.tagName,gutter,x:r.x,y:r.y,w:r.width,h:r.height,font:parseFloat(getComputedStyle(node).fontSize)||0};});
             await send('sample',{page,percent,scaleWait,sample:{dpr:devicePixelRatio,nodes,overflow:document.documentElement.scrollWidth-innerWidth}});

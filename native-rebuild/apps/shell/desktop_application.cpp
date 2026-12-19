@@ -1,6 +1,11 @@
 #include "apps/shell/music_widget_timer.h"
 #include "apps/shell/desktop_application.h"
 #include "apps/shell/desktop_service_lifecycle.h"
+#include "apps/shell/shell_memory_reclaimer.h"
+#include "apps/shell/desktop_launch_configuration.h"
+#include "apps/shell/deferred_environment_diagnostic.h"
+#include "apps/shell/desktop_navigation.h"
+#include "apps/shell/desktop_state_summary.h"
 #include "platform/windows/text_util.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/ui_stall_trace.h"
@@ -59,7 +64,6 @@
 #include <thread>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <tlhelp32.h>
 #if defined(_MSC_VER)
 #include <malloc.h>
 #endif
@@ -96,30 +100,12 @@ ApplicationSettingsOptions SettingsOptions(const DesktopApplicationOptions& opti
 // A widget kind stays alive while any of its instances is still running.
 template<class T> auto ServiceRunning(const T& session, int) -> decltype(session.AnyRunning()) { return session.AnyRunning(); }
 template<class T> auto ServiceRunning(const T& session, long) -> decltype(session.Running()) { return session.Running(); }
-void TrimProcessWorkingSet(HANDLE process) noexcept {
-    if(process&&process!=INVALID_HANDLE_VALUE)
-        SetProcessWorkingSetSize(process,static_cast<SIZE_T>(-1),static_cast<SIZE_T>(-1));
 }
-// Release the idle shell's resident pages back to the OS after the manager
-// closes or while running in the background. Pages stay committed and fault
-// back in on demand, so behaviour and startup data are unchanged.
-void TrimShellWorkingSet() noexcept {
-#if defined(_MSC_VER)
-    _heapmin();
-#endif
-    TrimProcessWorkingSet(GetCurrentProcess());
-    // LumeTaskbarCore is a long-lived helper owned by the shell; its resident
-    // set is mostly idle WinRT/XAML pages between taskbar updates.
-    const auto snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
-    if(snapshot==INVALID_HANDLE_VALUE)return;
-    PROCESSENTRY32W entry{};entry.dwSize=sizeof(entry);
-    if(Process32FirstW(snapshot,&entry))do{
-        if(_wcsicmp(entry.szExeFile,L"LumeTaskbarCore.exe")!=0)continue;
-        const auto process=OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_SET_QUOTA,FALSE,entry.th32ProcessID);
-        if(process){TrimProcessWorkingSet(process);CloseHandle(process);}
-    }while(Process32NextW(snapshot,&entry));
-    CloseHandle(snapshot);
-}
+bool IsTodayTodoMaterialCommand(ui::PageCommand command) {
+    using Command=ui::PageCommand;
+    return command==Command::TodayTodoLiquidGlass||command==Command::TodayTodoFrostedGlass||
+        command==Command::TodayTodoAcrylic||command==Command::TodayTodoSolid||
+        command==Command::TodayTodoMaterialNone;
 }
 struct DesktopApplication::State {
     void DrainMaterialCapturePermission() {
@@ -266,6 +252,37 @@ struct DesktopApplication::State {
         if(!dockCover)return std::nullopt;
         return NowPlaying{media->app,dockCover};
     }
+    void ReleaseIdleCaches() {
+#if defined(_MSC_VER)
+        _heapmin();
+#endif
+        // The wallpaper session releases its serialized page library and
+        // thumbnail index as soon as the manager closes. The decoded Dock cover
+        // is also lazily rebuilt on demand.
+        dockCover.reset();
+        std::string{}.swap(dockCoverKey);
+    }
+    bool TrimShellMemory() noexcept {
+        // Handle the current process through its pseudo-handle first; it is
+        // numerically equal to INVALID_HANDLE_VALUE but remains valid for
+        // SetProcessWorkingSetSize. External owned helpers use real handles.
+        bool trimmed=TrimCurrentProcessWorkingSet();
+        if(!trimmed)diag::Log("memory","working-set trim failed (self) code="+
+            std::to_string(GetLastError()));
+        const auto owned=taskbar.OwnedCoreProcess();
+        DWORD error=0;
+        const auto helper=TrimOwnedProcessWorkingSet(owned.processId,owned.createdAt,&error);
+        if(helper==OwnedProcessTrimResult::OpenFailed||helper==OwnedProcessTrimResult::TrimFailed)
+            diag::Log("memory","owned taskbar trim failed pid="+std::to_string(owned.processId)+
+                " code="+std::to_string(error));
+        if(helper==OwnedProcessTrimResult::TrimFailed)trimmed=false;
+        return trimmed;
+    }
+    bool UserIdle() const {
+        LASTINPUTINFO input{sizeof(input)};
+        return GetLastInputInfo(&input)&&
+            static_cast<DWORD>(GetTickCount()-input.dwTime)>=15000;
+    }
     std::optional<dynamic_island::Media> RequestExternalPlaying(
         const dynamic_island::Media& media, bool playing) {
         if(exiting||!media.available)return std::nullopt;
@@ -289,7 +306,7 @@ struct DesktopApplication::State {
         value.openSettings=[this]{Open(ManagerPage::DynamicIsland);};
         value.openReminderSettings=[this]{
             if(exiting)return;
-            islandSettingsSection="notifications";
+            navigationState.SelectIslandSection("notifications");
             Open(ManagerPage::DynamicIsland);
         };
         value.openPomodoroSettings=[this]{Open(ManagerPage::Pomodoro);};
@@ -300,7 +317,7 @@ struct DesktopApplication::State {
         };
         value.editWidget=[this](dynamic_island::ExpandedWidget widget,HWND owner){
             if(widget==dynamic_island::ExpandedWidget::Countdown){OpenIslandCountdownEditor(owner);return;}
-            islandSettingsSection=dynamic_island::ExpandedWidgetIds[static_cast<std::size_t>(widget)];
+            navigationState.SelectIslandSection(std::string(dynamic_island::ExpandedWidgetIds[static_cast<std::size_t>(widget)]));
             Open(ManagerPage::DynamicIsland);
         };
         // Same store as the calendar and today todo widgets: reads go to it on
@@ -462,7 +479,13 @@ struct DesktopApplication::State {
                     SetGamePreferences(settings);
                 }
                 Post(message);
-                if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::TodoSheetWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::ControlCenterWindow::SetEnglish(applicationSettings.Preferences().language=="en");Wake();}
+                if(!exiting) {
+                    const bool english=applicationSettings.Preferences().language=="en";
+                    dynamicIsland.SetEnglish(english);
+                    lume::platform::windows::TodoSheetWindow::SetEnglish(english);
+                    lume::platform::windows::ControlCenterWindow::SetEnglish(english);
+                    Wake();
+                }
             },
             [this](const application_settings::Preferences::PerformanceSettings& settings) {
                 return wallpaper.SetPerformanceSettings(settings);
@@ -470,6 +493,12 @@ struct DesktopApplication::State {
         wallpaper(instance,WallpaperOptions(this->options,applicationSettings.PerformanceSettings()),
             Poster()),
         appInstance(instance),
+        memoryReclaimer(ShellMemoryReclaimer::Callbacks{
+            [this]{return SampleCurrentProcessMemory();},
+            [this]{return !visible&&!opening&&!exiting;},
+            [this]{return UserIdle();},
+            [this]{ReleaseIdleCaches();},
+            [this]{return TrimShellMemory();}}),
         musicDesktop(instance,DesktopMusicOptions(),
             [this](const platform::windows::MusicDesktopCommand& command){MusicDesktopCommand(command);},[this]{Open(ManagerPage::MusicDesktop);}),
         reminders(instance,files,todos->BaseDirectory().empty()?std::string{}:todos->BaseDirectory()+"/local/reminder-ledger.json",
@@ -497,37 +526,7 @@ struct DesktopApplication::State {
             [this](std::vector<std::wstring> paths){wallpaper.HandleDroppedFiles(std::move(paths));});
         window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
         window.ConfigureThreadWake(lume::window_ids::ShellWakeMessage,[this]{DrainPendingWork();});
-        window.ConfigureApplicationCommands([this](std::wstring_view message){
-            if(exiting)return;
-            if(const auto report=ParseDiagnosticReportCommand(message)) {
-                if(report->action=="open-logs")OpenLogFolder();
-                else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
-                else if(report->action=="self-check")StartDiagnosticJob(DiagnosticJob::Check,{});
-                else StartDiagnosticJob(DiagnosticJob::Report,report->note);
-                return;
-            }
-            if(const auto diagnosticsAction=diagnostics::ParseCommand(message)) {
-                if(!diagnostics::FeatureEnabled)return;
-                if(*diagnosticsAction==diagnostics::Action::Clear)diagnosticOperations.Clear();
-                PostDiagnosticsState();
-            } else if(const auto command=ui::ParseApplicationSettingsPageJson(message)) {
-                if(command->action==ui::ApplicationSettingsAction::PreviewInterfaceScale) {
-                    window.SetInterfaceScale(command->scalePercent);
-                    return;
-                }
-                if(const auto reply=applicationSettings.HandlePage(*command,window.Handle()))Post(*reply);
-            } else if(const auto rename=ui::ParseOrganizerRenamePageJson(message)) {
-                if(const auto reply=organizer.RenameFromPage(*rename)){Post(*reply);Wake();}
-            } else if(const auto notificationReply=dynamicIsland.HandleNotifications(message)){
-                Post(*notificationReply);
-            }
-            else if(const auto toolsReply=dynamicIsland.HandleTools(message))Post(*toolsReply);
-            else if(const auto glassReply=glassSettings.Handle(message))Post(*glassReply);
-            else if(const auto boardReply=todoBoard.Handle(message))Post(*boardReply);
-            else if(const auto reply=musicDesktop.HandleMessage(std::wstring(message))) {
-                if(!reply->empty())Post(*reply);
-            }
-        });
+        window.ConfigureApplicationCommands([this](std::wstring_view message){HandleApplicationCommand(message);});
         const MaterialSelectionHandler selectMaterial=[this](ui::PageCommand command,HWND source){Dispatch(command,false,source);};
         const NativeMaterialSelectionHandler selectNativeMaterial=[this](NativeMaterialRequest request){DispatchNativeMaterial(std::move(request));};
         musicDesktop.SetMaterialSelectionHandler(selectNativeMaterial);
@@ -715,7 +714,7 @@ struct DesktopApplication::State {
         lifecycle.Add({"settings-join",160,{},[this]{applicationSettings.JoinShutdown();return true;},{}});
         lifecycle.Add({"reminders",180,{},stop(reminders),[this]{return reminders.HasWork();}});
     }
-    ~State(){todos->SetChanged({});lifecycle.Shutdown();}
+    ~State(){memoryReclaimer.Shutdown();todos->SetChanged({});lifecycle.Shutdown();}
     ReminderAppearance Appearance()const{
         const auto& p=calendar->Snapshot();ReminderAppearance out;
         const auto color=[](calendar::Rgba value){return RGB((value.rgb>>16)&255,(value.rgb>>8)&255,value.rgb&255);};
@@ -738,12 +737,15 @@ struct DesktopApplication::State {
         if constexpr(diagnostics::FeatureEnabled) {
           const auto bytes=Utf8(message);
           if(!bytes.empty()) {
-            const auto before=diagnostics.Snapshot();
-            RecordDiagnosticMessage(bytes);
-            const auto after=diagnostics.Snapshot();
-            newEvent=LatestEventIdentity(before)!=LatestEventIdentity(after);
-            mismatchChanged=before.value("mismatches",nlohmann::json::array())!=
-                after.value("mismatches",nlohmann::json::array());
+            const auto parsed=nlohmann::json::parse(bytes,nullptr,false);
+            if(parsed.is_object()) {
+                const auto before=diagnostics.Snapshot();
+                diagnosticOperations.Record(parsed);
+                const auto after=diagnostics.Snapshot();
+                newEvent=LatestEventIdentity(before)!=LatestEventIdentity(after);
+                mismatchChanged=before.value("mismatches",nlohmann::json::array())!=
+                    after.value("mismatches",nlohmann::json::array());
+            }
         } }
         if(batch) {
             if(!message.empty()) {
@@ -762,21 +764,12 @@ struct DesktopApplication::State {
         if(options.verification||message.size()>262144||message.find(L"-state\"")==std::wstring::npos||
             message.find(L"music-desktop-state")!=std::wstring::npos||
             message.find(L"resource-snapshot")!=std::wstring::npos)return;
-        const auto value=nlohmann::json::parse(Utf8(message),nullptr,false);
-        if(!value.is_object())return;
-        const auto type=value.value("type",std::string{});
-        if(type.size()<7||type.compare(type.size()-6,6,"-state")!=0)return;
-        std::string signature;
-        for(const auto* field:{"error","weatherError","materialStatus","loadStatus","status","enabled","running","mode","pendingRecovery"}) {
-            const auto item=value.find(field);
-            if(item==value.end())continue;
-            if(item->is_string())signature+=std::string(" ")+field+"="+item->get<std::string>();
-            else if(item->is_boolean())signature+=std::string(" ")+field+"="+(item->get<bool>()?"true":"false");
-        }
-        auto& last=tracedStates[type];
-        if(signature.empty()||last==signature)return;
-        last=signature;
-        lume::platform::windows::diag::Log("state",type+signature);
+        const auto summary=SummarizeStateLog(message);
+        if(!summary)return;
+        auto& last=tracedStates[summary->type];
+        if(last==summary->signature)return;
+        last=summary->signature;
+        lume::platform::windows::diag::Log("state",summary->type+summary->signature);
     }
     nlohmann::json ModuleStates() {
         auto modules=nlohmann::json::object();
@@ -908,10 +901,13 @@ struct DesktopApplication::State {
         const auto before=diagnostics.Snapshot();
         const auto dockMessage=Utf8(dock.State());
         const auto taskbarMessage=Utf8(taskbar.State());
-        if(!dockMessage.empty())RecordDiagnosticMessage(dockMessage);
-        if(!taskbarMessage.empty())RecordDiagnosticMessage(taskbarMessage);
+        if(!taskbarMessage.empty()) {
+            const auto parsed=nlohmann::json::parse(taskbarMessage,nullptr,false);
+            if(parsed.is_object())diagnosticOperations.Record(parsed);
+        }
         if(!dockMessage.empty()) {
             const auto dockState=nlohmann::json::parse(dockMessage,nullptr,false);
+            if(dockState.is_object())diagnosticOperations.Record(dockState);
             const bool settled=dockState.is_object()&&dockState.value("enabled",false)&&
                 dockState.value("loadStatus",std::string{})=="loaded"&&
                 dockState.value("error",std::string{}).empty();
@@ -932,24 +928,9 @@ struct DesktopApplication::State {
         if(newEvent&&!visible&&!exiting)NotifyDiagnosticIssue();
     }
     void Navigate(){
-        if(!ready||!navigation)return;
-        const auto page=*navigation;navigation.reset();
-        if(page==ManagerPage::Default)return;
-        if(page==ManagerPage::DynamicIsland){
-            const auto section=std::exchange(islandSettingsSection,{});
-            if(section.empty())Post(L"{\"version\":1,\"type\":\"navigate\",\"page\":\"dynamicIsland\"}");
-            else Post(std::wstring(L"{\"version\":1,\"type\":\"navigate\",\"page\":\"dynamicIsland\",\"section\":\"")+Wide(section)+L"\"}");
-            return;
-        }
-        if(page==ManagerPage::ApplicationSettings||page==ManagerPage::About) {
-            const auto section=page==ManagerPage::About?L"about":
-                openDiagnosticsOnNext?(diagnostics::FeatureEnabled?L"diagnostics":L"support"):L"general";
-            openDiagnosticsOnNext=false;
-            Post(std::wstring(L"{\"version\":1,\"type\":\"navigate\",\"page\":\"applicationSettings\",\"section\":\"")+
-                section+L"\"}");return;
-        }
-        const wchar_t* name=page==ManagerPage::TodayTodo?L"todayTodo":page==ManagerPage::Calendar?L"calendar":page==ManagerPage::Performance?L"performance":page==ManagerPage::Pomodoro?L"pomodoro":page==ManagerPage::Countdown?L"countdown":page==ManagerPage::Moments?L"moments":page==ManagerPage::Spectrum?L"spectrum":page==ManagerPage::Almanac?L"almanac":page==ManagerPage::Weather?L"weather":page==ManagerPage::Organizer?L"organizer":page==ManagerPage::Icons?L"icons":page==ManagerPage::Taskbar?L"taskbar":page==ManagerPage::MusicDesktop?L"musicDesktop":page==ManagerPage::Dock?L"dock":L"clock";
-        Post(std::wstring(L"{\"version\":1,\"type\":\"navigate\",\"page\":\"")+name+L"\"}");
+        if(!ready)return;
+        const auto message=navigationState.Consume(diagnostics::FeatureEnabled);
+        if(!message.empty())Post(message);
     }
     void SetGamePreferences(const application_settings::Preferences& prefs) {
         gamePolicy.Configure(true,prefs.gamePrograms);
@@ -1014,14 +995,15 @@ struct DesktopApplication::State {
     }
     void Open(ManagerPage page){
         if(exiting)return;
-        navigation=page;
+        memoryReclaimer.OnManagerOpened();
+        navigationState.Request(page);
         if(visible){window.Present();Navigate();}
         else {opening=true;Wake();}
     }
     void CloseManager(){materialPermission.Cancel();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});window.RequestClose();}
     void Exit(){
         if(exiting)return;
-        exiting=true;musicTimer.Stop();materialPermission.Cancel();reminders.Shutdown();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});
+        exiting=true;memoryReclaimer.Shutdown();musicTimer.Stop();materialPermission.Cancel();reminders.Shutdown();calendar.ForEach([](CalendarSession& session){session.CancelEditor();});
         // WM_QUIT also unwinds a native editor, which reposts it to the page loop.
         if(window.Handle())window.RequestClose();else {awaitingQuit=true;PostQuitMessage(0);}
         Wake();
@@ -1029,14 +1011,46 @@ struct DesktopApplication::State {
     void Tray(TrayAction action){
         switch(action){case TrayAction::Exit:Exit();break;
         // The self-check notice (and the hidden legacy diagnostics notice).
-        case TrayAction::OpenDiagnostics:openDiagnosticsOnNext=true;Open(ManagerPage::ApplicationSettings);break;
+        case TrayAction::OpenDiagnostics:navigationState.RequestDiagnostics();Open(ManagerPage::ApplicationSettings);break;
         case TrayAction::ExportDiagnostics:CreateReport({});break;
         case TrayAction::Open:Open(ManagerPage::Default);break;}
     }
+    void HandleApplicationCommand(std::wstring_view message) {
+
+        if(exiting)return;
+        if(const auto report=ParseDiagnosticReportCommand(message)) {
+            if(report->action=="open-logs")OpenLogFolder();
+            else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
+            else if(report->action=="self-check")StartDiagnosticJob(DiagnosticJob::Check,{});
+            else StartDiagnosticJob(DiagnosticJob::Report,report->note);
+            return;
+        }
+        if(const auto diagnosticsAction=diagnostics::ParseCommand(message)) {
+            if(!diagnostics::FeatureEnabled)return;
+            if(*diagnosticsAction==diagnostics::Action::Clear)diagnosticOperations.Clear();
+            PostDiagnosticsState();
+        } else if(const auto command=ui::ParseApplicationSettingsPageJson(message)) {
+            if(command->action==ui::ApplicationSettingsAction::PreviewInterfaceScale) {
+                window.SetInterfaceScale(command->scalePercent);
+                return;
+            }
+            if(const auto reply=applicationSettings.HandlePage(*command,window.Handle()))Post(*reply);
+        } else if(const auto rename=ui::ParseOrganizerRenamePageJson(message)) {
+            if(const auto reply=organizer.RenameFromPage(*rename)){Post(*reply);Wake();}
+        } else if(const auto notificationReply=dynamicIsland.HandleNotifications(message)){
+            Post(*notificationReply);
+        }
+        else if(const auto toolsReply=dynamicIsland.HandleTools(message))Post(*toolsReply);
+        else if(const auto glassReply=glassSettings.Handle(message))Post(*glassReply);
+        else if(const auto boardReply=todoBoard.Handle(message))Post(*boardReply);
+        else if(const auto reply=musicDesktop.HandleMessage(std::wstring(message))) {
+            if(!reply->empty())Post(*reply);
+        }
+        }
     void Dispatch(ui::PageCommand command,bool permissionChecked=false,HWND source=nullptr){
         if(exiting)return;
         if(!permissionChecked&&materialPermission.Defer(command,source?source:window.Handle(),thread,options.verification,source))return;
-        if(source&&(command==ui::PageCommand::TodayTodoLiquidGlass||command==ui::PageCommand::TodayTodoFrostedGlass||command==ui::PageCommand::TodayTodoAcrylic||command==ui::PageCommand::TodayTodoSolid||command==ui::PageCommand::TodayTodoMaterialNone)){
+        if(source&&IsTodayTodoMaterialCommand(command)){
             if(const auto message=todayTodo.HandleMaterialSelection(command,source)){Post(*message);Wake();}
             return;
         }
@@ -1049,7 +1063,7 @@ struct DesktopApplication::State {
             Post(resources::EncodeResourceSnapshot(resources::SampleProcessTree(GetCurrentProcessId())));
             return;
         }
-        diagnosticOperations.Begin(command,[this]{return nlohmann::json::parse(taskbar.State()).value("revision",0ULL);});
+        diagnosticOperations.Begin(command,[this]{return taskbar.Revision();});
         // The time widgets: the selected one answers the page, its pickers open over the manager.
         if(const auto clockMessage=clock.HandlePage(command,source)){Post(*clockMessage);Wake();}
         else if(command==ui::PageCommand::PerformanceColor){performance.Selected().EditColor(window.Handle());Post(performance.State());Wake();}
@@ -1098,6 +1112,7 @@ struct DesktopApplication::State {
                 " topmost="+std::to_string((GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0)+
                 " visible="+std::to_string(IsWindowVisible(window)!=FALSE));
         };
+        wallpaper.SetManagerActive(false);
         lifecycle.Restore();
         SyncMusicTimer();
         // Capture initial state only when the diagnostics feature is enabled.
@@ -1117,19 +1132,18 @@ struct DesktopApplication::State {
         if(trayAvailable&&!options.verification)StartDiagnosticJob(DiagnosticJob::StartupCheck,{});
         int result=0;
         bool showManager=!options.startHidden||opening;
-        constexpr UINT_PTR shellTrimTimer=0x4C55,shellIdleTrimTimer=0x4C56;
-        constexpr UINT shellIdleTrimIntervalMs=30000;
-        SetTimer(nullptr,shellIdleTrimTimer,shellIdleTrimIntervalMs,nullptr);
-        if(options.startHidden)SetTimer(nullptr,shellTrimTimer,3000,nullptr);
+        if(!showManager)memoryReclaimer.OnStartupHidden();
         do {
             if(showManager) {
                 opening=false;visible=true;ready=false;dock.Refresh();
+                memoryReclaimer.OnManagerOpened();
+                wallpaper.SetManagerActive(true);
                 window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
                 result=window.Run(instance,[this](ui::PageCommand command){Dispatch(command);return std::wstring{};},options.verification,options.readyScript);
                 visible=false;ready=false;dynamicIsland.SetToolsVisible(false);calendar.ForEach([](CalendarSession& session){session.CancelEditor();});dock.Refresh();
-                ui::WallpaperPageCommand releasePreview;releasePreview.action=ui::WallpaperAction::EndPreview;
-                wallpaper.HandlePage(releasePreview);
-                if(!exiting)SetTimer(nullptr,shellTrimTimer,1200,nullptr);
+                wallpaper.EndPreview();
+                wallpaper.SetManagerActive(false);
+                if(!exiting&&!opening)memoryReclaimer.OnManagerClosed();
             }
             // WebView Run consumes its own WM_QUIT and releases all COM ownership.
             // Retain this same native composition until its final widget closes.
@@ -1143,23 +1157,12 @@ struct DesktopApplication::State {
                 MSG message{};const int got=GetMessageW(&message,nullptr,0,0);
                 if(got<=0){exiting=true;awaitingQuit=false;break;}
                 if(message.message==lume::window_ids::ShellWakeMessage){DrainPendingWork();continue;}
-                if(message.message==WM_TIMER&&!message.hwnd&&message.wParam==shellTrimTimer){
-                    KillTimer(nullptr,shellTrimTimer);
-                    if(!visible&&!opening)TrimShellWorkingSet();
-                    continue;
-                }
-                if(message.message==WM_TIMER&&!message.hwnd&&message.wParam==shellIdleTrimTimer){
-                    if(!visible&&!opening){
-                        LASTINPUTINFO input{sizeof(input)};
-                        if(GetLastInputInfo(&input)&&GetTickCount()-input.dwTime>=15000)TrimShellWorkingSet();
-                    }
-                    continue;
-                }
+                if(message.message==WM_TIMER&&!message.hwnd&&memoryReclaimer.HandleTimer(message.wParam))continue;
                 TranslateMessage(&message);lume::platform::windows::ui_stall::Run(message);
             }
             showManager=opening;
         }while(!exiting&&opening);
-        KillTimer(nullptr,shellTrimTimer);KillTimer(nullptr,shellIdleTrimTimer);
+        memoryReclaimer.Shutdown();
         window_layer::balancedPolicy={};
         todos->SetChanged({});
         musicTimer.Stop();
@@ -1167,7 +1170,7 @@ struct DesktopApplication::State {
         diagnosticTray=nullptr;thread=0;CoUninitialize();return result;
     }
     HINSTANCE instance;
-    DesktopApplicationOptions options;
+    lume::shell::DesktopApplicationOptions options;
     // Before every session: their windows attach with these settings.
     GlassSettingsSession glassSettings{options.glassSettingsPath};
     LocalSettingsFileStore files;
@@ -1202,6 +1205,7 @@ struct DesktopApplication::State {
     ApplicationSettingsSession applicationSettings;
     WallpaperSession wallpaper;
     HINSTANCE appInstance;
+    ShellMemoryReclaimer memoryReclaimer;
     MusicWidgetTimer musicTimer{[this]{
         if(!exiting&&!appliedGameIdle)FeedMusicWidgets();
     }};
@@ -1209,12 +1213,10 @@ struct DesktopApplication::State {
     std::array<std::unique_ptr<MusicDesktopSession>,15> musicDesktopExtras;
     LocalReminderRuntime reminders;
     WebViewPageWindow window;
-    std::optional<ManagerPage> navigation;
+    ManagerNavigationMessage navigationState;
     ApplicationTray* diagnosticTray=nullptr;
     ULONGLONG lastDiagnosticNotice=0;
-    bool openDiagnosticsOnNext=false;
     ULONGLONG dockNotRunningSince=0;
-    std::string islandSettingsSection;
     DWORD thread=0;
     MaterialCapturePermissionSession materialPermission;
     BalancedGamePolicy gamePolicy;
@@ -1242,12 +1244,12 @@ bool DesktopApplication::ManagerReady()const{return state_->ready&&state_->windo
 int RunDesktopApplication(HINSTANCE instance){
     const auto launch=lume::platform::windows::CurrentShellLaunch();
     if(launch.kind==lume::platform::windows::ShellLaunchKind::Invalid)return 2;
-    HANDLE singleton=CreateMutexW(nullptr,TRUE,L"Local\\LumeNativeShell1021");
-    if(!singleton)return 1;
-    if(GetLastError()==ERROR_ALREADY_EXISTS){
-        HWND existing=FindWindowW(lume::window_ids::TrayClass,nullptr);
-        if(existing&&launch.kind!=lume::platform::windows::ShellLaunchKind::TrayOnly)PostMessageW(existing,lume::window_ids::TrayOpenMessage,0,0);
-        CloseHandle(singleton);return 0;
+    lume::shell::ShellSingleInstance instanceGuard;
+    const auto acquired=instanceGuard.Acquire();
+    if(acquired==lume::shell::ShellSingleInstance::AcquireResult::Failed)return 1;
+    if(acquired==lume::shell::ShellSingleInstance::AcquireResult::AlreadyRunning){
+        instanceGuard.NotifyExisting(launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly);
+        return 0;
     }
     lume::shell::DesktopApplicationOptions options;
     // Before anything resolves a data path: honour a folder chosen in Settings.
@@ -1259,74 +1261,15 @@ int RunDesktopApplication(HINSTANCE instance){
     if(!dataMoveError.empty())lume::platform::windows::diag::Log("app","data directory: "+dataMoveError);
     lume::platform::windows::diag::Log("app",std::string("Lume ")+lume::application_settings::CurrentVersion+" started"+
         (launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly?" at sign-in (tray only)":"")+", pid "+std::to_string(GetCurrentProcessId()));
-    // The environment once per run, off the startup path. A short delay keeps
-    // Explorer module/token queries from competing with the first frame.
-    std::thread([]{
-        try {
-            std::this_thread::sleep_for(std::chrono::seconds(3));
-            const auto system=lume::shell::DescribeSystem();
-            lume::platform::windows::diag::Log("app","environment "+nlohmann::json{{"windows",system["windows"]},{"gpus",system["hardware"]["gpus"]},
-                {"displays",system["displays"]},{"appearance",system["appearance"]},{"shell",system["shell"]}}.dump(-1,' ',false,nlohmann::json::error_handler_t::replace));
-        } catch(...) {}
-    }).detach();
-    options.startHidden=launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly;
-    options.applicationSettings.preferencesPath=lume::platform::windows::GetApplicationSettingsPath();
-    // The settings page only displays these; resolved here so the session stays
-    // free of platform dependencies.
-    options.applicationSettings.dataDirectory=lume::platform::windows::GetUserDataRootPath();
-    options.applicationSettings.pendingDataDirectory=lume::platform::windows::PendingDataDirectory();
-    options.applicationSettings.dataDirectoryError=dataMoveError;
-    options.applicationSettings.setDataDirectory=lume::platform::windows::SetDataDirectoryChoice;
-    options.applicationSettings.wallpaperDirectory=[](const std::string& preferred){
-        return lume::platform::windows::GetWallpaperRootPath(preferred);
-    };
-    options.diagnosticsPath=lume::platform::windows::GetDiagnosticsPath();
-    if(!options.applicationSettings.preferencesPath.empty())
-        options.glassSettingsPath=(std::filesystem::u8path(options.applicationSettings.preferencesPath).parent_path()/L"glass-settings.json").u8string();
-    options.clockPreferencesPath=lume::platform::windows::GetUiPreferencesPath();
-    options.calendarPreferencesPath=lume::platform::windows::GetCalendarPreferencesPath();
-    options.performancePreferencesPath=lume::platform::windows::GetPerformancePreferencesPath();
-    options.pomodoroPreferencesPath=lume::platform::windows::GetPomodoroPreferencesPath();
-    options.countdownPreferencesPath=lume::platform::windows::GetCountdownPreferencesPath();
-    options.momentsPreferencesPath=lume::platform::windows::GetMomentsPreferencesPath();
-    options.spectrumPreferencesPath=lume::platform::windows::GetSpectrumPreferencesPath();
-    options.almanacPreferencesPath=lume::platform::windows::GetAlmanacPreferencesPath();
-    options.todayTodoPreferencesPath=lume::platform::windows::GetTodayTodoPreferencesPath();
-    options.weatherPreferencesPath=lume::platform::windows::GetWeatherPreferencesPath();
-    options.organizerPreferencesPath=lume::platform::windows::GetOrganizerPreferencesPath();
-    options.dock.preferencesPath=lume::platform::windows::GetDockPreferencesPath();
-    options.dynamicIslandPreferencesPath=lume::platform::windows::GetDynamicIslandPreferencesPath();
-    options.desktopIconsPreferencesPath=lume::platform::windows::GetDesktopIconsPreferencesPath();
-    options.taskbarPaths.stateFile=lume::platform::windows::GetTaskbarPreferencesPath();
-    if(!options.taskbarPaths.stateFile.empty())
-        options.taskbarPaths.cacheRoot=std::filesystem::u8path(options.taskbarPaths.stateFile).parent_path()/L"native-taskbar-runtime";
-    std::wstring executable(32768,L'\0');
-    const auto executableLength=GetModuleFileNameW(nullptr,executable.data(),static_cast<DWORD>(executable.size()));
-    if(executableLength&&executableLength<executable.size()) {
-        executable.resize(executableLength);
-        options.taskbarPaths.payloadRoot=std::filesystem::path(executable).parent_path()/L"taskbar-runtime";
-        options.wallpaperOptions.executable=(std::filesystem::path(executable).parent_path()/L"wallpaper-runtime"/L"mpv.exe").wstring();
-    }
-    options.taskbarPaths.allowSystemEffects=true;
-    const auto dataRoot=lume::platform::windows::GetUserDataRootPath();
-    if(!dataRoot.empty()) {
-        const auto directory=std::filesystem::u8path(dataRoot);
-        options.musicDesktop.path=(directory/L"music-widget.json").u8string();
-    }
-    // The wallpaper folder is resolved once, before any window exists: an
-    // explicit choice from Settings wins, otherwise it follows the program.
-    std::string wallpaperDirectory;
-    if(!options.applicationSettings.preferencesPath.empty()){
-        lume::platform::windows::LocalSettingsFileStore settingsFile;
-        std::string bytes;
-        if(settingsFile.Read(options.applicationSettings.preferencesPath,bytes)){
-            const auto decoded=lume::application_settings::DecodePreferences(bytes);
-            if(decoded.error.empty())wallpaperDirectory=decoded.preferences.wallpaperDirectory;
-        }
-    }
-    options.wallpaperOptions.root=lume::platform::windows::GetWallpaperRootPath(wallpaperDirectory);
+    // The environment is collected once per run, off the startup path, and is
+    // cancelled and joined before the log or application resources are gone.
+    lume::shell::DeferredEnvironmentDiagnostic environmentDiagnostic;
+    environmentDiagnostic.Start();
+    const bool trayOnly=launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly;
+    lume::shell::ConfigureDesktopLaunchOptions(options,trayOnly,dataMoveError);
     int result=1;
     {lume::shell::DesktopApplication app(instance,std::move(options));result=app.Run();}
+    environmentDiagnostic.Stop();
     lume::platform::windows::diag::Log("app","exited, code "+std::to_string(result));
-    ReleaseMutex(singleton);CloseHandle(singleton);return result;
+    return result;
 }

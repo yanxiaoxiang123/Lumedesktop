@@ -24,6 +24,8 @@ public:
     void Stop();
 private:
     struct Work;
-    std::unique_ptr<Work> work_;
+    struct Cleanup;
+    static Cleanup& Cleaner();
+    std::shared_ptr<Work> work_;
 };
 }

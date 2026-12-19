@@ -83,6 +83,15 @@ public:
     // Batch-local path deduplication, at most 32 successful imports, first error retained.
     // Verification permits explicit file imports, but does not enable system playback.
     void HandleDroppedFiles(std::vector<std::wstring> paths);
+    // Manager-page display data (the serialized library list and thumbnail
+    // index) is released while the manager is closed and rebuilt on the
+    // background actor when the page requests a snapshot. Full snapshots are
+    // requested lazily; later local changes use revision-checked deltas.
+    // Playback, recovery, display switching and library management stay resident.
+    void SetManagerActive(bool active);
+    // Ends the current preview through a dedicated reliable lane so cleanup
+    // still executes when the ordinary page-command queue is full.
+    void EndPreview();
     std::wstring State()const;
     std::wstring MediaDirectory()const;
     std::uint64_t ThumbnailBytes(const std::string& name)const;

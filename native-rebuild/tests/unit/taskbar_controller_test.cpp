@@ -31,7 +31,7 @@ public:
     Files* files = nullptr;
     int touches = 0, starts = 0, stops = 0, writes = 0, releases = 0, resetFailures = 0;
     bool autoHide = false, core = false, failRestore = false, failStart = false;
-    bool fullyHidden = false, failHide = false;
+    bool fullyHidden = false, failHide = false, lateConflict = false;
     std::vector<Visibility> visibility;
     Mode mode = Mode::Classic;
     Error acquireError = Error::None, transparencyAcquireError = Error::None;
@@ -82,7 +82,9 @@ public:
     Error StartCore() override {
         Record before; Check(files && Decode(files->data.at("taskbar.json"), before) && before.ownsCore,
                              "durable core recovery precedes launch");
-        ++starts; ++touches; if (failStart) return Error::CoreStart; core = true; return Error::None;
+        ++starts; ++touches;
+        if (lateConflict) return Error::ForeignTaskbarService;
+        if (failStart) return Error::CoreStart; core = true; return Error::None;
     }
     void ResetCoreFailure() override { ++resetFailures; }
     bool CoreAlive() const override { return core; }
@@ -95,6 +97,30 @@ public:
 };
 }
 int main() {
+    for (bool late : {false, true}) {
+        Files files; RecordStore store(files);
+        Port port; port.files = &files; port.mode = Mode::Windows11X64;
+        port.lateConflict = late;
+        if (!late) port.transparencyAcquireError = Error::ForeignTaskbarService;
+        Controller controller(store, "taskbar.json", port);
+        Preferences prefs; prefs.enabled = true; prefs.transparentTaskbar = true;
+        Check(!controller.Apply(prefs) && controller.Snapshot().error == Error::ForeignTaskbarService &&
+              !controller.Journal().ownsCore && !store.Load("taskbar.json").record.ownsCore,
+              "a blocked launch cannot invent core ownership");
+        prefs.enabled = false;
+        Check(controller.Apply(prefs) && !controller.Snapshot().pendingRecovery && port.stops == 0,
+              "a blocked launch does not require an additional disable or recovery launch");
+    }
+    {
+        Files files; RecordStore store(files); Record old; old.ownsCore = true;
+        Check(store.Save("taskbar.json", old), "seed unresolved recovery");
+        Port port; port.files = &files; port.mode = Mode::Windows11X64;
+        port.transparencyAcquireError = Error::ForeignTaskbarService;
+        Controller controller(store, "taskbar.json", port);
+        Check(!controller.Tick() && controller.Journal().ownsCore, "existing recovery survives a conflict");
+        port.transparencyAcquireError = Error::None;
+        Check(controller.Tick() && !controller.Journal().ownsCore, "confirmed restore clears the journal");
+    }
     {
         Files hiddenFiles; RecordStore hiddenStore(hiddenFiles);
         Port hidden; hidden.files = &hiddenFiles; hidden.mode = Mode::Windows11X64;

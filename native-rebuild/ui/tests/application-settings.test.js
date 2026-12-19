@@ -34,8 +34,8 @@ test('独立设置模块验证固定快照，不接受旧更新协议或凭据',
   assert.doesNotMatch(css,/\.application-account|data-account-avatar/);
   assert.doesNotMatch(css,/__update-actions|data-update-progress|support-help/);
   assert.equal(isApplicationSettingsSnapshot({...message,uiTheme:'light-blue'}),true,'旧云白快照的其他设置仍可读取');
-  assert.match(await readFileSync(new URL('../application-settings.js',import.meta.url),'utf8'),/data-setting="autostart"/);
-  assert.doesNotMatch(await readFileSync(new URL('../application-settings.js',import.meta.url),'utf8'),/data-support-note/);
+  assert.match(await readFileSync(new URL('../application-settings-view.js',import.meta.url),'utf8'),/data-setting="autostart"/);
+  assert.doesNotMatch(await readFileSync(new URL('../application-settings-view.js',import.meta.url),'utf8'),/data-support-note/);
 });
 test('设置 DOM 的保存状态、语言、返回与本地诊断回归',t=>{
   const jsdom=process.env.LUME_JSDOM_PATH || process.env.LUME_JSDOM;
@@ -50,7 +50,7 @@ test('真实浏览器验证标题栏、设置布局和界面缩放',{
 },()=>{
   const playwright=process.env.LUME_PLAYWRIGHT_DIR ||
     path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-  const output=fileURLToPath(new URL('../../../build-artifacts/native-rebuild/application-settings-browser/',import.meta.url));
+  const output=fileURLToPath(new URL('../../../build-artifacts/frontend-audit/settings/after/',import.meta.url));
   const result=spawnSync(process.execPath,[
     fileURLToPath(new URL('./application-settings-browser.mjs',import.meta.url)),playwright,output,
   ],{encoding:'utf8',timeout:120000});

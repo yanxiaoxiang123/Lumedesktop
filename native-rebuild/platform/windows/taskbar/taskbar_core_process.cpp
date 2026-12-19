@@ -200,30 +200,107 @@ struct TaskbarCoreProcess::Impl {
     Impl(const std::atomic_bool& cancellation, Prepare factory, TaskbarCoreTimings limits, TaskbarCoreProcessApi calls)
         : cancel(cancellation), prepare(std::move(factory)), timings(limits), api(calls) {}
     ~Impl() { Close(); }
+    enum class GuardWait { ProcessExited, StopRequested, Timeout, Message, Failed };
+    static inline thread_local Impl* guardOwner = nullptr;
+    static void CALLBACK GuardEventProc(HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD) {
+        auto* self = guardOwner;
+        if (!self || !window) return;
+        wchar_t name[16]{};
+        if (!GetClassNameW(window, name, 16) || wcscmp(name, L"#32770") != 0) return;
+        DWORD owner = 0;
+        GetWindowThreadProcessId(window, &owner);
+        if (owner != self->pid) return;
+        DismissCoreDialogs(self->pid, self->dialogFailure);
+    }
+    GuardWait WaitGuard(HANDLE processCopy, DWORD timeout, bool messageLoop) const {
+        HANDLE handles[2] = {processCopy, guardStopEvent};
+        const DWORD count = guardStopEvent ? 2 : 1;
+        DWORD wait = timeout;
+        if (!guardStopEvent && wait > 50) wait = 50;
+        if (messageLoop) {
+            const auto result = MsgWaitForMultipleObjectsEx(count, handles, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            if (result == WAIT_OBJECT_0) return GuardWait::ProcessExited;
+            if (guardStopEvent && result == WAIT_OBJECT_0 + 1) return GuardWait::StopRequested;
+            if (result == WAIT_OBJECT_0 + count) return GuardWait::Message;
+            if (result == WAIT_TIMEOUT) return GuardWait::Timeout;
+            return GuardWait::Failed;
+        }
+        const auto result = WaitForMultipleObjects(count, handles, FALSE, wait);
+        if (result == WAIT_OBJECT_0) return GuardWait::ProcessExited;
+        if (guardStopEvent && result == WAIT_OBJECT_0 + 1) return GuardWait::StopRequested;
+        if (result == WAIT_TIMEOUT) return GuardWait::Timeout;
+        return GuardWait::Failed;
+    }
+    void GuardLoop(HANDLE processCopy) {
+        guardOwner = this;
+        HWINEVENTHOOK hook = nullptr;
+        const auto releaseHook = [&] {
+            if (hook) { UnhookWinEvent(hook); hook = nullptr; }
+        };
+        try {
+            while (!guardStop.load()) {
+                const bool stable = guardStable.load();
+                if (!stable) releaseHook();
+                if (!hook && stable && !api.readDialogFailure) {
+                    // After readiness, wait for the child's own top-level window
+                    // events instead of enumerating every desktop window.
+                    hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, GuardEventProc,
+                        pid, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+                    if (hook) {
+                        // Cover a dialog shown between the last poll and hook setup.
+                        DismissCoreDialogs(pid, dialogFailure);
+                    }
+                }
+                const bool eventDriven = hook != nullptr;
+                const DWORD pollMs = stable ? timings.guardFallbackPollMs : timings.guardPollMs;
+                const DWORD wait = eventDriven ? INFINITE : std::max<DWORD>(1, pollMs);
+                const auto result = WaitGuard(processCopy, wait, eventDriven);
+                if (result == GuardWait::ProcessExited || result == GuardWait::StopRequested ||
+                    result == GuardWait::Failed) break;
+                if (guardStop.load()) break;
+                if (result == GuardWait::Message) {
+                    MSG message{};
+                    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                        TranslateMessage(&message); DispatchMessageW(&message);
+                    }
+                    continue;
+                }
+                // Startup/failure fast poll, or low-frequency fallback polling
+                // when event registration was unavailable.
+                if (api.readDialogFailure) {
+                    const auto failure = api.readDialogFailure(pid);
+                    if (failure != Error::None) {
+                        auto expected = Error::None;
+                        dialogFailure.compare_exchange_strong(expected, failure);
+                    }
+                } else if (!eventDriven) DismissCoreDialogs(pid, dialogFailure);
+            }
+        } catch (...) {}
+        releaseHook();
+        guardOwner = nullptr;
+        CloseHandle(processCopy);
+    }
     void StopGuard() {
         guardStop = true;
+        if (guardStopEvent) SetEvent(guardStopEvent);
         if (guard.joinable()) guard.join();
+        if (guardStopEvent) { CloseHandle(guardStopEvent); guardStopEvent = nullptr; }
         guardStop = false;
+        guardStable = false;
     }
     void StartGuard() {
         StopGuard();
-        const auto watched = pid;
         HANDLE copy = nullptr;
         if (!DuplicateHandle(GetCurrentProcess(), process, GetCurrentProcess(), &copy, SYNCHRONIZE, FALSE, 0)) return;
+        guardStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        guardStop = false;
+        guardStable = false;
         try {
-            guard = std::thread([this, watched, copy] {
-                while (!guardStop && WaitForSingleObject(copy, 500) == WAIT_TIMEOUT) {
-                    if (api.readDialogFailure) {
-                        const auto failure = api.readDialogFailure(watched);
-                        if (failure != Error::None) {
-                            auto expected = Error::None;
-                            dialogFailure.compare_exchange_strong(expected, failure);
-                        }
-                    } else DismissCoreDialogs(watched, dialogFailure);
-                }
-                CloseHandle(copy);
-            });
-        } catch (...) { CloseHandle(copy); }
+            guard = std::thread([this, copy] { GuardLoop(copy); });
+        } catch (...) {
+            CloseHandle(copy);
+            if (guardStopEvent) { CloseHandle(guardStopEvent); guardStopEvent = nullptr; }
+        }
     }
     void Close() {
         StopGuard();
@@ -264,7 +341,7 @@ struct TaskbarCoreProcess::Impl {
                 (reportedFailure == Error::None || (serviceReady && !taskbar::RequiresExplicitRetry(reportedFailure.load()))) &&
                 (diagnosticsFile.empty() || serviceReady) &&
                 CoreWindow(pid) && elapsed >= timings.readySettleMs) {
-                ready = true; return Error::None;
+                ready = true; guardStable = true; return Error::None;
             }
             if (elapsed >= timings.startTimeoutMs) {
                 diag::Log("taskbar", "core not ready after " + std::to_string(elapsed) + " ms");
@@ -415,7 +492,9 @@ struct TaskbarCoreProcess::Impl {
     ULONGLONG launchedAt = 0;
     bool ready = false, closeRequested = false, recoveryRequired = false;
     std::thread guard;
+    HANDLE guardStopEvent = nullptr;
     std::atomic_bool guardStop{false};
+    std::atomic_bool guardStable{false};
     std::atomic<Error> reportedFailure{Error::None};
     // Separate from reportedFailure: a later heartbeat or Explorer reload must
     // not erase a dialog or fatal exit (including a manually dismissed dialog).
@@ -446,4 +525,13 @@ bool TaskbarCoreProcess::ReloadResolved() const {
         current && current != impl_->launchExplorerPid;
 }
 std::uintptr_t TaskbarCoreProcess::ExitSignal() const { return reinterpret_cast<std::uintptr_t>(impl_->process); }
+TaskbarCoreProcessIdentity TaskbarCoreProcess::Identity() const {
+    TaskbarCoreProcessIdentity identity;
+    if (!impl_->process || !impl_->Alive()) return identity;
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetProcessTimes(impl_->process, &created, &exited, &kernel, &user)) return identity;
+    identity.processId = impl_->pid;
+    identity.createdAt = (static_cast<std::uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+    return identity;
+}
 }  // namespace lume::platform::windows

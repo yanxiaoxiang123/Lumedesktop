@@ -43,6 +43,7 @@ struct TaskbarRuntime::Impl {
     void Publish(bool exiting = false, std::optional<taskbar::Error> error = {}) {
         Notify callback;
         const auto nextState = controller->Snapshot();
+        const auto coreIdentity = port ? port->CoreIdentity() : taskbar::CoreProcessIdentity{};
         taskbar::TransparencyStatus transparency;
         if (nextState.preferences.enabled && nextState.preferences.transparentTaskbar) {
             if (nextState.mode == taskbar::Mode::Classic) {
@@ -61,6 +62,7 @@ struct TaskbarRuntime::Impl {
         }
         {
             std::lock_guard<std::mutex> lock(mutex);
+            ownedCore = coreIdentity;
             auto next = controller->Snapshot(); if (error) next.error = *error;
             const bool applying = pending.has_value();
             if (!Equal(status.state, next) || !Equal(status.transparency, transparency) || status.applying != applying || exiting) {
@@ -144,6 +146,7 @@ struct TaskbarRuntime::Impl {
                 watch.Stop(); CloseEvent(); Publish(true);
                 controller.reset(); port.reset();
                 std::lock_guard<std::mutex> lock(mutex);
+                ownedCore = {};
                 shutdownOk = restored; status.applying = false;
                 return;
             }
@@ -153,7 +156,8 @@ struct TaskbarRuntime::Impl {
             }
             controller->SetTrayReveal(reveal);
             const auto before = controller->Snapshot();
-            const bool reloaded = before.error == taskbar::Error::CoreRestartRequired && port->CoreReloadResolved();
+            const bool reloaded = (before.error == taskbar::Error::CoreRestartRequired ||
+                before.error == taskbar::Error::ForeignTaskbarService) && port->CoreReloadResolved();
             if (reloaded) port->ResetCoreFailure();
             if (request) { failures = 0; settle = false; }
             const bool wantsActive = before.active || (request && request->enabled);
@@ -274,6 +278,10 @@ struct TaskbarRuntime::Impl {
         return shutdownOk;
     }
     TaskbarRuntimeStatus Snapshot() const { std::lock_guard<std::mutex> lock(mutex); return status; }
+    taskbar::CoreProcessIdentity OwnedCoreProcess() const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return ownedCore;
+    }
     LocalSettingsFileStore localFiles;
     Notify notify;
     taskbar::RecordStore store;
@@ -290,6 +298,7 @@ struct TaskbarRuntime::Impl {
     std::thread worker;
     HANDLE requestEvent = nullptr;
     TaskbarRuntimeStatus status;
+    taskbar::CoreProcessIdentity ownedCore;
     bool stopped = false, shutdownOk = true;
 };
 TaskbarRuntime::TaskbarRuntime(TaskbarPaths p, Notify n, settings::IFileStore* f, PortFactory factory)
@@ -308,4 +317,5 @@ bool TaskbarRuntime::RequireAutoHide(bool value) { return impl_->Start({}, value
 bool TaskbarRuntime::RevealForTray(unsigned milliseconds) { return milliseconds && impl_->Start({}, {}, milliseconds); }
 bool TaskbarRuntime::Shutdown() { return impl_->Shutdown(); }
 TaskbarRuntimeStatus TaskbarRuntime::Snapshot() const { return impl_->Snapshot(); }
+taskbar::CoreProcessIdentity TaskbarRuntime::OwnedCoreProcess() const { return impl_->OwnedCoreProcess(); }
 }  // namespace lume::platform::windows

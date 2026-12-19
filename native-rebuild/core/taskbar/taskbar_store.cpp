@@ -34,6 +34,7 @@ const char* ErrorName(Error error) {
         case Error::CoreAttachTimeout: return "core-attach-timeout";
         case Error::CoreEffectUnconfirmed: return "core-effect-unconfirmed";
         case Error::CoreFailure: return "core-failure";
+        case Error::ForeignTaskbarService: return "foreign-taskbar-service";
     }
     return "unknown";
 }

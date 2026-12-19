@@ -89,6 +89,13 @@ add_custom_target(lume-ui-assets ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LUME_WEBVIEW2_PACKAGE}/LICENSE.txt" "${CMAKE_BINARY_DIR}/WebView2-LICENSE.txt"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LUME_WEBVIEW2_PACKAGE}/NOTICE.txt" "${CMAKE_BINARY_DIR}/WebView2-NOTICE.txt")
 add_dependencies(LumeShell lume-ui-assets)
+# Developer builds use the same verified local player as the acceptance package.
+add_custom_target(lume-wallpaper-assets
+  COMMAND ${CMAKE_COMMAND} "-DPLAYER_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/../build-artifacts/native-rebuild/wallpaper-runtime"
+    "-DPLAYER_DEST=${CMAKE_BINARY_DIR}/wallpaper-runtime" "-DSTREAM=$<TARGET_FILE:lume-mpv-stream>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/StageWallpaper.cmake"
+  VERBATIM)
+add_dependencies(LumeShell lume-wallpaper-assets)
 add_dependencies(lume-ui-integrity lume-ui-assets)
 add_dependencies(LumeShell lume-minimize-animation-payload)
 add_custom_target(lume-taskbar-assets ALL

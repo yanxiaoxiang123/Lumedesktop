@@ -99,15 +99,20 @@ bool Matches(const fs::path& root,const UiIntegrityEntry& entry){
     Hash hash;
     return Matches(root,entry,hash);
 }
-void VerifyAll(const fs::path& root,const std::vector<UiIntegrityEntry>& entries,
-    UiIntegrityResult& result){
+bool VerifyAll(const fs::path& root,const std::vector<UiIntegrityEntry>& entries,
+    UiIntegrityResult& result,const std::atomic<bool>* cancel=nullptr){
     const auto workers=entries.size()<16?1u:std::clamp(std::thread::hardware_concurrency(),1u,8u);
-    std::atomic<std::size_t> next{0},first{entries.size()},damaged{0};
+    std::atomic<std::size_t> next{0},first{entries.size()},damaged{0},checked{0};
+    std::atomic<bool> aborted{false};
     auto verify=[&]{
         Hash hash;
         std::unordered_set<std::wstring> verifiedDirectories;
         verifiedDirectories.reserve(32);
-        for(std::size_t index=next.fetch_add(1);index<entries.size();index=next.fetch_add(1)){
+        for(;;){
+            const auto index=next.fetch_add(1);
+            if(index>=entries.size())break;
+            if(cancel&&cancel->load()){aborted.store(true);break;}
+            checked.fetch_add(1);
             if(Matches(root,entries[index],hash,&verifiedDirectories))continue;
             ++damaged;
             auto current=first.load();
@@ -121,8 +126,18 @@ void VerifyAll(const fs::path& root,const std::vector<UiIntegrityEntry>& entries
         for(unsigned index=0;index<workers;++index)pool.emplace_back(verify);
         for(auto& thread:pool)thread.join();
     }
+    result.filesChecked+=checked.load();
+    if(aborted.load()){
+        result.cancelled=true;result.failedFile=L"cancelled";result.directory.clear();
+        return false;
+    }
     result.damaged=static_cast<unsigned>(damaged.load());
     if(result.damaged)result.failedFile=entries[first.load()].relative;
+    return true;
+}
+bool CancelledResult(UiIntegrityResult& result,const std::atomic<bool>* cancel){
+    if(cancel&&cancel->load()){result.cancelled=true;result.failedFile=L"cancelled";result.directory.clear();}
+    return result.cancelled;
 }
 bool CopyVerified(const fs::path& source,const fs::path& cache,const UiIntegrityEntry& entry){
     const auto from=source/fs::path(entry.relative),to=cache/fs::path(entry.relative);
@@ -159,32 +174,94 @@ bool CopyVerified(const fs::path& source,const fs::path& cache,const UiIntegrity
 }
 const std::vector<UiIntegrityEntry>& BuiltUiManifest(){return UiIntegrityEntries;}
 const char* BuiltUiIdentity(){return UiIntegrityId;}
-UiIntegrityResult PrepareUiDirectory(const fs::path& ui,const fs::path& backup,const fs::path& cache,
-    const std::vector<UiIntegrityEntry>& entries){
+UiIntegrityResult PrepareUiDirectoryImpl(const fs::path& ui,const fs::path& backup,const fs::path& cache,
+    const std::vector<UiIntegrityEntry>& entries,const std::atomic<bool>* cancel){
     UiIntegrityResult result;
     if(entries.empty()){result.failedFile=L"UI manifest";return result;}
     for(const auto& entry:entries){
         if(!Relative(entry)){result.failedFile=L"UI manifest";return result;}
     }
-    VerifyAll(ui,entries,result);
+    if(!VerifyAll(ui,entries,result,cancel))return result;
     if(!result.damaged){result.directory=ui;return result;}
     // The installer already flushed and verified this independent copy. Prefer
     // it directly when intact: recovery must not copy the entire asset tree at boot.
     UiIntegrityResult backupCheck;
-    VerifyAll(backup,entries,backupCheck);
+    if(!VerifyAll(backup,entries,backupCheck,cancel)){
+        result.filesChecked+=backupCheck.filesChecked;
+        if(CancelledResult(result,cancel))return result;
+        result.failedFile.clear();return result;
+    }
+    result.filesChecked+=backupCheck.filesChecked;
     if(!backupCheck.damaged){result.directory=backup;result.recovered=true;result.failedFile.clear();return result;}
     if(cache.empty())return result;
     UiIntegrityResult cacheCheck;
-    VerifyAll(cache,entries,cacheCheck);
-    const bool cached=!cacheCheck.damaged;
-    if(!cached){
+    if(!VerifyAll(cache,entries,cacheCheck,cancel)){
+        result.filesChecked+=cacheCheck.filesChecked;
+        if(CancelledResult(result,cancel))return result;
+        result.failedFile.clear();return result;
+    }
+    result.filesChecked+=cacheCheck.filesChecked;
+    if(cacheCheck.damaged){
         if(!Directory(cache,true))return result;
         for(const auto& entry:entries){
+            if(CancelledResult(result,cancel))return result;
             if(Matches(cache,entry))continue;
             const auto source=Matches(ui,entry)?ui:backup;
             if(!Matches(source,entry)||!CopyVerified(source,cache,entry)){result.failedFile=entry.relative;return result;}
         }
     }
     result.directory=cache;result.recovered=true;result.failedFile.clear();return result;
+}
+UiIntegrityResult PrepareUiDirectory(const fs::path& ui,const fs::path& backup,const fs::path& cache,
+    const std::vector<UiIntegrityEntry>& entries){
+    return PrepareUiDirectoryImpl(ui,backup,cache,entries,nullptr);
+}
+UiIntegrityResult PrepareUiDirectoryStaged(const fs::path& ui,const fs::path& backup,const fs::path& cache,
+    const std::vector<UiIntegrityEntry>& entries,const std::vector<std::size_t>& startup,
+    const std::function<void(const UiIntegrityResult&)>& onBootReady,const std::atomic<bool>* cancel){
+    UiIntegrityResult invalid;
+    if(entries.empty()){invalid.failedFile=L"UI manifest";if(onBootReady)onBootReady(invalid);return invalid;}
+    for(const auto& entry:entries){
+        if(!Relative(entry)){invalid.failedFile=L"UI manifest";if(onBootReady)onBootReady(invalid);return invalid;}
+    }
+    std::vector<bool> selected(entries.size(),false);
+    for(const auto index:startup){
+        if(index>=entries.size()||selected[index]){invalid.failedFile=L"UI manifest";if(onBootReady)onBootReady(invalid);return invalid;}
+        selected[index]=true;
+    }
+    std::vector<UiIntegrityEntry> bootEntries,restEntries;
+    bootEntries.reserve(startup.size());
+    restEntries.reserve(entries.size()-startup.size());
+    for(std::size_t index=0;index<entries.size();++index){
+        if(selected[index])bootEntries.push_back(entries[index]);
+        else restEntries.push_back(entries[index]);
+    }
+    UiIntegrityResult boot;
+    if(!VerifyAll(ui,bootEntries,boot,cancel)){
+        if(boot.cancelled)return boot;
+        boot.filesChecked=0;
+    }
+    if(boot.damaged){
+        // Any damage is resolved against the complete manifest before the page
+        // is allowed to navigate, so directories are never mixed.
+        auto recovered=PrepareUiDirectoryImpl(ui,backup,cache,entries,cancel);
+        if(!recovered.cancelled&&onBootReady)onBootReady(recovered);
+        return recovered;
+    }
+    if(CancelledResult(boot,cancel))return boot;
+    boot.directory=ui;boot.damaged=0;boot.failedFile.clear();boot.recovered=false;
+    if(onBootReady)onBootReady(boot);
+    UiIntegrityResult rest;
+    if(!VerifyAll(ui,restEntries,rest,cancel)){
+        rest.filesChecked+=boot.filesChecked;
+        return rest;
+    }
+    if(rest.damaged){
+        auto recovered=PrepareUiDirectoryImpl(ui,backup,cache,entries,cancel);
+        return recovered;
+    }
+    rest.directory=ui;rest.damaged=0;rest.failedFile.clear();rest.recovered=false;
+    rest.filesChecked+=boot.filesChecked;
+    return rest;
 }
 }

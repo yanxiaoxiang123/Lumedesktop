@@ -297,12 +297,19 @@ bool Controller::Tick() {
             error = port_.StopCore(true);
             if (error != Error::None) return Fail(error);
         }
-        if (!record_.ownsCore) {
+        const bool newClaim = !record_.ownsCore;
+        if (newClaim) {
             auto next = record_; next.ownsCore = true;
             if (!Save(std::move(next))) return false;
         }
         if (!startedCore_) {
             error = port_.StartCore();
+            // A second preflight immediately before launch can detect a new
+            // conflict. Release only this tick's unused write-ahead claim.
+            if (newClaim && error == Error::ForeignTaskbarService) {
+                auto next = record_; next.ownsCore = false;
+                if (!Save(std::move(next))) return false;
+            }
             if (error != Error::None) return Fail(error);
             startedCore_ = true;
         }

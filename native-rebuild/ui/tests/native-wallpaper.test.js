@@ -116,19 +116,52 @@ test("wallpaper snapshots validate complete records and approved media origins",
   for(const fields of badFields)assert.equal(validHostMessage(message(fields)),false,JSON.stringify(fields));
 });
 
-test("partial wallpaper snapshots retain omitted library and require complete initial state", () => {
+test("metadata-only snapshots are accepted before the library is requested", () => {
   const {library,...partial}=message({revision:2,displays:[display({volume:55})]});
   assert.equal(validHostMessage(partial),true);
   assert.equal(validHostMessage({...partial,library}),true);
   assert.equal(validHostMessage({...partial,library:null}),false);
   const start=initialState();
-  assert.equal(reduce(start,{type:"host",message:partial}),start);
+  const metadata=reduce(start,{type:"host",message:partial});
+  assert.equal(metadata.wallpaper.revision,2);
+  assert.equal(metadata.wallpaper.libraryLoaded,false);
+  assert.equal(metadata.wallpaperLibraryStatus,"unloaded");
+  assert.deepEqual(metadata.wallpaper.library,[]);
+  assert.equal(metadata.wallpaper.displays[0].volume,55);
   const previous=ready({revision:1});
   let state=reduce(previous,{type:"host",message:partial});
   assert.equal(state.wallpaper.library,previous.wallpaper.library);
+  assert.equal(state.wallpaper.libraryLoaded,true);
   assert.equal(state.wallpaper.displays[0].volume,55);
   state=reduce(state,{type:"host",message:{...partial,revision:3,library:[]}});
   assert.deepEqual(state.wallpaper.library,[]);
+});
+
+test("incremental wallpaper updates require a contiguous library revision", () => {
+  const item=local({id:"entry-2",title:"Second"});
+  const {library:baseLibrary,...base}=message({});
+  const full=message({revision:5,libraryRevision:4});
+  assert.equal(validHostMessage(full),true);
+  const delta={...base,revision:6,libraryRevision:5,libraryDelta:{
+    fromRevision:4,toRevision:5,upsert:[item],remove:["library-1"]}};
+  assert.equal(validHostMessage(delta),true);
+  let state=reduce(initialState(),{type:"host",message:full});
+  state=reduce(state,{type:"host",message:delta});
+  assert.deepEqual(state.wallpaper.library.map(entry=>entry.id),["entry-2"]);
+  assert.equal(state.wallpaper.libraryRevision,5);
+  assert.equal(state.wallpaperLibraryStatus,"loaded");
+  const gap={...base,revision:7,libraryRevision:7,libraryDelta:{
+    fromRevision:6,toRevision:7,upsert:[local({id:"entry-3"})],remove:[]}};
+  assert.equal(validHostMessage(gap),true);
+  state=reduce(state,{type:"host",message:gap});
+  assert.equal(state.wallpaperLibraryStatus,"stale");
+  assert.deepEqual(state.wallpaper.library.map(entry=>entry.id),["entry-2"]);
+  assert.equal(validHostMessage({...delta,libraryRevision:6}),false);
+  assert.equal(validHostMessage(message({libraryRevision:-1})),false);
+  assert.equal(validHostMessage({...base,revision:8,libraryRevision:2,libraryDelta:{
+    fromRevision:1,toRevision:2,upsert:[local()],remove:["library-1"]}}),false);
+  assert.equal(validHostMessage({...base,revision:8,libraryRevision:2,libraryDelta:{
+    fromRevision:1,toRevision:1,upsert:[local()],remove:[]}}),false);
 });
 
 test("wallpaper state starts empty and only advances to confirmed newer snapshots", () => {
@@ -243,7 +276,7 @@ test("library renders true empty states, import, pagination and no list video de
   let state=reduce(ready({library:[]}),{type:"navigate",view:"wallpaperLocal"});
   let html=library(state);
   assert.match(html,/data-wallpaper-action="import"/);
-  assert.match(html,/尚未添加壁纸/);
+  assert.match(html,/还没有添加壁纸/);
   assert.doesNotMatch(html,/Forest|Floating In Space|内置预览|<video/);
   assert.doesNotMatch(html,/wallpaper-library-actions|刷新目录|停止全部壁纸/);
   state=ready({library:Array.from({length:40},(_,n)=>local({id:`entry-${n}`,title:`Video ${n}`,
@@ -379,8 +412,8 @@ test("cancellation requires confirmed playback and remains independently availab
   assert.match(wallpaperDetail(state),/>取消应用<\/span>/);
   const html=wallpaperDetail(state);
   assert.doesNotMatch(html,/全部显示器|主显示器|applyAll/);
-  assert.match(html,/>取消屏幕1<\/button>/);
-  assert.match(html,/>取消屏幕2<\/button>/);
+  assert.match(html,/>屏幕1 · 已应用，点击取消<\/button>/);
+  assert.match(html,/>屏幕2 · 已应用，点击取消<\/button>/);
 });
 
 test("screen target menu matches connected screens and never cancels another wallpaper", () => {
@@ -592,4 +625,40 @@ test("wallpaper CSP permits only trusted local media mappings", async () => {
   assert.match(html,/media-src https:\/\/lume-wallpaper\.local http:\/\/127\.0\.0\.1:\*;/);
   assert.match(html,/connect-src 'self' http:\/\/127\.0\.0\.1:\*;/);
   assert.doesNotMatch(html,/media-src\s+\*|img-src[^;]*https:;/);
+});
+
+test("removal stays locked across preview and display updates until the target disappears or fails", () => {
+  let state=ready({revision:4,libraryRevision:2});
+  state=reduce(state,{type:"wallpaper-select",source:"local",id:"library-1"});
+  state=reduce(state,{type:"wallpaper-remove-request",id:"library-1",title:"My video"});
+  assert.equal(state.wallpaperRemoval.status,"confirming");
+  state=reduce(state,{type:"wallpaper-remove-confirm"});
+  assert.equal(state.wallpaperRemoval.status,"pending");
+  const locked=state;
+  // EndPreview and normal display revisions arrive before the remove reply.
+  state=reduce(state,{type:"host",message:message({revision:5,libraryRevision:2})});
+  assert.equal(state.wallpaperRemoval.status,"pending");
+  state=reduce(state,{type:"host",message:message({revision:6,libraryRevision:2,
+    displays:[display({state:"playing",wallpaperId:"library-1"})]})});
+  assert.equal(state.wallpaperRemoval.status,"pending");
+  assert.match(wallpaperDetail(state),/data-wallpaper-action="remove"[^>]*disabled/);
+  // A preview error does not count as a remove failure.
+  state=reduce(state,{type:"host",message:message({revision:7,error:"WALLPAPER_PLAYER_EXITED",
+    libraryRevision:2})});
+  assert.equal(state.wallpaperRemoval.status,"pending");
+  // Timeout keeps the lock but exposes a retry path until a fresh snapshot arrives.
+  state=reduce(state,{type:"wallpaper-remove-timeout",id:"library-1"});
+  assert.equal(state.wallpaperRemoval.status,"timeout");
+  assert.match(wallpaperDetail(state),/data-wallpaper-action="checkRemoval"/);
+  const {library:ignored,...withoutLibrary}=message({revision:8,libraryRevision:2});
+  state=reduce(state,{type:"host",message:withoutLibrary});
+  assert.equal(state.wallpaperRemoval.status,"timeout");
+  state=reduce(state,{type:"host",message:{...withoutLibrary,revision:9,libraryRevision:3,
+    libraryDelta:{fromRevision:2,toRevision:3,upsert:[],remove:["library-1"]}}});
+  assert.equal(state.wallpaperRemoval.status,"removed");
+  assert.deepEqual(state.wallpaper.library,[]);
+  // An explicit removal failure unlocks the button.
+  let failed=reduce(locked,{type:"host",message:message({revision:5,error:"WALLPAPER_FILE_BUSY",libraryRevision:2})});
+  assert.equal(failed.wallpaperRemoval.status,"idle");
+  assert.equal(failed.wallpaperStatus,"error");
 });

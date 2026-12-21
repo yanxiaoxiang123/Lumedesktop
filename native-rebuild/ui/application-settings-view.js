@@ -1,6 +1,6 @@
 import {titlebarBackIcon} from './dom.js';
 import {desktopVersion,pageBanner,DIAGNOSTICS_ENABLED} from './management.js';
-import {LUME_LOGO} from './lume-brand.js';
+import {productIcon, productName} from './lume-brand.js';
 import {settingsRange} from './settings-range.js';
 import {syncSettingsControlBusy} from './settings-frame.js';
 import {localizeChinese} from './localization.js';
@@ -19,7 +19,7 @@ export const text={
     supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
     supportDone:'报告已保存到桌面，文件名为 {file}。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
-    language:'语言',languageLoadError:'繁体中文资源加载失败，请重新选择繁体中文。',languageDescription:'选择 Lume 的显示语言。',
+    language:'语言',languageLoadError:'繁体中文资源加载失败，请重新选择繁体中文。',languageDescription:'选择 Silkdesk 的显示语言。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
     interfaceScaleDescription:'等比例调整管理界面的窗口、文字和控件大小，默认 75%。',
     pauseWhenFullscreen:'其他应用全屏时',pauseWhenFocused:'其他应用获得焦点时',pauseOnBattery:'使用电池供电时',
@@ -28,19 +28,19 @@ export const text={
     perDisplay:'每个屏幕分别判断',allDisplays:'任一屏幕触发时暂停全部屏幕',
     algorithmForeground:'前台应用',algorithmAll:'所有应用',algorithmGrid:'Grid 网格',
     performanceDescription:'设置动态壁纸在全屏应用、系统电源状态和不同屏幕下的播放策略。',
-    autostartLabel:'开机时自动启动 Lume',
-    dataFolder:'用户数据目录',dataFolderDescription:'更改后，完全退出 Lume 再启动即可迁移设置、待办等数据。',
-    dataFolderPending:'完全退出 Lume 再启动后，设置、待办等数据将迁移到：{path}',
+    autostartLabel:'开机时自动启动 Silkdesk',
+    dataFolder:'用户数据目录',dataFolderDescription:'更改后，完全退出 Silkdesk 再启动即可迁移设置、待办等数据。',
+    dataFolderPending:'完全退出 Silkdesk 再启动后，设置、待办等数据将迁移到：{path}',
     dataFolderCancel:'重新选择当前目录可取消迁移。',
     'data-directory-invalid':'请选择有效文件夹，不能选择磁盘根目录或与当前目录互相包含的文件夹。',
     'data-directory-unwritable':'无法写入所选目录，请选择有写入权限的文件夹。',
-    'data-directory-unavailable':'原数据目录暂时不可用，本次使用备用目录。请检查原目录所在的磁盘，完全退出 Lume 后再启动。',
+    'data-directory-unavailable':'原数据目录暂时不可用，本次使用备用目录。请检查原目录所在的磁盘，完全退出 Silkdesk 后再启动。',
     'data-directory-conflict':'目标目录已有同名数据，请选择空文件夹。',
     'data-directory-save':'无法保存目录更改，请重试。',
     'data-move':'数据迁移失败，仍在使用原目录。请重新选择文件夹。',
-    wallpaperFolder:'壁纸保存目录',wallpaperFolderDescription:'下次启动 Lume 后，新导入的壁纸会保存到这里，已有壁纸不会移动。',
+    wallpaperFolder:'壁纸保存目录',wallpaperFolderDescription:'下次启动 Silkdesk 后，新导入的壁纸会保存到这里，已有壁纸不会移动。',
     changeFolder:'更改…',
-    autostartDescription:'登录 Windows 后自动启动 Lume。',version:'版本',
+    autostartDescription:'登录 Windows 后自动启动 Silkdesk。',version:'版本',
     loading:'正在读取设置…',saving:'正在保存…',checking:'正在确认保存结果…',unknown:'暂时无法确认是否保存',recheck:'重新检查',
     copyPath:'复制完整路径',copiedPath:'路径已复制',copyPathError:'复制失败，请选中完整路径后按 Ctrl+C。',
     backToAbout:'返回关于',agreementError:'暂时无法打开用户协议，请重试。',
@@ -51,7 +51,7 @@ export const text={
     performanceError:'性能设置应用失败，请重试。',performanceRollback:'性能设置恢复失败，请重试。',
     startupRollback:'开机启动设置恢复失败，请重试。',
     startupConflict:'检测到其他安装目录或未知启动项，未作更改。',
-    diagnosticDescription:'Lume 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
+    diagnosticDescription:'Silkdesk 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
     diagnosticPrivacy:'运行摘要自动保存在本机，基础报告只含故障摘要、错误码和必要日志；完整模块清单、原始日志与崩溃转储可在本地预览后选择附带。复制或导出后由你决定是否分享，不会自动上传。窗口和运行状态不能证明每个像素都已正确显示。',
     diagnosticSummary:'问题描述（可选）',diagnosticSummaryPlaceholder:'如果愿意，可以补充你看到的现象',
     diagnosticCopy:'复制诊断摘要',diagnosticExport:'导出诊断包',
@@ -73,7 +73,7 @@ export const text={
     supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
     supportDone:'Saved {file} to your desktop.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
-    language:'Language',languageLoadError:'Could not load Traditional Chinese. Select it again to retry.',languageDescription:'Choose the display language for Lume.',
+    language:'Language',languageLoadError:'Could not load Traditional Chinese. Select it again to retry.',languageDescription:'Choose the display language for Silkdesk.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
     interfaceScaleDescription:'Scale the manager window, text and controls together. Default: 75%.',
     pauseWhenFullscreen:'When another app is fullscreen',pauseWhenFocused:'When another app is in focus',pauseOnBattery:'When running on battery',
@@ -82,19 +82,19 @@ export const text={
     perDisplay:'Handle each display separately',allDisplays:'Pause all displays when any display triggers',
     algorithmForeground:'Foreground app',algorithmAll:'All apps',algorithmGrid:'Grid',
     performanceDescription:'Choose how dynamic wallpapers respond to fullscreen apps, system power state and multiple displays.',
-    autostartLabel:'Start Lume with Windows',
-    dataFolder:'User data folder',dataFolderDescription:'After changing the folder, fully quit and restart Lume to move your settings, tasks and related data.',
-    dataFolderPending:'Once you fully quit and restart Lume, your settings, tasks and related data will move to: {path}',
+    autostartLabel:'Start Silkdesk with Windows',
+    dataFolder:'User data folder',dataFolderDescription:'After changing the folder, fully quit and restart Silkdesk to move your settings, tasks and related data.',
+    dataFolderPending:'Once you fully quit and restart Silkdesk, your settings, tasks and related data will move to: {path}',
     dataFolderCancel:'Select the current folder again to cancel the move.',
     'data-directory-invalid':'Choose a valid folder other than a drive root, a parent of the current folder or a folder inside it.',
-    'data-directory-unwritable':'Lume cannot write to this folder. Choose a folder with write access.',
-    'data-directory-unavailable':'Your configured data folder is temporarily unavailable. Lume is using a fallback folder for this session. Check the original drive, then fully quit and restart Lume.',
+    'data-directory-unwritable':'Silkdesk cannot write to this folder. Choose a folder with write access.',
+    'data-directory-unavailable':'Your configured data folder is temporarily unavailable. Silkdesk is using a fallback folder for this session. Check the original drive, then fully quit and restart Silkdesk.',
     'data-directory-conflict':'The destination already contains data with the same name. Choose an empty folder.',
     'data-directory-save':'Could not save the folder change. Please try again.',
-    'data-move':'The move failed. Lume is still using the original folder. Please choose a folder again.',
-    wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'After you restart Lume, new imports will be saved here. Existing wallpapers will stay where they are.',
+    'data-move':'The move failed. Silkdesk is still using the original folder. Please choose a folder again.',
+    wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'After you restart Silkdesk, new imports will be saved here. Existing wallpapers will stay where they are.',
     changeFolder:'Change…',
-    autostartDescription:'Start Lume automatically when you sign in to Windows.',version:'Version',
+    autostartDescription:'Start Silkdesk automatically when you sign in to Windows.',version:'Version',
     loading:'Loading settings…',saving:'Saving…',checking:'Checking the saved settings…',unknown:'Unable to confirm whether your settings were saved.',recheck:'Check again',
     copyPath:'Copy full path',copiedPath:'Path copied',copyPathError:'Copy failed. Select the full path and press Ctrl+C.',
     backToAbout:'Back to About',agreementError:'Could not open the user agreement. Please try again.',
@@ -106,7 +106,7 @@ export const text={
     balancedRollback:'Could not restore the wallpaper playback policy.',performanceError:'Could not apply the performance settings.',
     performanceRollback:'Could not restore the performance settings.',startupRollback:'Could not restore the startup setting.',
     startupConflict:'A startup entry belongs to another installation or is unrecognized. It has not been changed.',
-    diagnosticDescription:'Lume records module health and error states automatically. Add a note only if you want, then copy or export the redacted summary.',
+    diagnosticDescription:'Silkdesk records module health and error states automatically. Add a note only if you want, then copy or export the redacted summary.',
     diagnosticPrivacy:'Runtime summaries are stored locally. The basic report keeps failure summaries, error codes and necessary logs; full module states, raw logs and crash dumps can be attached after local preview. You choose whether to share an export; nothing is uploaded automatically. Window and runtime state cannot prove every pixel is rendered correctly.',
     diagnosticSummary:'Additional description (optional)',diagnosticSummaryPlaceholder:'Add what you saw if you want to provide more context',
     diagnosticCopy:'Copy diagnostic summary',diagnosticExport:'Export diagnostic package',
@@ -120,8 +120,8 @@ export const text={
     diagnosticClearFailed:'Native records could not be cleared. Try again later.',diagnosticClearConfirm:'Clear the issue note and runtime events?',
   },
 };
-Object.assign(text['zh-CN'],{preferences:'启动与偏好',storage:'存储位置',scaleHint:'调整 Lume 窗口、文字和控件的大小。'});
-Object.assign(text.en,{preferences:'Startup and preferences',storage:'Storage locations',scaleHint:'Resize the Lume window, text and controls.'});
+Object.assign(text['zh-CN'],{preferences:'启动与偏好',storage:'存储位置',scaleHint:'调整 Silkdesk 窗口、文字和控件的大小。'});
+Object.assign(text.en,{preferences:'Startup and preferences',storage:'Storage locations',scaleHint:'Resize the Silkdesk window, text and controls.'});
 // The settings copy remains untouched in Simplified Chinese and English.
 export function traditionalCopy() {
   if (!text['zh-TW']) text['zh-TW']=Object.fromEntries(Object.entries(text['zh-CN']).map(([key,value])=>[
@@ -256,7 +256,7 @@ export function applicationSettingsMarkup() {
     <div class="application-settings__diagnostics-evidence" data-diagnostic-evidence></div>
     </div>
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" role="region" tabindex="0" hidden>
-    <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">LumeDesktop</div>
+    <div class="application-settings__brand"><div class="application-settings__logo">${productIcon(128)}</div><div class="application-settings__brand-name">${productName}</div>
     <div class="application-settings__version"><span data-settings-text="version"></span> ${desktopVersion}</div>
     </div>
     <div class="application-settings__copyright">Copyright 2026 LumeDesktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement" aria-controls="settings-agreement" aria-expanded="false"></button></div>

@@ -492,7 +492,7 @@ test("detail escapes untrusted titles and errors instead of injecting markup", (
 test("native wallpaper failures present clear recovery actions in Simplified Chinese", () => {
   const messages={
     WALLPAPER_PLAYER_EXITED:"壁纸播放器意外退出，请点击“应用”重试",
-    WALLPAPER_RUNTIME_FAILED:"壁纸服务异常，请重新启动 Lume",
+    WALLPAPER_RUNTIME_FAILED:"壁纸服务异常，请重新启动 Silkdesk",
     WALLPAPER_BUSY:"正在处理壁纸，请稍候",
     WALLPAPER_SAVE_FAILED:"壁纸设置保存失败，请重试",
     WALLPAPER_MEDIA_IN_USE:"这张壁纸正在使用，请先停止壁纸和预览",

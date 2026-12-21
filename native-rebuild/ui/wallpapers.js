@@ -122,7 +122,7 @@ export function wallpaperError(error) {
   if (!error) return "";
   const messages={
     "WALLPAPER_PLAYER_EXITED":t("壁纸播放器意外退出，请点击“应用”重试",'The wallpaper player exited unexpectedly. Click "Apply" to try again.'),
-    "WALLPAPER_RUNTIME_FAILED":t("壁纸服务异常，请重新启动 Lume","The wallpaper service failed. Restart Lume."),
+    "WALLPAPER_RUNTIME_FAILED":t("壁纸服务异常，请重新启动 Silkdesk","The wallpaper service failed. Restart Silkdesk."),
     "WALLPAPER_BUSY":t("正在处理壁纸，请稍候","Processing wallpaper. Please wait."),
     "WALLPAPER_SAVE_FAILED":t("壁纸设置保存失败，请重试","Could not save wallpaper settings. Please try again."),
     "WALLPAPER_MEDIA_IN_USE":t("这张壁纸正在使用，请先停止壁纸和预览","This wallpaper is in use. Stop wallpaper playback and its preview first."),

@@ -23,7 +23,9 @@ if(WIN32 AND MSVC AND LUME_NOTIFICATION_IDENTITY)
   string(REPLACE "\\" "\\\\" LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON}")
   string(REPLACE "\"" "\\\"" LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON}")
   set(LUME_NOTIFICATION_IDENTITY_APP_ID "LumeShell")
-  set(LUME_NOTIFICATION_IDENTITY_VERSION "${PROJECT_VERSION}.0")
+  # MSIX upgrades require increasing versions for the same package identity.
+  # The renamed identity must supersede Lume's 1.1.7.0 and prior Silkdesk installs.
+  set(LUME_NOTIFICATION_IDENTITY_VERSION "1.1.8.1")
   # An unchanged, already signed sparse identity can be reused for an unsigned
   # local installer. This is separate from all product/installer version fields.
   set(LUME_NOTIFICATION_IDENTITY_REUSE_VERSION "" CACHE STRING "Validated signed identity version reused by the packaging script")

@@ -24,8 +24,8 @@ foreach ($gpu in Get-CimInstance Win32_VideoController) { Say ("显卡: $($gpu.N
 if (-not $InstallDir) {
     foreach ($root in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall') {
         $hit = Get-ChildItem $root -ErrorAction SilentlyContinue | Get-ItemProperty -ErrorAction SilentlyContinue |
-            Where-Object { $_.DisplayName -like 'Lume*' -and $_.InstallLocation } | Select-Object -First 1
-        if ($hit) { $InstallDir = $hit.InstallLocation.TrimEnd('\'); Say ("Lume 版本: $($hit.DisplayVersion)"); break }
+            Where-Object { $_.DisplayName -match '^(Silkdesk|Lume)(?:\s|$)' -and $_.InstallLocation } | Select-Object -First 1
+        if ($hit) { $InstallDir = $hit.InstallLocation.TrimEnd('\'); Say ("$($hit.DisplayName) 版本: $($hit.DisplayVersion)"); break }
     }
 }
 if (-not $InstallDir) { $InstallDir = 'D:\lume' }

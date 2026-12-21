@@ -2,7 +2,7 @@ import { modules, widgets, localizedItem } from "./catalog.js";
 import { escapeHTML as h } from "./dom.js";
 import { t } from "./localization.js";
 
-export const desktopVersion = "1.1.7";
+export const desktopVersion = "0.0.6";
 // Keep recording opt-in at build time. The support page and its native
 // self-check are independent of the event recorder.
 export const DIAGNOSTICS_ENABLED = false;

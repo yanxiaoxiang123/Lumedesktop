@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import {DIAGNOSTICS_ENABLED} from '../diagnostics.js';
+import {desktopVersion} from '../management.js';
 
 const {chromium}=createRequire(import.meta.url)(path.resolve(process.argv[2]));
 const ui=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -406,7 +407,7 @@ try {
       harness.navigate('about');
     });
     assert.equal(await page.locator('[data-settings-panel="about"] [data-settings-action],[data-support-action="open-help"]').count(),0);
-    assert.match(await page.locator('.application-settings__version').textContent(),/1\.1\.7/);
+    assert.equal(await page.locator('.application-settings__version').textContent(),`Version ${desktopVersion}`);
     await page.close();
   }
   assert.deepEqual(errors,[]);

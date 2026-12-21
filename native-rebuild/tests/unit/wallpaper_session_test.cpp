@@ -147,8 +147,15 @@ struct ReadGate {
         if(operation.hEvent){CloseHandle(operation.hEvent);operation.hEvent=nullptr;}
     }
 };
+using PerformanceSettings=lume::application_settings::Preferences::PerformanceSettings;
+PerformanceSettings FullscreenPolicy(bool pause) {
+    PerformanceSettings policy;
+    policy.fullscreenBehavior=pause?"pause":"ignore";
+    return policy;
+}
 lume::shell::WallpaperSessionOptions ImportOptions(const fs::path& root) {
     lume::shell::WallpaperSessionOptions options;
+    options.performanceSettings=FullscreenPolicy(false);
     options.root=root.u8string();
     options.executable=(root/"not-a-player.exe").wstring();
     options.verification=true;
@@ -438,38 +445,42 @@ void ShutdownImport(const fs::path& base) {
     invalid.HandleDroppedFiles({source.wstring()});
     Expect(!invalid.HasWork()&&invalid.State().empty(),"unrestored session cannot write imported files");
 }
-bool SetBalanced(Session& session,bool enabled) {
-    auto result=std::async(std::launch::async,[&]{return session.SetBalancedMode(enabled);});
+bool ApplyPerformancePolicy(Session& session,const PerformanceSettings& policy) {
+    auto result=std::async(std::launch::async,[&]{return session.SetPerformanceSettings(policy);});
     const bool finished=Wait([&]{return result.wait_for(std::chrono::milliseconds(0))==std::future_status::ready;},10000);
-    Expect(finished,"background settings worker receives a bounded mode result");
+    Expect(finished,"background settings worker receives a bounded policy result");
     return result.get();
 }
-void BalancedPreferences(const fs::path& base) {
-    ImportFixture fixture(base,false);
-    Expect(!SetBalanced(fixture.session,true),"unrestored session rejects mode changes");
-    fixture.Start();
-    for(bool manual:{false,true}) {
-        lume::ui::WallpaperPageCommand command;command.action=Action::PauseFullscreen;command.flag=manual;
+bool SetFullscreenPolicy(Session& session,bool pause) { return ApplyPerformancePolicy(session,FullscreenPolicy(pause)); }
+void PerformancePreferences(const fs::path& base) {
+    for(bool legacy:{false,true}) {
+        ImportFixture fixture(base/(legacy?"legacy-on":"legacy-off"),false);
+        Expect(!SetFullscreenPolicy(fixture.session,true),"unrestored session rejects policy changes");
+        lume::wallpaper::PlaybackPreferences preferences;
+        preferences.pauseFullscreen=legacy;
+        std::string saved;
+        Expect(lume::wallpaper::EncodePlaybackPreferences(preferences,saved),"encode the legacy preference fixture");
+        Write(fixture.root/"preferences.json",saved);
+        fixture.Start();
+        lume::ui::WallpaperPageCommand command;command.action=Action::PauseFullscreen;command.flag=!legacy;
         fixture.session.HandlePage(command);fixture.Idle();
-        const auto saved=Read(fixture.root/"preferences.json");
-        for(bool enabled:{true,true,false,false}) {
-            Expect(SetBalanced(fixture.session,enabled),"idle actor confirms repeated balanced changes");
-            Expect(State(fixture.session)["pauseFullscreen"]==manual&&
-                Read(fixture.root/"preferences.json")==saved,
-                "balanced mode never overwrites the independent persisted fullscreen option");
+        for(bool pause:{true,true,false,false}) {
+            Expect(SetFullscreenPolicy(fixture.session,pause),"idle actor confirms repeated changes and no-ops");
+            Expect(State(fixture.session)["pauseFullscreen"]==legacy&&Read(fixture.root/"preferences.json")==saved,
+                "performance settings and the legacy page command do not rewrite playback preferences");
         }
+        fixture.session.Shutdown();
+        Expect(!SetFullscreenPolicy(fixture.session,true)&&!SetFullscreenPolicy(fixture.session,false),
+            "shutdown rejects even an idempotent policy request");
     }
-    fixture.session.Shutdown();
-    Expect(!SetBalanced(fixture.session,true)&&!SetBalanced(fixture.session,false),
-        "shutdown rejects even an idempotent mode request");
 }
-void BalancedDuringRestore(const fs::path& base) {
+void PolicyDuringRestore(const fs::path& base) {
     ImportFixture fixture(base,false);
     Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
     ReadGate startup(fixture.root/"library.json");
     Expect(fixture.session.Restore(),"start blocked restore for balanced mode");
     Expect(Wait([&]{return startup.Blocked();}),"restore blocks before queued mode work");
-    auto result=std::async(std::launch::async,[&]{return fixture.session.SetBalancedMode(true);});
+    auto result=std::async(std::launch::async,[&]{return fixture.session.SetPerformanceSettings(FullscreenPolicy(true));});
     Pump(40);
     const bool waiting=result.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready;
     startup.Release();
@@ -477,24 +488,24 @@ void BalancedDuringRestore(const fs::path& base) {
     Expect(Wait([&]{return result.wait_for(std::chrono::milliseconds(0))==std::future_status::ready;})&&result.get(),
         "queued mode change returns its real result after restore");
 }
-void BalancedConfirmedRestore(const fs::path& base) {
+void PolicyConfirmedRestore(const fs::path& base) {
     for(const bool initial:{false,true}) {
         const auto root=base/(initial?"enabled":"disabled");
         fs::create_directories(root);
         Write(root/"library.json",R"({"version":1,"items":[]})");
-        auto options=ImportOptions(root);options.balancedMode=initial;
+        auto options=ImportOptions(root);options.performanceSettings=FullscreenPolicy(initial);
         Session session(GetModuleHandleW(nullptr),options,[](const auto&){});
         ReadGate startup(root/"library.json");
         Expect(session.Restore(),"start confirmed-policy fixture");
         Expect(Wait([&]{return startup.Blocked();}),"actor confirms the policy before blocking on library I/O");
-        auto result=std::async(std::launch::async,[&]{return session.SetBalancedMode(initial);});
+        auto result=std::async(std::launch::async,[&]{return session.SetPerformanceSettings(FullscreenPolicy(initial));});
         const bool finished=Wait([&]{return result.wait_for(std::chrono::milliseconds(0))==std::future_status::ready;},2500);
         startup.Release();
         const bool applied=result.get();
         Expect(finished&&applied,"already confirmed policy must not expire behind slow restore I/O");
     }
 }
-void BalancedConfirmedFullQueue(const fs::path& base) {
+void PolicyConfirmedFullQueue(const fs::path& base) {
     ImportFixture fixture(base,false);
     Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
     ReadGate startup(fixture.root/"library.json");
@@ -502,20 +513,20 @@ void BalancedConfirmedFullQueue(const fs::path& base) {
     Expect(Wait([&]{return startup.Blocked();}),"actor confirms its default before the queue fills");
     lume::ui::WallpaperPageCommand snapshot;snapshot.action=Action::Snapshot;
     for(unsigned i=0;i<64;++i)fixture.session.HandlePage(snapshot);
-    const bool unchanged=SetBalanced(fixture.session,false);
-    const bool changed=SetBalanced(fixture.session,true);
+    const bool unchanged=SetFullscreenPolicy(fixture.session,false);
+    const bool changed=SetFullscreenPolicy(fixture.session,true);
     startup.Release();fixture.Idle();
     Expect(unchanged&&!changed,"full page queue permits confirmed no-op but still rejects a real policy change");
 }
-void BalancedRequestOrder(const fs::path& base) {
+void PolicyRequestOrder(const fs::path& base) {
     ImportFixture fixture(base,false);
     Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
     ReadGate startup(fixture.root/"library.json");
     Expect(fixture.session.Restore(),"start blocked actor for policy request ordering");
     Expect(Wait([&]{return startup.Blocked();}),"actor confirms the disabled baseline");
-    auto change=std::async(std::launch::async,[&]{return fixture.session.SetBalancedMode(true);});
+    auto change=std::async(std::launch::async,[&]{return fixture.session.SetPerformanceSettings(FullscreenPolicy(true));});
     Pump(40);
-    auto previous=std::async(std::launch::async,[&]{return fixture.session.SetBalancedMode(false);});
+    auto previous=std::async(std::launch::async,[&]{return fixture.session.SetPerformanceSettings(FullscreenPolicy(false));});
     Pump(40);
     const bool bothPending=change.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready&&
         previous.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready;
@@ -525,7 +536,7 @@ void BalancedRequestOrder(const fs::path& base) {
     const bool changed=change.get(),restored=previous.get();
     Expect(bothPending&&changed&&restored,"confirmed value cannot bypass an earlier outstanding opposite request");
 }
-void BalancedTimeout(const fs::path& base) {
+void PolicyTimeout(const fs::path& base) {
     ImportFixture fixture(base,false);
     Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
     const auto source=fixture.Source("preserved.jpg");
@@ -533,7 +544,7 @@ void BalancedTimeout(const fs::path& base) {
     Expect(fixture.session.Restore(),"start gated restore for timeout");
     Expect(Wait([&]{return startup.Blocked();}),"actor is held before mode dispatch");
     fixture.session.HandleDroppedFiles({source.wstring()});
-    auto result=std::async(std::launch::async,[&]{return fixture.session.SetBalancedMode(true);});
+    auto result=std::async(std::launch::async,[&]{return fixture.session.SetPerformanceSettings(FullscreenPolicy(true));});
     const auto before=GetTickCount64();
     const bool finished=Wait([&]{return result.wait_for(std::chrono::milliseconds(0))==std::future_status::ready;},4000);
     startup.Release();
@@ -541,15 +552,15 @@ void BalancedTimeout(const fs::path& base) {
     Expect(GetTickCount64()-before<4000,"pending mode timeout is bounded");
     fixture.Idle();
     Expect(fixture.Persisted().size()==1,"mode cancellation cannot clear earlier wallpaper jobs");
-    Expect(SetBalanced(fixture.session,false),"actor remains usable after mode timeout");
+    Expect(SetFullscreenPolicy(fixture.session,false),"actor remains usable after mode timeout");
 }
-void BalancedShutdown(const fs::path& base) {
+void PolicyShutdown(const fs::path& base) {
     ImportFixture fixture(base,false);
     Write(fixture.root/"library.json",R"({"version":1,"items":[]})");
     ReadGate startup(fixture.root/"library.json");
     Expect(fixture.session.Restore(),"start gated restore for shutdown");
     Expect(Wait([&]{return startup.Blocked();}),"actor is held before shutdown");
-    auto result=std::async(std::launch::async,[&]{return fixture.session.SetBalancedMode(true);});
+    auto result=std::async(std::launch::async,[&]{return fixture.session.SetPerformanceSettings(FullscreenPolicy(true));});
     Pump(40);
     bool cancelledBeforeRelease=false;
     std::thread release([&]{
@@ -561,6 +572,7 @@ void BalancedShutdown(const fs::path& base) {
     Expect(cancelledBeforeRelease&&!result.get(),"shutdown promptly cancels unexecuted mode work even during restore");
     Expect(!fixture.session.HasWork(),"mode shutdown leaves no queued ownership");
 }
+void WriteNativeBitmap(const fs::path& source);
 struct PlaybackFixture {
     fs::path root,media;
     std::uint64_t display=0;
@@ -568,12 +580,14 @@ struct PlaybackFixture {
     HWND parent=CreateWindowExW(0,L"STATIC",L"Balanced session verification",
         WS_POPUP,-30000,-30000,320,180,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     std::unique_ptr<Session> session;
-    explicit PlaybackFixture(const fs::path& base,bool balanced,const char* extension=".mp4",bool initiallyPaused=true)
+    explicit PlaybackFixture(const fs::path& base,PerformanceSettings policy=FullscreenPolicy(false),
+                             bool initiallyPaused=true,std::function<bool(std::uint64_t)> fullscreen={},
+                             Session::Notify notify={},bool staticImage=false)
         :root(base/"library") {
         Expect(parent!=nullptr,"create an owned playback verification parent");
         fs::create_directories(base);
-        const auto source=base/(std::string("source")+extension);
-        Write(source,"Controlled session media");
+        const auto source=base/(staticImage?"source.bmp":"source.mp4");
+        if(staticImage)WriteNativeBitmap(source);else Write(source,"Controlled session media");
         lume::wallpaper::Library library(root.u8string());
         Expect(library.Load().ok,"load isolated playback library");
         const auto imported=library.ImportLocal(source.u8string());
@@ -593,9 +607,10 @@ struct PlaybackFixture {
         const auto stub=fs::path(std::wstring(executable.data(),size)).parent_path()/"lume-mpv-process-controller-test.exe";
         Expect(fs::is_regular_file(stub),"build the sibling mpv controller test to supply the existing IPC stub");
         auto options=ImportOptions(root);options.executable=stub.wstring();
-        options.verificationParent=parent;options.balancedMode=balanced;
+        options.verificationParent=parent;options.performanceSettings=std::move(policy);
+        options.verificationFullscreen=std::move(fullscreen);
         options.verificationForegroundApplication=[this]{return foregroundApplication.load();};
-        session=std::make_unique<Session>(GetModuleHandleW(nullptr),options,[](const auto&){});
+        session=std::make_unique<Session>(GetModuleHandleW(nullptr),options,std::move(notify));
     }
     ~PlaybackFixture() {
         if(session)session->Shutdown();
@@ -624,11 +639,7 @@ struct PlaybackFixture {
         std::ifstream source(fs::path(media.wstring()+L".state.json"));
         return Json::parse(source,nullptr,false);
     }
-    bool Filtered()const {
-        const auto state=Player();
-        return state.is_object()&&state["vf"].size()==2&&state["vf"][1]["label"]=="lume-balanced";
-    }
-    std::size_t ModeCommands()const {
+    std::size_t SamplingCommands()const {
         std::ifstream source(media.parent_path()/"commands.jsonl");
         std::string line;std::size_t count=0;
         while(std::getline(source,line)) {
@@ -638,35 +649,76 @@ struct PlaybackFixture {
         return count;
     }
 };
-void BalancedPlayback(const fs::path& base) {
-    PlaybackFixture fixture(base,true);
-    Expect(fixture.session->Restore(),"restore initially balanced playback");
+void ActorReentrantSnapshot(const fs::path& base) {
+    Session* session=nullptr;
+    std::atomic<bool> armed{false};
+    std::uint64_t baseline=0;
+    bool initialFullDelivered=false;
+    std::promise<std::wstring> snapshot;
+    auto result=snapshot.get_future();
+    PlaybackFixture fixture(base,FullscreenPolicy(true),true,[&](std::uint64_t) {
+        if(armed.load()&&Json::parse(session->DiagnosticState()).value("libraryRevision",std::uint64_t{})>baseline&&
+            armed.exchange(false))snapshot.set_value(session->State());
+        return false;
+    },[&](const std::wstring& update) {
+        if(update.find(L"\"library\":")!=std::wstring::npos)initialFullDelivered=true;
+    });
+    const auto removable=base/"removable.jpg";
+    Write(removable,"removable fixture");
+    lume::wallpaper::Library library(fixture.root.u8string());
+    Expect(library.Load().ok,"load isolated library for reentrant snapshot");
+    const auto item=library.ImportLocal(removable.u8string());
+    Expect(item.ok,"import a second wallpaper to remove without disturbing playback");
+    session=fixture.session.get();
+    Expect(session->Restore(),"start the isolated playback actor");
     fixture.Ready();
-    Expect(fixture.Filtered(),"initial restored settings reach MPV before playback");
+    RequestLibrarySnapshot(*session);
+    Expect(Wait([&]{return initialFullDelivered;}),"deliver the full library before the removal so it must publish a delta");
+    baseline=State(*session).value("libraryRevision",std::uint64_t{});
+    armed=true;
+    lume::ui::WallpaperPageCommand remove;remove.action=Action::Remove;remove.id=item.id;
+    session->HandlePage(remove);
+    // Do not call State() on the test thread while the actor is preparing the
+    // delta. The first reader of the stale full snapshot must be the callback.
+    const auto returned=Wait([&]{return result.wait_for(std::chrono::milliseconds(0))==std::future_status::ready;},5000);
+    if(!returned) session->SetManagerActive(false); // Unblock an old implementation before joining it.
+    Expect(returned,"actor callback can read a stale full library without waiting for itself");
+    const auto ready=Json::parse(result.get());
+    Expect(ready.value("libraryRevision",std::uint64_t{})==baseline+1&&ready["library"].size()==1&&
+           ready["library"][0]["id"]!=item.id,"actor callback receives the new complete library, not just metadata");
+}
+void PerformancePlayback(const fs::path& base) {
+    PlaybackFixture fixture(base,FullscreenPolicy(true),false,[](std::uint64_t){return true;});
+    Expect(fixture.session->Restore(),"restore playback with fullscreen pausing enabled");
+    fixture.Ready();
+    const auto player=fixture.PlayerPid();
+    Expect(player!=0&&Screen(State(*fixture.session),fixture.display)["autoPaused"]==true,
+        "the restored policy pauses the first player without setting a manual pause");
     const auto arguments=Json::parse(Read(fixture.media.parent_path()/"arguments.json"));
-    for(const auto* option:{"--vf-add=@lume-balanced:fps=30","--scale=bilinear",
-        "--cscale=bilinear","--dscale=bilinear","--tscale=linear"})
-        Expect(std::find(arguments.begin(),arguments.end(),option)!=arguments.end(),
-            "first player starts with all original balanced launch options");
-    auto preferences=Read(fixture.root/"preferences.json");
-    for(bool enabled:{true,false,false,true,false}) {
-        Expect(SetBalanced(*fixture.session,enabled)&&fixture.Filtered()==enabled,
-            "background worker mode result agrees with real IPC state");
+    Expect(std::find(arguments.begin(),arguments.end(),"--vf-add=@lume-balanced:fps=30")==arguments.end(),
+        "fullscreen policy does not request legacy frame-rate filtering");
+    const auto preferences=Read(fixture.root/"preferences.json");
+    for(bool pause:{true,false,false,true,false}) {
+        Expect(SetFullscreenPolicy(*fixture.session,pause),"actor accepts the fullscreen policy");
+        fixture.Ready(pause);
         const auto state=fixture.Player();
-        Expect(state["pause"]==true&&state["properties"]["volume"]==23&&
-            state["properties"]["panscan"]==0.0&&state["vf"][0]["label"]=="fixture-other",
-            "session mode preserves pause, volume, fit and unrelated filters");
+        Expect(fixture.PlayerPid()==player&&state["pause"]==pause&&state["properties"]["volume"]==23&&
+            state["properties"]["panscan"]==0.0&&state["vf"].size()==1&&state["vf"][0]["label"]=="fixture-other",
+            "automatic pause changes in place, preserving volume, fit and unrelated filters");
         Expect(State(*fixture.session)["pauseFullscreen"]==true&&
-            Read(fixture.root/"preferences.json")==preferences,"runtime mode preserves manual fullscreen preference");
+            Read(fixture.root/"preferences.json")==preferences,"policy changes do not write playback preferences");
     }
-    const auto failure=fs::path(fixture.media.wstring()+L".reject-command.json");
-    Write(failure,Json::array({"set","tscale","linear"}).dump());
-    Expect(!SetBalanced(*fixture.session,true)&&!fixture.Filtered(),
-        "session reports a failed MPV transaction without changing its mode");
-    Expect(SetBalanced(*fixture.session,true)&&fixture.Filtered(),"failed session mode can be retried");
+    lume::ui::WallpaperPageCommand command;command.action=Action::Pause;command.display=fixture.display;
+    fixture.session->HandlePage(command);fixture.Ready();
+    Expect(SetFullscreenPolicy(*fixture.session,true)&&SetFullscreenPolicy(*fixture.session,false),"change policy with manual pause set");
+    fixture.Ready();
+    Expect(fixture.PlayerPid()==player&&fixture.Player()["pause"]==true&&
+           Screen(State(*fixture.session),fixture.display)["autoPaused"]==false&&fixture.SamplingCommands()==0,
+        "removing automatic pause leaves the user's manual pause and rendering settings intact");
 }
 void ForegroundApplicationPausesVideoInPlace(const fs::path& base) {
-    PlaybackFixture fixture(base,true,".mp4",false);
+    auto policy=FullscreenPolicy(false);policy.focusBehavior="pause";
+    PlaybackFixture fixture(base,policy,false);
     Expect(fixture.session->Restore(),"restore video for foreground-app resource policy");
     fixture.Ready(false);
     const auto playerPid=fixture.PlayerPid();
@@ -675,7 +727,7 @@ void ForegroundApplicationPausesVideoInPlace(const fs::path& base) {
     Expect(player.value!=nullptr,"open the foreground-policy video player process");
     fixture.foregroundApplication=true;
     Expect(Wait([&]{return fixture.Player().value("pause",false);},5000),
-        "balanced mode pauses video as soon as another application is foreground");
+        "focus policy pauses video as soon as another application is foreground");
     Expect(Wait([&]{return WaitForSingleObject(player.value,0)==WAIT_TIMEOUT&&
         fixture.PlayerRunning()&&fixture.PlayerPid()==playerPid;},5000),
         "balanced foreground pause keeps the same wallpaper player and its last frame attached");
@@ -689,15 +741,16 @@ void ForegroundApplicationPausesVideoInPlace(const fs::path& base) {
     },5000),"returning to the desktop resumes the same wallpaper player and timeline");
 }
 void ForegroundApplicationPolicyCanBeDisabled(const fs::path& base) {
-    PlaybackFixture fixture(base,false,".mp4",false);
-    Expect(fixture.session->Restore(),"restore video with balanced mode disabled");
+    PlaybackFixture fixture(base,FullscreenPolicy(false),false);
+    Expect(fixture.session->Restore(),"restore video with focus pausing disabled");
     fixture.Ready(false);
     fixture.foregroundApplication=true;Pump(2500);
     Expect(fixture.PlayerRunning()&&!fixture.Player().value("pause",true),
         "disabling balanced mode keeps video playback running for foreground apps");
 }
 void EarlyResumePlayback(const fs::path& base) {
-    PlaybackFixture fixture(base,false);
+    auto policy=FullscreenPolicy(false);policy.restartAfterLockScreen=true;
+    PlaybackFixture fixture(base,policy);
     const auto restoredAt=GetTickCount64();
     Expect(fixture.session->Restore(),"restore the early-resume playback gate");
     fixture.Ready();
@@ -757,43 +810,36 @@ void EarlyResumePlayback(const fs::path& base) {
         "early-resume gate releases every owned embedded child and container");
 }
 void FailedStaticSwitchKeepsSessionPlaying(const fs::path& base) {
-    PlaybackFixture fixture(base,true,".webp");
+    PlaybackFixture fixture(base,FullscreenPolicy(false),true,{},{},true);
     const auto sourceVideo=base/"next.mp4";
     Write(sourceVideo,"video fixture");
     lume::wallpaper::Library library(fixture.root.u8string());
     Expect(library.Load().ok,"load isolated switch library");
     const auto importedVideo=library.ImportLocal(sourceVideo.u8string());
     Expect(importedVideo.ok,"import the next video switch fixture");
-    const auto displays=lume::platform::windows::EnumerateMpvDisplays();
-    const auto reject=fs::path(fs::u8path(importedVideo.path).wstring()+L".reject-command.json");
-    Write(reject,Json::array({"vf","add","@lume-balanced:fps=30"}).dump());
+    const auto reject=fs::path(fs::u8path(importedVideo.path).wstring()+L".reject-load");
+    Write(reject,"reject the candidate's first loadfile command");
     Expect(fixture.session->Restore(),"restore the static switch session");
     fixture.Ready();
-    const auto initial=State(*fixture.session);
-    const auto previous=Screen(initial,displays.front().id);
+    const auto previous=Screen(State(*fixture.session),fixture.display);
+    const auto nativeHost=GetWindow(fixture.parent,GW_CHILD);
+    Expect(nativeHost&&fixture.PlayerPid()==0,"the previous image has a native host and no MPV child");
     const auto preferences=Read(fixture.root/"preferences.json");
     lume::ui::WallpaperPageCommand apply;
-    apply.action=Action::Apply;apply.id=importedVideo.id;apply.display=displays.front().id;
+    apply.action=Action::Apply;apply.id=importedVideo.id;apply.display=fixture.display;
     fixture.session->HandlePage(apply);
     Expect(Wait([&] {
-        return State(*fixture.session).value("revision",std::uint64_t{0})>
-            initial.value("revision",std::uint64_t{0});
-    },5000),"rejected video switch publishes a terminal snapshot");
-    const auto state=State(*fixture.session);
-    Expect(state.value("error",std::string{})=="MPV_COMMAND_REJECTED",
-        "rejected video switch publishes its original playback error");
-    const auto screen=Screen(state,displays.front().id);
+        return State(*fixture.session).value("error",std::string{})=="MPV_COMMAND_REJECTED";
+    },5000),"rejected video switch publishes its original playback error");
+    const auto screen=Screen(State(*fixture.session),fixture.display);
     Expect(screen["wallpaperId"]==previous["wallpaperId"]&&screen["state"]=="paused",
         "failed video switch keeps the previous static wallpaper and pause state");
     Expect(screen["error"]=="","candidate playback rejection does not replace the retained display's healthy status");
     Expect(Read(fixture.root/"preferences.json")==preferences,
         "failed video switch does not persist an unconfirmed wallpaper");
-    Expect(Wait([&] {
-        const auto player=fixture.Player();
-        return player.is_object()&&player.value("running",false)&&player["pause"]==true&&
-            player["properties"]["volume"]==23&&player["properties"]["panscan"]==0.0;
-    }),
-        "production session leaves the recovered player alive with all previous options");
+    Expect(!fs::exists(reject)&&GetWindow(fixture.parent,GW_CHILD)==nativeHost&&IsWindow(nativeHost)&&
+           fixture.PlayerPid()==0&&screen["fit"]=="contain"&&screen["volume"]==23,
+        "failed candidate is gone and the original native host retains its fit and volume settings");
 }
 void WriteNativeBitmap(const fs::path& source) {
     BITMAPFILEHEADER file{};
@@ -893,40 +939,44 @@ void NativeStaticWithoutPlayer(const fs::path& base,bool official) {
     } catch(...) {DestroyWindow(parent);throw;}
     DestroyWindow(parent);
 }
-void BalancedPlaybackTimeout(const fs::path& base) {
-    PlaybackFixture fixture(base,false);
+void PerformancePlaybackTimeout(const fs::path& base) {
+    std::atomic<unsigned> coverageChecks{0};
+    PlaybackFixture fixture(base,FullscreenPolicy(false),false,[&](std::uint64_t){++coverageChecks;return true;});
     ReadGate startup(fixture.root/"library.json");
     Expect(fixture.session->Restore(),"start a gated restored player");
     Expect(Wait([&]{return startup.Blocked();}),"startup is held before the first frame");
-    auto result=std::async(std::launch::async,[&]{return fixture.session->SetBalancedMode(true);});
+    auto result=std::async(std::launch::async,[&]{return fixture.session->SetPerformanceSettings(FullscreenPolicy(true));});
     const bool finished=Wait([&]{return result.wait_for(std::chrono::milliseconds(0))==std::future_status::ready;},4000);
     startup.Release();
-    Expect(finished&&!result.get(),"blocked startup mode request expires");
+    Expect(finished&&!result.get(),"blocked startup policy request expires");
+    fixture.Ready(false);
+    RequestLibrarySnapshot(*fixture.session);
+    Expect(Wait([&]{return State(*fixture.session).contains("library");}),"a later page command runs after the expired job");
+    Expect(coverageChecks==0&&fixture.Player()["pause"]==false,"expired policy is never applied after startup unblocks");
+    Expect(SetFullscreenPolicy(*fixture.session,true),"a fresh policy request can still be applied");
     fixture.Ready();
-    Expect(SetBalanced(*fixture.session,false),"subsequent request is an actor queue barrier");
-    Expect(!fixture.Filtered()&&fixture.ModeCommands()==0,
-        "expired mode job sends no late filter or sampler commands after restore");
+    Expect(coverageChecks>0&&fixture.Player()["pause"]==true,"the fresh request alone pauses the player");
 }
-void BalancedPlaybackShutdown(const fs::path& base) {
-    PlaybackFixture fixture(base,false);
-    Expect(fixture.session->Restore(),"start playback before in-flight mode shutdown");
-    fixture.Ready();
-    Write(fixture.media.parent_path()/"delay-balanced","200");
-    auto result=std::async(std::launch::async,[&]{return fixture.session->SetBalancedMode(true);});
-    const bool entered=Wait([&]{return fs::is_regular_file(fixture.media.parent_path()/"balanced-entered");});
+void PerformancePlaybackShutdown(const fs::path& base) {
+    PlaybackFixture fixture(base,FullscreenPolicy(false),false,[](std::uint64_t){return true;});
+    Expect(fixture.session->Restore(),"start playback before in-flight pause reconciliation");
+    fixture.Ready(false);
+    Write(fixture.media.parent_path()/"delay-pause","delay automatic pause acknowledgement");
+    auto result=std::async(std::launch::async,[&]{return fixture.session->SetPerformanceSettings(FullscreenPolicy(true));});
+    const bool entered=Wait([&]{return fs::is_regular_file(fixture.media.parent_path()/"pause-entered");});
     fixture.session->Shutdown();
-    Expect(entered&&!result.get(),"shutdown interrupts a genuinely running MPV mode transaction");
-    Expect(!fixture.Filtered()&&GetWindow(fixture.parent,GW_CHILD)==nullptr&&!fixture.session->HasWork(),
-        "shutdown returns only after rollback and owned-player cleanup");
+    Expect(entered&&result.get(),"policy commits before its automatic playback pause is reconciled");
+    Expect(GetWindow(fixture.parent,GW_CHILD)==nullptr&&!fixture.session->HasWork(),
+        "shutdown cancels the in-flight player wait and releases all owned windows");
 }
-void BalancedDuringImport(const fs::path& base) {
+void PolicyDuringImport(const fs::path& base) {
     ImportFixture fixture(base);
     const auto source=fixture.Source("blocked.jpg");
     ReadGate read(source);
     fixture.session.HandleDroppedFiles({source.wstring()});
     Expect(Wait([&]{return read.Blocked();}),"network worker is occupied by real import I/O");
     const auto before=GetTickCount64();
-    const auto applied=SetBalanced(fixture.session,true);
+    const auto applied=SetFullscreenPolicy(fixture.session,true);
     const auto elapsed=GetTickCount64()-before;
     const auto state=State(fixture.session);
     read.Release();fixture.Idle();
@@ -1142,10 +1192,29 @@ int main(int argc,char** argv) {
         fs::remove_all(base);
         return failures?1:0;
     }
+    if(argc==2&&std::string_view(argv[1])=="--actor-snapshot-only") {
+        run("actor-reentrant-snapshot",ActorReentrantSnapshot);
+        fs::remove_all(base);
+        return failures?1:0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--sign-in-frame-cleanup-only") {
         run("sign-in-frame-cleanup",SignInFrameCleanup);
         Expect(fs::weakly_canonical(base).parent_path()==fs::weakly_canonical(fixtureRoot),
             "fixture cleanup remains inside this test's explicitly owned root");
+        fs::remove_all(base);
+        return failures?1:0;
+    }
+    if(argc==2&&std::string_view(argv[1])=="--policy-only") {
+        run("performance-preferences",PerformancePreferences);
+        run("policy-during-restore",PolicyDuringRestore);
+        run("policy-confirmed-restore",PolicyConfirmedRestore);
+        run("policy-confirmed-full-queue",PolicyConfirmedFullQueue);
+        run("policy-request-order",PolicyRequestOrder);
+        run("policy-timeout",PolicyTimeout);
+        run("policy-shutdown",PolicyShutdown);
+        run("performance-playback-timeout",PerformancePlaybackTimeout);
+        run("performance-playback-shutdown",PerformancePlaybackShutdown);
+        run("policy-during-import",PolicyDuringImport);
         fs::remove_all(base);
         return failures?1:0;
     }
@@ -1159,6 +1228,7 @@ int main(int argc,char** argv) {
         run("session-lifecycle",SessionLifecycle);
         run("manager-page-snapshot",ManagerPageSnapshotLifecycle);
         run("incremental-library-updates",IncrementalLibraryUpdates);
+        run("actor-reentrant-snapshot",ActorReentrantSnapshot);
         run("reliable-end-preview",ReliableEndPreviewFullQueue);
         run("desktop-coverage",DesktopCoverage);
         run("sign-in-frame-cleanup",SignInFrameCleanup);
@@ -1178,23 +1248,23 @@ int main(int argc,char** argv) {
         fs::remove_all(base);
         return failures?1:0;
     }
-    run("balanced-preferences",BalancedPreferences);
-    run("balanced-during-restore",BalancedDuringRestore);
-    run("balanced-confirmed-restore",BalancedConfirmedRestore);
-    run("balanced-confirmed-full-queue",BalancedConfirmedFullQueue);
-    run("balanced-request-order",BalancedRequestOrder);
-    run("balanced-timeout",BalancedTimeout);
-    run("balanced-shutdown",BalancedShutdown);
-    run("balanced-playback",BalancedPlayback);
+    run("performance-preferences",PerformancePreferences);
+    run("policy-during-restore",PolicyDuringRestore);
+    run("policy-confirmed-restore",PolicyConfirmedRestore);
+    run("policy-confirmed-full-queue",PolicyConfirmedFullQueue);
+    run("policy-request-order",PolicyRequestOrder);
+    run("policy-timeout",PolicyTimeout);
+    run("policy-shutdown",PolicyShutdown);
+    run("performance-playback",PerformancePlayback);
     run("foreground-app-pauses-video-in-place",ForegroundApplicationPausesVideoInPlace);
-    run("foreground-app-balanced-mode-off",ForegroundApplicationPolicyCanBeDisabled);
+    run("foreground-app-focus-policy-off",ForegroundApplicationPolicyCanBeDisabled);
     run("early-resume-playback",EarlyResumePlayback);
     run("failed-static-switch",FailedStaticSwitchKeepsSessionPlaying);
     run("native-static-no-player",[](const auto& root){NativeStaticWithoutPlayer(root,false);});
     run("native-protected-no-player",[](const auto& root){NativeStaticWithoutPlayer(root,true);});
-    run("balanced-playback-timeout",BalancedPlaybackTimeout);
-    run("balanced-playback-shutdown",BalancedPlaybackShutdown);
-    run("balanced-during-import",BalancedDuringImport);
+    run("performance-playback-timeout",PerformancePlaybackTimeout);
+    run("performance-playback-shutdown",PerformancePlaybackShutdown);
+    run("policy-during-import",PolicyDuringImport);
     try {
         Expect(fs::weakly_canonical(base).parent_path()==fs::weakly_canonical(fixtureRoot),
             "fixture cleanup remains inside this test's explicitly owned root");

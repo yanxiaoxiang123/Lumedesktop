@@ -1,8 +1,8 @@
-# Lume island navigation assets
+# Silkdesk island navigation assets
 
-`lume-mark-white.svg` retains this repository's existing Lume brand mark from
-`packaging/lume.ico`, with the dark tile and excess framing removed. Its
-transparent white PNG is rendered at 256 × 256 for native navigation.
+`lume-mark-white.svg` is the simplified Silkdesk ribbon without its porcelain
+background. Its transparent white PNG is rendered at 256 × 256 for native
+navigation. The historical resource filename is unchanged.
 
 `tool-clipboard.svg` and `tool-files.svg` are Lume's clipboard and file-staging
 navigation drawings. Their PNGs are rendered at 128 × 128; inactive variants

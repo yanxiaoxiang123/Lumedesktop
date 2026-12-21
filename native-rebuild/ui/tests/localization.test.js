@@ -73,21 +73,21 @@ const chineseBaseline = {
   "search": "807295c1053754896bb8077e8061517df8d51f7d31869e59a659e6d56a5549af",
   "detail": "c9a0a574d159f2d6c790cc678f360a53dadd8a485153025a9cf1aebb4410e40a",
   "clock-settings": "6a691df30d32cb09fa003c48153ccb363b94482ae70acd930f1a18603eed3278",
-  "clock-details": "efa25bc8ac561eb35f155a493dce7f574ee8b7db0c8bf1ecf1ac2d8b1f99426f",
+  "clock-details": "85d8c81b9a014cb3ec04c3cd3b1cae749c07475cda527cc85d2cf6df5227cd89",
   "calendar-settings": "4e951cb4736d6fb8eeb32d5aadaec6a6842f5e602619aa18b422f4392ce01cac",
-  "calendar-details": "be062d887c12693c05138be58f167dfc72bd1aa95822d22e015cb4d1a1de539a",
+  "calendar-details": "3405a71f75a4c85b87acb221a6e59177b6c0dfff6da3a69eec08fd9f9b547569",
   "performance-settings": "62ed953e4526f4a92ddca7e58a826c8f986907c1f7fa6e6fd8d39b6954a0c64e",
   "performance-details": "0bd7df292933691e97d283550d90e8d60c9f45d8a88299cd3dffee4d8b018b4a",
   "almanac-settings": "d08e9e57ce44c74f5f0f26bfea9576ef8eda52e816b148a54fd7fdfa2d4c4bc3",
   "almanac-details": "4ba7ffe1cce94a8f844b60e32587d984bdfc03b3d173d88820fb3fc1cb32e044",
   "weather-settings": "d1734efd7aedc6cbc094799d3bbf5cf65b19f958a3b85de9b08f6ee6fbdddd1f",
-  "weather-details": "2d66be08abb48ea76304d66260c4103305840f2e70a3f38cd2cec1e2351b3e60",
+  "weather-details": "1c764ba948f540d89f18d214d0b62c5024aba89eb3e5918442ed8faadc143bdd",
   "organizer-settings": "0f250a46ef76b2d005daca076c0c3f7eaa2f4f2bc94ecf65ae2e0626afb18b98",
   "organizer-details": "0600c7a3d8a9e22d037f994c19778b8dd91afd46993331e5eea31a1c26b0ce1c",
   "icons-settings": "a2f7daa635309c2acc898834f24bb2ad10aca9c37e274b9fa64c80c0f3dde274",
   "icons-details": "ac44f3ca1eee57ab3fb89695a53e5efe3039268d111f5d36275bfb258b230b5f",
   "taskbar-settings": "2d4a17ed12c46b37a127f03d69b5b7722b86e842fbcf943f84f92fbed49cbabd",
-  "taskbar-details": "2e521352027ae07f44548776af8163fcb5789448824fc12505afe343e9dc8527",
+  "taskbar-details": "648195fae07b23a83ecbb9efc382519bfa0b50c011543585a3c2c68568039d89",
   "minimize-settings": "0d95992f516ee141a7e4c971053331bcdb6f69acc5c6749a5344148844376586",
   "minimize-details": "1fadc9bc301427a8eea370e64ff4bb579a57196d785fa121977e4c3f4f901eaf",
 };
@@ -164,9 +164,9 @@ test("titlebar localizes search without parsing or translating user input", {ski
     assert.equal(input.placeholder, "Search my wallpapers");
     assert.equal(host.querySelector(".SearchClear").getAttribute("aria-label"), "Clear search");
     assert.equal(input.value, query);
-    assert.equal(host.querySelector("img"), null);
+    assert.equal(host.querySelector(".ModuleSearch img"), null);
     titlebar.setPage("search", query);
-    assert.equal(input.placeholder, "Search Lume");
+    assert.equal(input.placeholder, "Search Silkdesk");
     await prepareLanguage("zh-TW");
     titlebar.setLanguage("zh-TW");
     assert.equal(input.placeholder, "搜索壁紙和功能");
@@ -407,7 +407,7 @@ test("all defined component error codes and recovered settings stay reversible",
 test("wallpaper error mappings preserve every Chinese message and resolve English at call time", () => {
   const cases = [
     [["WALLPAPER_PLAYER_EXITED"], "壁纸播放器意外退出，请点击“应用”重试", 'The wallpaper player exited unexpectedly. Click "Apply" to try again.'],
-    [["WALLPAPER_RUNTIME_FAILED"], "壁纸服务异常，请重新启动 Lume", "The wallpaper service failed. Restart Lume."],
+    [["WALLPAPER_RUNTIME_FAILED"], "壁纸服务异常，请重新启动 Silkdesk", "The wallpaper service failed. Restart Silkdesk."],
     [["WALLPAPER_BUSY", "busy"], "正在处理壁纸，请稍候", "Processing wallpaper. Please wait."],
     [["WALLPAPER_SAVE_FAILED", "save"], "壁纸设置保存失败，请重试", "Could not save wallpaper settings. Please try again."],
     [["WALLPAPER_MEDIA_IN_USE"], "这张壁纸正在使用，请先停止壁纸和预览", "This wallpaper is in use. Stop wallpaper playback and its preview first."],

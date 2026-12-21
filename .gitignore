@@ -4,6 +4,7 @@ native-rebuild/out/
 native-rebuild/.vs/
 native-rebuild/.cache/
 LumeSetup-*.exe
+SilkdeskSetup-*.exe
 *.user
 *.suo
 *.log

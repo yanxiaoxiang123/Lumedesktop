@@ -2,7 +2,7 @@
 
 这个目录提供稀疏包元数据和身份管理脚本。生产安装器校验随包签名 MSIX 的哈希后，在启动 Lume 前为原登录用户尝试注册。系统注册失败时，安装器记录原因并继续启动，依赖系统身份的通知功能可能受限。下次覆盖安装会再次检查。Windows 通知访问仍由用户在产品中主动选择。
 
-身份名称和 ApplicationId 固定在 `cmake/LayerApps.cmake`；`LUME_NOTIFICATION_IDENTITY_PUBLISHER` 是 CMake CACHE STRING（默认 `CN=LumeDesktop`），必须配置为真实签名证书的精确 Subject。Publisher 的 XML 和 JSON 分别转义；版本从 CMake `PROJECT_VERSION` 生成。包清单、exe 内嵌 `msix` 元数据和 `identity-config.json` 使用同一组值。可用 `-DLUME_NOTIFICATION_IDENTITY=OFF` 关闭构建此可选元数据，但这样的构建不能携带生产身份包。
+身份名称和 ApplicationId 固定在 `cmake/LayerApps.cmake`；`LUME_NOTIFICATION_IDENTITY_PUBLISHER` 是 CMake CACHE STRING（默认 `CN=LumeDesktop`），必须配置为真实签名证书的精确 Subject。Publisher 的 XML 和 JSON 分别转义。MSIX 身份版本独立于产品版本，由 `cmake/LayerApps.cmake` 维护；包内容变更时提高该版本，避免 Windows 把重命名后的产品视为身份包降级。包清单、exe 内嵌 `msix` 元数据和 `identity-config.json` 使用同一组值。可用 `-DLUME_NOTIFICATION_IDENTITY=OFF` 关闭构建此可选元数据，但这样的构建不能携带生产身份包。
 
 ## 当前发行边界
 

@@ -1041,6 +1041,18 @@ endif()
 lume_enable_native_warnings(lume-product-resource-probe)
 
 # Developer-only calibration: known allocations verify diagnostic counters.
+# Developer-only same-runtime WebView2 page probe for role-separated memory evidence.
+add_executable(lume-webview-role-resource-probe EXCLUDE_FROM_ALL webview_role_resource_probe.cpp)
+target_include_directories(lume-webview-role-resource-probe SYSTEM PRIVATE "${LUME_WEBVIEW2_PACKAGE}/build/native/include")
+target_compile_definitions(lume-webview-role-resource-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-webview-role-resource-probe PRIVATE lume-page-window)
+set_target_properties(lume-webview-role-resource-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_dependencies(lume-webview-role-resource-probe lume-ui-assets)
+if(MINGW)
+  target_link_options(lume-webview-role-resource-probe PRIVATE -static)
+endif()
+lume_enable_native_warnings(lume-webview-role-resource-probe)
+
 add_executable(lume-process-memory-snapshot-test EXCLUDE_FROM_ALL
   process_memory_snapshot_test.cpp process_memory_snapshot.cpp)
 target_compile_definitions(lume-process-memory-snapshot-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

@@ -70,7 +70,7 @@ export function createWallpaperRemovalController({bridge,content,getState,dispat
     overlay.innerHTML=`<div class="wallpaper-remove-dialog" role="alertdialog" aria-modal="true" aria-labelledby="wallpaper-remove-title" aria-describedby="wallpaper-remove-name wallpaper-remove-description">
       <h2 id="wallpaper-remove-title">${h(t('移除壁纸？','Remove wallpaper?'))}</h2>
       <div class="wallpaper-remove-body"><p class="wallpaper-remove-name" id="wallpaper-remove-name">${h(title)}</p>
-      <p id="wallpaper-remove-description">${h(t('将从 Lume 壁纸库中删除该壁纸的文件副本。导入时的原始文件不会被删除。',"This deletes the wallpaper's file copy from the Lume wallpaper library. Your original imported file will not be deleted."))}</p>
+      <p id="wallpaper-remove-description">${h(t('将从 Silkdesk 壁纸库中删除该壁纸的文件副本。导入时的原始文件不会被删除。',"This deletes the wallpaper's file copy from the Silkdesk wallpaper library. Your original imported file will not be deleted."))}</p>
       </div><div class="wallpaper-remove-actions">
         <button type="button" class="wallpaper-remove-cancel" data-wallpaper-remove-cancel>${h(t('取消','Cancel'))}</button>
         <button type="button" class="wallpaper-remove-confirm" data-wallpaper-remove-confirm>${h(t('移除壁纸','Remove wallpaper'))}</button>

@@ -21,9 +21,14 @@ function fixture({language,page}){
         emit({version:1,type:'navigate',page});
       });
       if(command?.scope!=='todo-board')return;
-      const {scope,action,requestId}=command;
+      const {action,requestId}=command;
       if(action==='complete'||action==='restore'){
-        const task=tasks.find(item=>item.id===command.id);if(task)task.completed=action==='complete';
+        window.replyToTodoMutation=()=>{
+          delete window.replyToTodoMutation;
+          const task=tasks.find(item=>item.id===command.id);if(task)task.completed=action==='complete';
+          emit(state('applied','',requestId));
+        };
+        return;
       }
       queueMicrotask(()=>emit(state(action==='snapshot'?'snapshot':'applied','',requestId)));
     },
@@ -94,14 +99,28 @@ test('to-do board date entry remains reachable at medium widths and narrow colum
         const form=board.locator('[data-tb-form]');await form.waitFor({state:'visible'});
         assert.equal(await form.locator('[data-tb-field="date"]').evaluate(node=>node===document.activeElement),true);
         await tab.keyboard.press('Escape');await form.waitFor({state:'hidden'});
-        // Date entry opens and Escape closes it; toggling from the agenda keeps
-        // keyboard focus on the same agenda checkbox after the host refresh.
+        // Hold each host reply until the keyboard interaction is complete.
         const toggle=board.locator('[data-tb-date-toggle]');await toggle.click();
         await board.locator('.tb-side').waitFor({state:'visible'});
-        await board.locator('.tb-agenda [data-tb-toggle="a"]').focus();
-        await board.locator('.tb-agenda [data-tb-toggle="a"]').click();
-        await tab.waitForFunction(()=>document.querySelector('.tb-agenda [data-tb-toggle="a"]')?.getAttribute('aria-checked')==='true');
-        assert.equal(await tab.evaluate(()=>document.activeElement?.closest('.tb-agenda')?.querySelector('[data-tb-toggle="a"]')===document.activeElement),true);
+        const checkbox=board.locator('.tb-agenda [data-tb-toggle="a"]');
+        const title=board.locator('.tb-agenda [data-tb-edit="a"]');
+        const hasFocus=locator=>locator.evaluate(node=>node===document.activeElement);
+        const toggleAndWaitForReply=async({moveFocus,checked})=>{
+          await checkbox.focus();
+          const previous=await checkbox.elementHandle();
+          await tab.keyboard.press('Space');
+          await tab.waitForFunction(()=>typeof window.replyToTodoMutation==='function');
+          assert.equal(await checkbox.getAttribute('aria-checked'),checked,'optimistic state while the reply is held');
+          if(moveFocus)await tab.keyboard.press('Tab');
+          const expectedFocus=moveFocus?title:checkbox;
+          assert.equal(await hasFocus(expectedFocus),true,'focus before host reply');
+          await tab.evaluate(()=>window.replyToTodoMutation());
+          await tab.waitForFunction(node=>!node.isConnected,previous);
+          assert.equal(await checkbox.getAttribute('aria-checked'),checked,'confirmed state after the agenda redraw');
+          assert.equal(await hasFocus(expectedFocus),true,moveFocus?'focus stays on the title':'focus stays on the checkbox');
+        };
+        await toggleAndWaitForReply({moveFocus:false,checked:'true'});
+        await toggleAndWaitForReply({moveFocus:true,checked:'false'});
         await tab.keyboard.press('Escape');
         await board.locator('.tb-side').waitFor({state:'hidden'});
         assert.equal(await tab.evaluate(()=>document.activeElement?.hasAttribute('data-tb-date-toggle')),true);

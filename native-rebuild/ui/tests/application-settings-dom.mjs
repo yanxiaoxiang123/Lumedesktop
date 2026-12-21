@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mountApplicationSettings} from '../application-settings.js';
 import {mountTitlebar} from '../titlebar.js';
+import {desktopVersion} from '../management.js';
 const {JSDOM}=createRequire(import.meta.url)(process.argv[2]);
 const dom=new JSDOM('<header></header><main></main>',{url:'https://lume.local/',pretendToBeVisual:true});
 const {document,Event}=dom.window,host=document.querySelector('main'),commands=[],languages=[];
@@ -107,7 +108,7 @@ try {
   controller.render();
   assert.equal(panel.scrollTop,117);
   controller.show('about');
-  assert.match(find('.application-settings__version').textContent,/1\.1\.7/);
+  assert.equal(find('.application-settings__version').textContent,`版本 ${desktopVersion}`);
   assert.ok(find('[data-settings-legal]'));
   assert.equal(host.querySelector('[data-setting="updateReminders"],[data-settings-panel="about"] [data-settings-action],[data-update-status],[data-update-progress]'),null);
   controller.show('diagnostics');

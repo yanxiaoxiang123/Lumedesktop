@@ -5,7 +5,7 @@
 #error OutputDir must be supplied by package-original-pages.ps1
 #endif
 #ifndef OutputBaseFilename
-#define OutputBaseFilename "LumeSetup-1.1.7"
+#define OutputBaseFilename "SilkdeskSetup-0.0.6"
 #endif
 #ifndef IconFile
 #error IconFile must be supplied by package-original-pages.ps1
@@ -37,15 +37,15 @@ SignedUninstallerDir={#SignedUninstallerDirectory}
 SignToolRetryCount=1
 #endif
 AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}
-AppName=Lume
-AppVersion=1.1.7
-AppPublisher=Lume
+AppName=Silkdesk
+AppVersion=0.0.6
+AppPublisher=Silkdesk
 AppPublisherURL=https://lumedesktop.com/
 DefaultDirName=D:\lume
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 UninstallLogMode=overwrite
-DefaultGroupName=Lume
+DefaultGroupName=Silkdesk
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
@@ -71,11 +71,11 @@ CloseApplications=no
 RestartApplications=no
 LanguageDetectionMethod=uilanguage
 ShowLanguageDialog=yes
-VersionInfoVersion=1.1.7
-VersionInfoCompany=Lume
-VersionInfoDescription=Lume Setup
-VersionInfoProductName=Lume
-VersionInfoProductVersion=1.1.7
+VersionInfoVersion=0.0.6
+VersionInfoCompany=Silkdesk
+VersionInfoDescription=Silkdesk Setup
+VersionInfoProductName=Silkdesk
+VersionInfoProductVersion=0.0.6
 
 [Languages]
 Name: "chinesesimp"; MessagesFile: "{#SourcePath}\installer-languages\ChineseSimplified.isl"
@@ -146,19 +146,39 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Type: files; Name: "{app}\LumeMinimizeHook*.dll.*.old"
 
 [Icons]
-Name: "{group}\Lume"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"
-Name: "{autodesktop}\Lume"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"; Tasks: desktopicon
+Name: "{group}\Silkdesk"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"
+Name: "{autodesktop}\Silkdesk"; Filename: "{app}\LumeShell.exe"; WorkingDir: "{app}"; IconFilename: "{app}\LumeShell.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\LumeShell.exe"; Description: "运行 Lume"; Flags: postinstall nowait skipifsilent; Check: IsVerifiedLumeStart
+Filename: "{app}\LumeShell.exe"; Description: "运行 Silkdesk"; Flags: postinstall nowait skipifsilent; Check: IsVerifiedLumeStart
 
 [Code]
 function IsVerifiedLumeStart: Boolean; forward;
 
 #include "installer_shutdown.iss"
 #include "installer_ui_integrity.iss"
+#include "installer_shortcuts.iss"
 
 var InstallPreparedForLaunch: Boolean;
+
+<event('CurStepChanged')>
+procedure MigrateLegacyShortcuts(CurStep: TSetupStep);
+var
+  InstalledShell, StartMenuLink: String;
+begin
+  { ssDone runs only on successful setup, after [Icons] has created the links. }
+  if CurStep <> ssDone then
+    Exit;
+  InstalledShell := ExpandConstant('{app}\LumeShell.exe');
+  StartMenuLink := ExpandConstant('{group}\Silkdesk.lnk');
+  RetireLegacyShortcut(ExpandConstant('{group}\Lume.lnk'), StartMenuLink, InstalledShell);
+  { On installations that now use the Silkdesk group, look in the old default
+    group too. Do not scan the Start Menu or remove the legacy folder. }
+  RetireLegacyShortcut(ExpandConstant('{autoprograms}\Lume\Lume.lnk'), StartMenuLink, InstalledShell);
+  if WizardIsTaskSelected('desktopicon') then
+    RetireLegacyShortcut(ExpandConstant('{autodesktop}\Lume.lnk'),
+      ExpandConstant('{autodesktop}\Silkdesk.lnk'), InstalledShell);
+end;
 
 function IsVerifiedLumeStart: Boolean;
 begin
@@ -173,7 +193,7 @@ begin
   #ifdef SignedNotificationIdentity
   PackageFile := ExpandConstant('{app}\notification-identity\Lume.NotificationIdentity.msix');
   if CompareText(GetSHA256OfFile(PackageFile), '{#NotificationIdentityPackageSha256}') <> 0 then
-    RaiseException('通知身份安装文件校验失败，Lume 尚未启动。请重新下载安装包。');
+    RaiseException('通知身份安装文件校验失败，Silkdesk 尚未启动。请重新下载安装包。');
   Log('Registering the verified signed notification identity as the original user before Shell launch.');
   if not ExecAsOriginalUser(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' +

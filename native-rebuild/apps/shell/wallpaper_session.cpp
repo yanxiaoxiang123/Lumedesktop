@@ -98,6 +98,7 @@ struct WallpaperSession::Impl {
     OwnedEvent wake,actorFinished;
     OwnedPowerNotification power,energySaverPower;
     std::thread actor;
+    inline static thread_local Impl* currentActor=nullptr;
     WallpaperImportWorker importWorker;
     std::atomic<bool> stopping{false},work{false},locked{false},suspended{false},displayOff{false},
         energySaver{false},unlockedPending{false},rejected{false};
@@ -550,10 +551,10 @@ struct WallpaperSession::Impl {
     // notification path never calls this; it only sends the delta. Repeated
     // reads of the same revision reuse the cached immutable buffer.
     // A read must not count as a page command or cause an extra notification.
-    void MaterializeRequestedLibrary() {
+    void MaterializeRequestedLibrary(bool inlineRead=false) {
         {
             std::lock_guard lock(snapshotMutex);
-            if(!snapshotRequested)return;
+            if(!snapshotRequested&&!inlineRead)return;
             snapshotRequested=false;
             if(!published.libraryStale)return;
         }
@@ -569,6 +570,14 @@ struct WallpaperSession::Impl {
     std::wstring Snapshot() {
         std::unique_lock lock(snapshotMutex);
         while(published.libraryStale&&!actorExited&&!stopping){
+            if(currentActor==this){
+                // A verification callback on this actor cannot wait for its
+                // own event loop. Serialize the published revision directly.
+                lock.unlock();
+                MaterializeRequestedLibrary(true);
+                lock.lock();
+                break;
+            }
             snapshotRequested=true;
             SetEvent(wake);
             lazyCv.wait(lock);
@@ -1316,6 +1325,7 @@ struct WallpaperSession::Impl {
             std::lock_guard<std::mutex> lock(queueMutex);
             acceptingPerformance=true;
             actor=std::thread([this] {
+            currentActor=this;
             try{RunActor();}catch(...){
                 {
                     std::lock_guard<std::mutex> lock(queueMutex);

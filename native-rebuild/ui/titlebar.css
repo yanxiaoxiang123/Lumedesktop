@@ -100,14 +100,11 @@
   flex: none;
   width: var(--lume-size-32);
   height: var(--lume-size-32);
-  border-radius: var(--lume-sidebar-radius);
-  color: #ffffff;
-  background: var(--lume-accent, #007aff);
 }
-.lume-brand-mark svg {
+.lume-brand-mark img {
   display: block;
-  width: var(--lume-size-24);
-  height: var(--lume-size-24);
+  width: 100%;
+  height: 100%;
 }
 .lume-wordmark {
   position: static;

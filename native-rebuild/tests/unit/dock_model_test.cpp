@@ -179,8 +179,8 @@ int main() {
     const auto movedLume = DockItems(pinned, targets, {}, key, true, 1);
     Check(movedLume.size() == 4 && movedLume[0].kind == Kind::Launchpad &&
           movedLume[1].kind == Kind::Pinned && movedLume[2].kind == Kind::Lume &&
-          movedLume[1].orderIndex == 0 && movedLume[2].orderIndex == 1,
-          "Lume follows its saved insertion slot");
+          movedLume[1].orderIndex == 0 && movedLume[2].orderIndex == 1 && movedLume[2].name == "Silkdesk",
+          "Silkdesk has the new label and follows its saved insertion slot");
     Check(DockItems(pinned, targets, {}, key, false, 0).size() == 3 &&
           DockItems(pinned, targets, {}, key, false, 0)[1].kind == Kind::Pinned,
           "Lume can be hidden without removing pinned items");
@@ -196,7 +196,7 @@ int main() {
         const std::vector<RunningApp> other{{"C:\\Apps\\editor.exe", "Editor"}};
         const auto open = DockItemsFor(manager, targets, other, key, executable, true);
         Check(open.size() == 6 && open[3].kind == Kind::Separator && open[4].name == "Editor" &&
-              open[5].kind == Kind::Running && open[5].path == executable && open[5].name == "Lume" && open[5].running,
+              open[5].kind == Kind::Running && open[5].path == executable && open[5].name == "Silkdesk" && open[5].running,
               "open manager appears after other running programs even when its pin is hidden");
         const auto closed = DockItemsFor(manager, targets, other, key, executable, false);
         Check(closed.size() == 5 && closed.back().name == "Editor", "closed manager leaves the running section");

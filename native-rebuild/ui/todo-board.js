@@ -368,11 +368,17 @@ export function mountTodoBoards(root,{bridge,notify=()=>{}}={}){
             <button type="button" class="tb-agenda__title" data-tb-edit="${h(task.id)}">${h(task.title)}</button><time>${h(task.allDay?t('全天','All day'):task.time)}</time>${stepsRow(task,s)}</li>`).join('')}</ul>${agenda.hasMore?`<button type="button" class="tb-ghost tb-more" data-tb-agenda-more>${t('加载更多','Load more')}</button>`:''}`:
           `<div class="tb-agenda__empty">${icon.empty}<p>${t('这一天还没有安排','Nothing planned for this day')}</p>${data.writable?`<button type="button" class="tb-soft" data-tb-new-day="${s.selected}">${t('添加任务','Add task')}</button>`:''}</div>`}
       </div>`;
-    if(markup!==s.sideMarkup){s.sideMarkup=markup;side.innerHTML=markup;}
-    if(s.sideFocus){
-      const focus=s.sideFocus;s.sideFocus=null;
-      const toggle=[...side.querySelectorAll('[data-tb-toggle]')].find(node=>node.dataset.tbToggle===focus.id);
-      const target=toggle&&!toggle.disabled?toggle:side.querySelector(`[data-tb-day="${focus.day||''}"]`);
+    if(markup===s.sideMarkup)return;
+    // Restore the agenda control focused at redraw time, not the checkbox
+    // that sent the command: focus may have moved while the host replied.
+    const active=doc.activeElement;
+    const focusAttribute=side.contains(active)&&active.closest('.tb-agenda')&&
+      ['data-tb-toggle','data-tb-edit'].find(name=>active.hasAttribute(name));
+    s.sideMarkup=markup;side.innerHTML=markup;
+    if(focusAttribute){
+      const id=active.getAttribute(focusAttribute);
+      const control=[...side.querySelectorAll(`[${focusAttribute}]`)].find(node=>node.getAttribute(focusAttribute)===id&&!node.disabled);
+      const target=control||(focusAttribute==='data-tb-toggle'?side.querySelector(`[data-tb-day="${s.selected}"]`):null);
       target?.focus({preventScroll:true});
     }
   }
@@ -560,8 +566,8 @@ export function mountTodoBoards(root,{bridge,notify=()=>{}}={}){
     else if(d.tbDateClose!==undefined){s.dateOpen=false;renderHead(board,s,viewOf(board));board.querySelector('[data-tb-date-toggle]')?.focus({preventScroll:true});}
     else if(d.tbCheck!==undefined){send('snapshot');}
     else if(d.tbToggle){const task=taskOf(d.tbToggle);if(task){s.columnsMarkup=s.sideMarkup=null;
-      if(target.closest('.tb-agenda')){s.focusAfter=null;s.sideFocus={id:task.id,day:s.selected};}
-      else{const all=[...board.querySelectorAll('[data-tb-card]')].map(node=>node.dataset.tbCard),at=all.indexOf(task.id);s.sideFocus=null;s.focusAfter={id:task.id,order:[...all.slice(at+1),...all.slice(0,Math.max(0,at)).reverse()]};}
+      if(target.closest('.tb-agenda'))s.focusAfter=null;
+      else{const all=[...board.querySelectorAll('[data-tb-card]')].map(node=>node.dataset.tbCard),at=all.indexOf(task.id);s.focusAfter={id:task.id,order:[...all.slice(at+1),...all.slice(0,Math.max(0,at)).reverse()]};}
       target.setAttribute('aria-checked',String(!task.completed));target.closest('.tb-card,li')?.classList.toggle('is-done',!task.completed);
       setTimeout(()=>send(task.completed?'restore':'complete',{id:task.id}),180);}}
     else if(d.tbEdit){const task=taskOf(d.tbEdit);if(task)openSheet(board,draftOf(task,today()));}

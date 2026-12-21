@@ -92,6 +92,8 @@ public:
     // Ends the current preview through a dedicated reliable lane so cleanup
     // still executes when the ordinary page-command queue is full.
     void EndPreview();
+    // Full published state. A stale library is serialized on the actor;
+    // verification callbacks already running there may read it inline.
     std::wstring State()const;
     // Metadata-only state for diagnostics and runtime logging; never builds or
     // attaches the large manager library list.

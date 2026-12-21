@@ -474,7 +474,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
     std::vector<Item> items{{Kind::Launchpad, {}, "\xe5\x90\xaf\xe5\x8a\xa8\xe5\x8f\xb0", false}};
     const auto lumeSlot = std::clamp(lumePosition, 0, static_cast<int>(pinned.size()));
     const auto addLume = [&] {
-        if (lumeVisible) items.push_back({Kind::Lume, std::string(lumePath), "Lume", false, static_cast<std::size_t>(lumeSlot)});
+        if (lumeVisible) items.push_back({Kind::Lume, std::string(lumePath), "Silkdesk", false, static_cast<std::size_t>(lumeSlot)});
     };
     std::set<std::string> runningKeys, claimed;
     for (const auto& app : running) runningKeys.insert(pathKey(app.executable));
@@ -554,7 +554,7 @@ std::vector<Item> DockItemsFor(const Preferences& prefs, const std::vector<std::
     if (managerOpen && !lumePath.empty() && pathKey && !pathKey(lumePath).empty() &&
         std::none_of(openApps.begin(), openApps.end(), [&](const auto& app) {
             return pathKey(app.executable) == pathKey(lumePath);
-        })) openApps.push_back({std::string(lumePath), "Lume"});
+        })) openApps.push_back({std::string(lumePath), "Silkdesk"});
     auto items = DockItems(prefs.pinned, targets, openApps, pathKey, prefs.lumeVisible, prefs.lumePosition, lumePath,
                            SystemTrayAvailable && prefs.controlCenter, prefs.showRunning, prefs.runningPreview);
     if (prefs.animation) {

@@ -1,6 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="48 37 160 184">
-  <!-- The existing Lume mark, traced from packaging/lume.ico's 256px master.
-       The tight viewBox removes the app-icon tile padding for toolbar use. -->
-  <path fill="white" d="M50.3 83.2 71.7 95.6V117.6L117.4 143.9V117.9L138.8 130.3V212.4L128.1 218.5 117.4 212.3V168.8L71.7 142.4V186L50.3 173.7Z"/>
-  <path fill="white" d="M74.7 69.7 128.1 38.9 206.3 83.5V137.4L185.2 149.6V95.8L128.1 62.9 117.3 69.1 173.8 101.7V167.8L206.3 149.2V173.3L152.1 204.6V113.7Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 11 48 44">
+  <!-- The Silkdesk ribbon without its porcelain tile, for native toolbar use. -->
+  <path fill="white" d="M28 25C30 31 42 30 44 36C46 41 36 46 32 45C34 39 20 38 22 32C23 29 26 27 28 25Z M23 34C20 24 30 17 41 16C47 15 54 14 54 18C55 21 55 27 52 27C38 26 29 28 23 34Z M44 37C46 45 36 51 26 51C15 52 10 52 10 49C9 45 10 41 13 41C27 41 37 42 44 37Z"/>
 </svg>

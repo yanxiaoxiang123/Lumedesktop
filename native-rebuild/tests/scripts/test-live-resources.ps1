@@ -9,7 +9,7 @@ if ($parseErrors.Count -gt 0) { throw ($parseErrors | Out-String) }
 
 foreach ($functionName in @(
         'Get-CpuIntervalPercent', 'Get-IdentityKey', 'Get-ProcessTreeRows', 'Get-ProcessGroup',
-        'Get-NullableSum', 'Get-GroupedResourceAggregates', 'Get-GpuMeasurement',
+        'Get-WebViewRole', 'Get-NullableSum', 'Get-GroupedResourceAggregates', 'Get-GpuMeasurement',
         'Get-SummaryStats')) {
     $definition = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
@@ -72,6 +72,13 @@ Assert-Equal 'root is shell group' (Get-ProcessGroup $root $root.IdentityKey) 's
 Assert-Equal 'webview group is exact process family' (Get-ProcessGroup (New-ProcessRow 2 100 $childCreated 'msedgewebview2.exe') $root.IdentityKey) 'webview'
 Assert-Equal 'wallpaper group is exact process family' (Get-ProcessGroup (New-ProcessRow 3 100 $childCreated 'mpv.exe') $root.IdentityKey) 'wallpaper'
 Assert-Equal 'other group is fallback' (Get-ProcessGroup (New-ProcessRow 4 100 $childCreated 'chrome.exe') $root.IdentityKey) 'other'
+Assert-Equal 'WebView2 browser has no process type switch' (Get-WebViewRole 'msedgewebview2.exe' '"C:\fixture\msedgewebview2.exe" --webview-exe-name=probe.exe') 'browser'
+Assert-Equal 'WebView2 renderer role' (Get-WebViewRole 'msedgewebview2.exe' 'msedgewebview2.exe --type=renderer') 'renderer'
+Assert-Equal 'WebView2 GPU role' (Get-WebViewRole 'msedgewebview2.exe' 'msedgewebview2.exe "--type=gpu-process"') 'gpu'
+Assert-Equal 'WebView2 utility role' (Get-WebViewRole 'msedgewebview2.exe' 'msedgewebview2.exe --type="utility"') 'utility'
+Assert-Equal 'WebView2 unreadable or unknown type is not the browser' (Get-WebViewRole 'msedgewebview2.exe' '') 'unknown'
+Assert-Equal 'WebView2 unexpected type is unknown' (Get-WebViewRole 'msedgewebview2.exe' 'msedgewebview2.exe --type=unexpected') 'unknown'
+Assert-Equal 'other executables have no WebView2 role' (Get-WebViewRole 'msedge.exe' 'msedge.exe --type=renderer') $null
 
 Assert-Equal 'nullable sum propagates missing values' (Get-NullableSum @([pscustomobject]@{ value = 2 }, [pscustomobject]@{ value = $null }) 'value') $null
 Assert-Equal 'nullable sum keeps complete values' (Get-NullableSum @([pscustomobject]@{ value = 2 }, [pscustomobject]@{ value = 3 }) 'value') 5

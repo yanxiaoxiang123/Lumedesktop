@@ -37,8 +37,7 @@ const files = [
   'platform/windows/weather/weather_http.cpp',
   'core/weather/weather_provider.cpp',
   'core/weather/weather_location.cpp',
-  'ui/app.js',
-  'ui/application-settings.js',
+  'ui/management.js',
   'ui/diagnostics.js',
   'ui/tests/release-version.test.js',
 ];

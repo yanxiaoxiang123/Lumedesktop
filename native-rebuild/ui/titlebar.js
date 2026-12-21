@@ -1,3 +1,4 @@
+import { productIcon, productName } from "./lume-brand.js";
 import { localizeChinese } from "./localization.js";
 import { primaryNavigation, updateNavigation, searchBox, managementIcon, desktopVersion } from "./management.js";
 
@@ -11,16 +12,14 @@ const windowLabel = {
   minimize: ["最小化", "Minimize"], maximize: ["全屏", "Fullscreen"],
   restore: ["还原", "Restore"], close: ["关闭", "Close"],
 };
-// Flat brand tile: one accent surface and a single spark glyph, no gradient.
-const brandMark = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c.75 4.4 3.35 7 7.75 7.75-4.4.75-7 3.35-7.75 7.75-.75-4.4-3.35-7-7.75-7.75 4.4-.75 7-3.35 7.75-7.75Z" fill="currentColor"/></svg>`;
 
 export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = {}) {
   const doc = host.ownerDocument, win = doc.defaultView;
   host.innerHTML = `<div data-lume-shared-titlebar data-visible="true">
     <aside class="lume-sidebar">
       <div class="lume-sidebar__brand">
-        <span class="lume-brand-mark" aria-hidden="true">${brandMark}</span>
-        <span class="lume-wordmark">Lume</span>
+        <span class="lume-brand-mark" aria-hidden="true">${productIcon(32)}</span>
+        <span class="lume-wordmark">${productName}</span>
       </div>
       <div class="lume-sidebar__search">
         <button type="button" class="SearchToggle" aria-expanded="false" aria-controls="lume-search-panel">${managementIcon("search")}</button>
@@ -30,7 +29,7 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
         </div>
       </div>
       ${primaryNavigation()}
-      <footer class="lume-sidebar__version">Lume Desktop <span>${desktopVersion}</span></footer>
+      <footer class="lume-sidebar__version">${productName} <span>${desktopVersion}</span></footer>
     </aside>
     <div class="lume-titlebar__top">
       <div class="lume-titlebar__drag"></div>
@@ -68,11 +67,11 @@ export function mountTitlebar(host, bridge, unavailable = () => {}, callbacks = 
   function sync() {
     if (disposed) return;
     root.lang = language;
-    host.setAttribute("aria-label", translate("Lume 窗口栏", "Lume window bar"));
+    host.setAttribute("aria-label", translate(`${productName} 窗口栏`, `${productName} window bar`));
     updateNavigation(nav, view, translate);
     const local = view === "wallpaperLocal";
     input.placeholder = local ? translate("搜索我的壁纸", "Search my wallpapers")
-      : translate("搜索壁纸和功能", "Search Lume");
+      : translate("搜索壁纸和功能", `Search ${productName}`);
     input.setAttribute("aria-label", input.placeholder);
     searchClose.textContent = translate("收起", "Close");
     searchClose.setAttribute("aria-label", translate("收起搜索", "Close search"));

@@ -2,13 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const version = '1.1.7';
-const numericVersion = '1,1,7,0';
+const version = '0.0.6';
+const numericVersion = '0,0,6,0';
 const read = relative => fs.readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
 
-test('build and local version identify the 1.1.7 release', () => {
+test('build and local version identify the 0.0.6 release', () => {
   assert.equal(read('CMakeLists.txt').match(/project\(LumeNativeRebuild VERSION ([\d.]+)/)?.[1], version);
   assert.equal(read('core/application_settings/application_settings.h').match(/CurrentVersion\[\] = "([\d.]+)"/)?.[1], version);
+});
+
+test('the notification identity can supersede the previous 1.1.7.0 package', () => {
+  const identityVersion = read('cmake/LayerApps.cmake')
+    .match(/set\(LUME_NOTIFICATION_IDENTITY_VERSION "([\d.]+)"\)/)?.[1];
+  assert.match(identityVersion ?? '', /^[\d]+\.[\d]+\.[\d]+\.[\d]+$/);
+  const parts = identityVersion.split('.').map(Number);
+  const previous = [1, 1, 7, 0];
+  const changed = parts.findIndex((part, index) => part !== previous[index]);
+  assert.ok(changed >= 0 && parts[changed] > previous[changed]);
 });
 
 test('Windows numeric and display resource versions match the new release', () => {
@@ -25,10 +35,10 @@ test('installer and package outputs cannot overwrite the accepted old installer'
   assert.equal(installer.match(/^AppVersion=([\d.]+)/m)?.[1], version);
   assert.equal(installer.match(/^VersionInfoVersion=([\d.]+)/m)?.[1], version);
   assert.equal(installer.match(/^VersionInfoProductVersion=([\d.]+)/m)?.[1], version);
-  assert.ok(installer.includes(`"LumeSetup-${version}"`));
+  assert.ok(installer.includes(`"SilkdeskSetup-${version}"`));
   const script = read('tests/scripts/package-original-pages.ps1');
-  assert.ok(script.includes(`$outputName = 'LumeSetup-${version}.exe'`));
-  assert.ok(script.includes(`previous-LumeSetup-${version}.exe`));
+  assert.ok(script.includes(`$outputName = 'SilkdeskSetup-${version}.exe'`));
+  assert.ok(script.includes(`previous-SilkdeskSetup-${version}.exe`));
   assert.doesNotMatch(script, /LumeSetup-1\.0\.2\.1/);
 });
 
@@ -48,7 +58,7 @@ test('settings and HTTP client identities use the new release', () => {
     assert.doesNotMatch(source, /1\.0\.2\.1/, relative);
   }
   const acceptanceTitle = read('packaging/AcceptanceNotes-seven-features.txt').split(/\r?\n/, 1)[0];
-  assert.ok(acceptanceTitle.startsWith(`Lume ${version} - `));
+  assert.ok(acceptanceTitle.startsWith(`Silkdesk ${version} - `));
 });
 
 test('protected playback audit stays inside the new workspace', () => {

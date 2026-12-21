@@ -1,2 +1,3 @@
-// Management shell brand mark.
-export const LUME_LOGO='<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M100.5 166.545V346.545L143.338 371.259L143.339 284.45L234.561 337.078L234.56 423.887L256.5 436.545L278.439 423.887V261.16L234.561 235.776V286.45L143.339 233.822V190.776L100.5 166.545ZM256.5 76.5449L149.175 138.788L303.843 227.105V360.854L303.559 361.021L303.843 361.513L303.842 409.232L412.5 346.545V298.169L347.721 335.54V201.16L235.347 136.96L255.955 125.071L370.815 191.336V298.083L412.5 275.006V166.545L256.5 76.5449Z"/></svg>';
+// Display branding only. Host protocol names and storage paths stay unchanged.
+export const productName = 'Silkdesk';
+export const productIcon = size => `<img src="assets/brand/silkdesk-${size}.png" width="${size}" height="${size}" alt="" draggable="false">`;

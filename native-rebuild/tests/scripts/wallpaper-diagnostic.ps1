@@ -75,7 +75,7 @@ $processes=@(Get-Process -Name LumeShell,mpv,explorer -ErrorAction SilentlyConti
 })
 $folders=@($InstallDirectory)+@($processes | Where-Object name -eq "LumeShell" | ForEach-Object directory)
 foreach($key in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*","HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*","HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*")) {
-    $folders+=@(Get-ItemProperty $key -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match "^Lume(?:\s|$)" } | ForEach-Object InstallLocation)
+    $folders+=@(Get-ItemProperty $key -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match "^(Silkdesk|Lume)(?:\s|$)" } | ForEach-Object InstallLocation)
 }
 $folders=@($folders | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique)
 $runtime=@(foreach($folder in $folders) {

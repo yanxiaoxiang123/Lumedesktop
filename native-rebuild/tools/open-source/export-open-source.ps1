@@ -67,7 +67,7 @@ foreach ($name in @('README.md', 'BUILDING.md', 'CHANGELOG.md', 'THIRD-PARTY.md'
     Copy-Item -LiteralPath (Join-Path $destination "native-rebuild\tools\open-source\$name") -Destination (Join-Path $destination $name)
 }
 @('build-artifacts/', 'native-rebuild/build/', 'native-rebuild/out/', 'native-rebuild/.vs/',
-  'native-rebuild/.cache/', 'LumeSetup-*.exe', '*.user', '*.suo', '*.log', '*.pfx', '*.p12', '.env', '.env.local') -join "`r`n" |
+  'native-rebuild/.cache/', 'LumeSetup-*.exe', 'SilkdeskSetup-*.exe', '*.user', '*.suo', '*.log', '*.pfx', '*.p12', '.env', '.env.local') -join "`r`n" |
     Set-Content -LiteralPath (Join-Path $destination '.gitignore') -Encoding ascii
 
 $cmake = Get-Content -LiteralPath (Join-Path $destination 'native-rebuild\CMakeLists.txt') -Raw

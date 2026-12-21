@@ -121,7 +121,7 @@ struct MomentsSession::Impl{
         random(static_cast<unsigned>(GetTickCount64())),cover(CoverPath()){}
     WidgetShellPorts Ports(){
         WidgetShellPorts ports;
-        ports.type="moments";ports.windowTitle=L"Lume 时光";
+        ports.type="moments";ports.windowTitle=L"Silkdesk 时光";
         ports.enable=ui::PageCommand::MomentsEnable;ports.disable=ui::PageCommand::MomentsDisable;
         ports.liquid=ui::PageCommand::MomentsLiquidGlass;ports.frosted=ui::PageCommand::MomentsFrostedGlass;ports.none=ui::PageCommand::MomentsMaterialNone;ports.acrylic=ui::PageCommand::MomentsAcrylic;
         ports.reset=ui::PageCommand::MomentsReset;

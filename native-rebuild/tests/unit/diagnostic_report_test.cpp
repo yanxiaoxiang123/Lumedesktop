@@ -274,10 +274,11 @@ void ReportRetentionRegression(const fs::path& root,const shell::DiagnosticRepor
 }
 void ReportEntryBoundsRegression(const fs::path& root,const shell::DiagnosticReportInput& source) {
     auto input=source;
-    input.dataDirectory=root/L"many-empty-settings";input.logDirectory=root/L"no-history";
+    input.dataDirectory=root/L"many-settings";input.logDirectory=root/L"no-history";
     input.outputDirectory=root/L"entry-bounds";
     for(const auto& folder:{input.dataDirectory,input.logDirectory,input.outputDirectory})fs::create_directories(folder);
-    for(unsigned i=0;i<700;++i)Write(input.dataDirectory/(L"ui-preferences.instance-"+std::to_wstring(i)+L".json"),{});
+    for(unsigned i=0;i<700;++i)
+        Write(input.dataDirectory/(L"dock-preferences.instance-"+std::to_wstring(i)+L".json"), R"({"enabled":false})");
     const auto result=shell::WriteDiagnosticReport(input);const auto zip=result.ok?Read(result.path):std::string{};
     const auto readme=ZipPart(zip,"README.txt");
     Check(result.ok&&ZipEntries(zip)==256&&zip.size()<=(32ull<<20),
@@ -312,13 +313,21 @@ int main() {
     const auto data = root / L"Data", logs = data / L"Diagnostics", out = root / L"out";
     fs::create_directories(logs / L"crashes");
     fs::create_directories(out);
-    Write(data / L"dock-preferences.json", R"({"enabled":true})");
+    Write(data / L"dock-preferences.json",
+          R"({"enabled":true,"pinned":["C:\\PRIVATE-PIN\\Editor.lnk"],"added":["D:\\PRIVATE-ADD\\App.exe"],"removed":["D:\\PRIVATE-REMOVED\\App.exe"],"collections":[{"title":"PRIVATE-COLLECTION","items":["C:/PRIVATE-COLLECTION/Tool.exe"]}],"summonMode":"C:/PRIVATE-ENUM"})");
+    Write(data / L"dock-preferences.instance-1.json", R"({"enabled":false,"order":["C:/PRIVATE-ORDER/App.lnk"]})");
+    Write(data / L"dock-preferences.instance-4.json.PRIVATE-SUFFIX", R"({"enabled":false})");
     Write(data / L"application-settings.json",
-          R"({"version":6,"language":"zh-CN","wallpaperDirectory":"C:\\Users\\PRIVATE-USER\\Wallpapers","gamePrograms":["C:\\PRIVATE-GAME\\game.exe"]})");
+          R"({"version":6,"language":"zh-CN","wallpaperDirectory":"C:\\Users\\PRIVATE-USER\\Wallpapers","gamePrograms":["C:\\PRIVATE-GAME\\game.exe"],"unknown":{"source":"C:/PRIVATE-UNKNOWN"}})");
     Write(data / L"account-session.json", R"({"token":"SECRET-TOKEN"})");
     Write(data / L"weather-location.json", R"({"city":"PRIVATE-CITY"})");
+    Write(data / L"weather-display.json", R"({"city":"PRIVATE-FORECAST","snapshot":{"location":{"latitude":12.345678,"longitude":98.765432}}})");
+    Write(data / L"weather-providers.json", R"({"met":[{"key":"PRIVATE-PROVIDER-LOCATION"}]})");
+    Write(data / L"weather-preferences.json",
+          R"({"city":"PRIVATE-CITY","style":2,"window":{"enabled":true,"locked":false,"screenIdentity":"PRIVATE-MONITOR","enabledElsewhere":"C:/PRIVATE-WEATHER"}})");
+    Write(data / L"organizer-preferences.json", R"({"items":["C:/PRIVATE-ORGANIZER/File"]})");
     Write(logs / L"crashes" / L"LumeShell-1.dmp", "MDMP-fake");
-    Write(data / L"glass-settings.json", std::string(600 * 1024, 'x'));
+    Write(data / L"dock-preferences.instance-9.json", std::string(600 * 1024, 'x'));
     Write(logs / L"crashes" / L"LumeShell-0.dmp", std::string(17u << 20, 'd'));
     const auto frameLog = logs / L"launchpad-frames.log";
     Write(frameLog, std::string(1u << 20, 'r'));
@@ -395,12 +404,17 @@ int main() {
         Check(Has(zip, name), name);
     Check(Has(zip,"MATERIAL-ROTATED-EVIDENCE")&&Has(zip,"hr=0x80070005")&&Has(zip,"LumeGlass.dll"),
           "report contains material stages, error codes and installed DLL inventory");
+    const auto system = nlohmann::json::parse(ZipPart(zip, "system.json"));
+    Check(!system.at("installation").contains("directory"), "installed DLL inventory omits the absolute installation path");
+    for (const auto& module : system.at("shell").at("explorerThirdPartyModules"))
+        Check(module.get<std::string>().find_first_of("/\\:") == std::string::npos,
+              "Explorer module inventory exports only basenames");
     Check(Has(zip, "README.txt"), "summary entry");
     Check(Has(zip, "TASKBAR-NOTE") && Has(zip, "taskbar-state: error=core-start"), "summary has note and failing module");
     Check(!Has(zip, "dock-state: "), "healthy module not listed as a problem");
     Check(Has(zip,"performance-state: materialStatus=transparent-fallback")&&!Has(zip,"wallpaper-state: "),
           "summary exposes real material fallback without treating a healthy local library as a fault");
-    Check(!Has(zip, std::string(4096, 'x')) && Has(zip, "settings/glass-settings.json (600 KB)"), "oversized settings file left out and named");
+    Check(!Has(zip, std::string(4096, 'x')) && Has(zip, "settings/dock-preferences.instance-9.json (600 KB)"), "oversized settings file left out and named");
     Check(!Has(zip, std::string(4096, 'd')) && Has(zip, "crashes/LumeShell-0.dmp (17408 KB)") && zip.size() < (32u << 20), "oversized dump left out, report under the cap");
     Check(!Has(zip, "SECRET-TOKEN") && !Has(zip, "PRIVATE-CITY"), "account and location excluded");
     Check(!Has(zip, "UNRELATED-JSON") && !Has(zip, "UNRELATED-LOG") && !Has(zip, "settings/sample-notebook") && !Has(zip, "logs/sample-notebook"),
@@ -409,8 +423,22 @@ int main() {
           "module snapshot omits wallpaper library titles and media identifiers");
     Check(!Has(zip, "PRIVATE-USER") && !Has(zip, "PRIVATE-GAME") && !Has(zip, "PRIVATE-PENDING"),
           "module snapshot and application settings omit user folders and game paths");
-    Check(Has(ZipPart(zip, "settings/application-settings.json"), "zh-CN"),
-          "sanitized application settings retain non-private preference fields");
+    for (const auto* marker : {"PRIVATE-PIN", "PRIVATE-ADD", "PRIVATE-REMOVED", "PRIVATE-COLLECTION", "PRIVATE-ENUM",
+                              "PRIVATE-ORDER", "PRIVATE-SUFFIX", "PRIVATE-UNKNOWN", "PRIVATE-FORECAST", "PRIVATE-PROVIDER-LOCATION",
+                              "PRIVATE-MONITOR", "PRIVATE-WEATHER", "PRIVATE-ORGANIZER", "12.345678", "98.765432"})
+        Check(!Has(zip, marker), marker);
+    Check(!Has(zip, "settings/weather-display.json") && !Has(zip, "settings/weather-providers.json") &&
+              !Has(zip, "settings/organizer-preferences.json"), "unprojected stores and weather caches are omitted entirely");
+    const auto settingsSummary = [&](const char* name) { return nlohmann::json::parse(ZipPart(zip, name), nullptr, false); };
+    Check(settingsSummary("settings/application-settings.json") == nlohmann::json{{"version", 6}, {"language", "zh-CN"}},
+          "application settings retain only explicitly approved fields");
+    Check(settingsSummary("settings/dock-preferences.json") == nlohmann::json{
+              {"enabled", true}, {"pinnedCount", 1}, {"addedCount", 1}, {"collectionsCount", 1}} &&
+          settingsSummary("settings/dock-preferences.instance-1.json") == nlohmann::json{{"enabled", false}},
+          "Dock includes counts rather than paths for default and instance settings");
+    Check(settingsSummary("settings/weather-preferences.json") == nlohmann::json{
+              {"style", 2}, {"window", {{"enabled", true}, {"locked", false}}}},
+          "weather preserves display flags and style, not location or monitor identity");
     Check(Has(zip, "TRACE-NEW-DATA") && !Has(zip, "TRACE-LEGACY-DUPLICATE"),
           "report includes current and rotated drag data without duplicate names");
     Check(Has(zip, "启动台图标拖动卡顿的采集方法") && Has(zip, "同一格附近") && Has(zip, "slow_frame_gaps") &&
@@ -436,7 +464,7 @@ int main() {
     for (const auto* action : {L"copy", L"self-check"})
         Check(shell::ParseDiagnosticReportCommand(std::wstring(LR"({"version":1,"scope":"diagnostic-report","action":")") + action + L"\"}").has_value(), "diagnostic support commands");
     const auto text = shell::DiagnosticText(input);
-    Check(text.find("Lume 诊断信息") != std::string::npos && text.find("启动自检") != std::string::npos &&
+    Check(text.find("Silkdesk 诊断信息") != std::string::npos && text.find("启动自检") != std::string::npos &&
           text.find("日志位置") != std::string::npos && text.find("TASKBAR-NOTE") != std::string::npos, "copied text has version, self-check, log path and note");
     const auto checks = shell::RunSelfChecks(root);
     Check(checks.size() == 5, "five self-checks");

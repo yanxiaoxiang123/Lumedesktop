@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace lume::application_settings {
-inline constexpr char CurrentVersion[] = "1.1.7";
+inline constexpr char CurrentVersion[] = "0.0.6";
 
 struct Preferences {
     std::string language = "zh-CN";

@@ -1,4 +1,5 @@
 #include "core/ui/calendar_page_state.h"
+#include "vendor/nlohmann/json.hpp"
 #include <cstdlib>
 #include <iostream>
 
@@ -42,7 +43,21 @@ void State() {
     p.ActiveAppearance().highlightColor={0xaabbcc,0};
     calendar::CalendarController controller(p,runtime,[&](const auto&){return save;});
     const auto initial=ui::CalendarPageState(controller);
-    Expect(initial==L"{\"version\":1,\"type\":\"calendar-settings\",\"calendar\":{\"enabled\":false,\"theme\":\"spacious\",\"material\":\"frosted-glass\",\"textColor\":\"#0102af80\",\"highlightColor\":\"#aabbcc00\",\"panelColor\":\"#2c2c2e\",\"locked\":true,\"running\":false},\"saved\":false,\"error\":\"\",\"materialStatus\":\"transparent-fallback\",\"loadStatus\":\"loaded\",\"result\":\"snapshot\"}","canonical calendar snapshot");
+    Expect(initial==L"{\"version\":1,\"type\":\"calendar-settings\",\"calendar\":{\"enabled\":false,\"theme\":\"spacious\",\"material\":\"frosted-glass\",\"textColor\":\"#0102af80\",\"highlightColor\":\"#aabbcc00\",\"panelColor\":\"#2c2c2e\",\"width\":400,\"height\":190,\"locked\":true,\"running\":false},\"saved\":false,\"error\":\"\",\"materialStatus\":\"transparent-fallback\",\"loadStatus\":\"loaded\",\"result\":\"snapshot\"}","canonical calendar snapshot");
+    const auto expectSize=[&](int width,int height) {
+        const auto state=nlohmann::json::parse(ui::CalendarPageState(controller));
+        const auto& calendar=state.at("calendar");
+        Expect(calendar.at("width").is_number_integer()&&calendar.at("width")==width&&
+               calendar.at("height").is_number_integer()&&calendar.at("height")==height,
+               "active profile reports integer logical dimensions");
+    };
+    expectSize(400,190);
+    Expect(controller.Handle({calendar::ActionType::Size,0,0,480,228}),"resize active profile");
+    expectSize(480,228);
+    Expect(controller.Handle({calendar::ActionType::SelectTheme,static_cast<int>(calendar::Theme::Tile)}),"switch to square profile");
+    expectSize(190,190);
+    Expect(controller.Handle({calendar::ActionType::SelectTheme,static_cast<int>(calendar::Theme::Spacious)}),"switch back to resized profile");
+    expectSize(480,228);
     Contains(ui::CalendarPageState(controller,calendar::LoadStatus::Fresh),L"\"loadStatus\":\"fresh\"");
     Contains(ui::CalendarPageState(controller,calendar::LoadStatus::RecoveredBackup),L"\"saved\":false");
     Contains(ui::CalendarPageState(controller,calendar::LoadStatus::RecoveredBackup),L"\"loadStatus\":\"recovered-backup\"");

@@ -454,7 +454,7 @@ export function createDiagnosticsRecorder({
 }
 
 export function buildDiagnosticReport({
-  version = "1.1.7",
+  version = "0.0.6",
   language = "zh-CN",
   view = "",
   events = [],
@@ -488,7 +488,7 @@ export function buildDiagnosticReport({
   return {
     format: "lume-diagnostic-v1",
     generatedAt: text(generatedAt, 40),
-    app: {name: "LumeDesktop", version: text(version, 64), language: ["zh-CN", "zh-TW", "en"].includes(language) ? language : "zh-CN", view: text(view, 64)},
+    app: {name: "Silkdesk", version: text(version, 64), language: ["zh-CN", "zh-TW", "en"].includes(language) ? language : "zh-CN", view: text(view, 64)},
     environment: {
       platform: text(platform),
       userAgent: text(userAgent),

@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory=$true)][ValidateRange(1,2147483647)][int]$RootProcessId,
     [ValidateRange(15,600)][int]$DurationSeconds = 60,
     [ValidateRange(250,10000)][int]$SampleMilliseconds = 2000,
-    [Parameter(Mandatory=$true)][string]$OutputDirectory
+    [Parameter(Mandatory=$true)][string]$OutputDirectory,
+    [string]$PhaseFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,6 +72,26 @@ function Get-ProcessGroup($Row, [string]$RootIdentityKey) {
         '(?i)^mpv\.exe$' { return 'wallpaper' }
         default { return 'other' }
     }
+}
+
+function Get-WebViewRole([string]$ProcessName, [string]$CommandLine) {
+    if ($ProcessName -ine 'msedgewebview2.exe') { return $null }
+    if ([string]::IsNullOrWhiteSpace($CommandLine)) { return 'unknown' }
+    if ($CommandLine -match '(?:^|\s)"?--type(?:=|\s+)"?(?<role>[^\s"]+)') {
+        switch ($Matches.role) {
+            'renderer' { return 'renderer' }
+            'gpu-process' { return 'gpu' }
+            'utility' { return 'utility' }
+            'crashpad-handler' { return 'crashpad' }
+            default { return 'unknown' }
+        }
+    }
+    return 'browser'
+}
+
+function Read-Phase([string]$File) {
+    if (-not $File -or -not (Test-Path -LiteralPath $File -PathType Leaf)) { return $null }
+    try { return Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -ErrorAction Stop } catch { return $null }
 }
 
 function Get-NullableSum($Rows, [string]$Property) {
@@ -156,26 +177,29 @@ $status = 'complete'
 $stopReason = $null
 
 $manifest = [ordered]@{
-    schemaVersion=1; startedUtc=$started.ToString('o'); rootProcessId=$RootProcessId
+    schemaVersion=2; startedUtc=$started.ToString('o'); rootProcessId=$RootProcessId
     rootCreationUtc=$rootStart.ToString('o'); durationSeconds=$DurationSeconds
     sampleMilliseconds=$SampleMilliseconds; outputDirectory=$requestedOutput
     executablePath=$process.ExecutablePath; scriptSha256=(Get-FileHash $scriptSnapshot -Algorithm SHA256).Hash
     limitations=@('Sampling is bounded and cannot prove absence of long-term leaks.','Shared working-set pages may be counted in total WS.',
         'Short-lived descendants may be missed between samples; missing metrics remain null.',
-        'GPU counters are raw WMI process-instance counters and are not a standalone leak gate.')
+        'WebView2 roles are classified by Chromium --type; a missing command line is unknown. Command lines are not saved.',
+        'GPU memory is from WMI process counters; GPU utilization is the busiest sampled engine per process, not total GPU utilization.')
 }
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $requestedOutput 'manifest.json') -Encoding utf8
 
 try {
     while (([DateTime]::UtcNow - $started).TotalSeconds -lt $DurationSeconds) {
+        $phase = Read-Phase $PhaseFile
+        if ($phase -and $phase.phase -eq 'complete') { break }
         $now = [DateTime]::UtcNow
         $sampleTime = [Environment]::TickCount64
-        $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate,ExecutablePath)
+        $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate,CommandLine)
         $rows = foreach ($entry in $all) {
             $created = $entry.CreationDate.ToUniversalTime()
             [pscustomobject]@{ ProcessId=[int]$entry.ProcessId; ParentProcessId=[int]$entry.ParentProcessId
                 Name=[string]$entry.Name; CreationTimeUtc=$created; IdentityKey="$($entry.ProcessId)|$($created.Ticks)"
-                ParentIdentityKey=$null; ExecutablePath=$entry.ExecutablePath }
+                ParentIdentityKey=$null; WebViewRole=(Get-WebViewRole $entry.Name $entry.CommandLine) }
         }
         $byPid = @{}
         foreach ($row in $rows) { $byPid[$row.ProcessId] = $row }
@@ -184,14 +208,25 @@ try {
         }
         $tree = Get-ProcessTreeRows $rootIdentity $rows @($rows | Where-Object IdentityKey -eq $rootIdentity)
         if (-not $tree.rootPresent) {
-            $status='root_missing'; $stopReason=$tree.status; break
+            $endPhase = Read-Phase $PhaseFile
+            if (-not $endPhase -or $endPhase.phase -ne 'complete') { $status='root_missing'; $stopReason=$tree.status }
+            break
         }
         $privateMap = @{}
-        foreach ($counter in @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess,WorkingSetPrivate)) {
-            $privateMap[[int]$counter.IDProcess] = [long]$counter.WorkingSetPrivate
-        }
-        $gpuRaw = @()
-        try { $gpuRaw = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -Property Name,DedicatedUsage,SharedUsage,TotalCommitted) } catch { }
+        try {
+            foreach ($counter in @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess,WorkingSetPrivate)) {
+                $privateMap[[int]$counter.IDProcess] = [long]$counter.WorkingSetPrivate
+            }
+        } catch { }
+        $gpuRaw = @(); $gpuEngines = @{}
+        try { $gpuRaw = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -Property Name,DedicatedUsage,SharedUsage) } catch { }
+        try {
+            foreach ($engine in @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name,UtilizationPercentage)) {
+                if ($engine.Name -notmatch '^pid_(\d+)(?:_|$)') { continue }
+                $enginePid = [int]$Matches[1]; $util = [int]$engine.UtilizationPercentage
+                if (-not $gpuEngines.ContainsKey($enginePid) -or $gpuEngines[$enginePid] -lt $util) { $gpuEngines[$enginePid] = $util }
+            }
+        } catch { }
         $resourceRows = [Collections.Generic.List[object]]::new()
         foreach ($row in @($tree.rows)) {
             $cpu = $null; $cpuTotal = $null; $private = $null; $commit = $null; $working = $null; $gpu = Get-GpuMeasurement $gpuRaw $row.ProcessId
@@ -204,16 +239,18 @@ try {
                 }
                 $live.Dispose()
             } catch { }
-            if ($privateMap.ContainsKey($row.ProcessId)) { $private = $privateMap[$row.ProcessId] }
-            $resource = [pscustomobject]@{ group=(Get-ProcessGroup $row $rootIdentity); workingSetBytes=$working
-                privateWorkingSetBytes=$private; privateBytes=$commit; cpuPercent=$cpu
+            if ($null -ne $commit -and $privateMap.ContainsKey($row.ProcessId)) { $private = $privateMap[$row.ProcessId] }
+            if ($null -eq $commit) { $gpu = Get-GpuMeasurement @() $row.ProcessId }
+            $gpuEngine = if ($null -ne $commit -and $gpuEngines.ContainsKey($row.ProcessId)) { $gpuEngines[$row.ProcessId] } else { $null }
+            $resource = [pscustomobject]@{ group=(Get-ProcessGroup $row $rootIdentity); webviewRole=$row.WebViewRole
+                workingSetBytes=$working; privateWorkingSetBytes=$private; privateBytes=$commit; cpuPercent=$cpu
                 gpuDedicatedBytes=$gpu.dedicatedBytes; gpuSharedBytes=$gpu.sharedBytes }
             $resourceRows.Add($resource)
             $processLines.Add([pscustomobject]@{ timestampUtc=$now.ToString('o'); sample=$samples.Count; pid=$row.ProcessId
                 parentPid=$row.ParentProcessId; name=$row.Name; creationUtc=$row.CreationTimeUtc.ToString('o')
-                group=$resource.group; workingSetBytes=$working; privateWorkingSetBytes=$private; privateBytes=$commit
+                group=$resource.group; webviewRole=$row.WebViewRole; workingSetBytes=$working; privateWorkingSetBytes=$private; privateBytes=$commit
                 cpuPercent=$cpu; gpuDedicatedBytes=$gpu.dedicatedBytes; gpuSharedBytes=$gpu.sharedBytes
-                gpuCoverage=$gpu.status })
+                gpuBusiestEnginePercent=$gpuEngine; gpuCoverage=$gpu.status })
             if ($null -ne $cpuTotal) {
                 $previous[$row.IdentityKey] = [pscustomobject]@{ identityKey=$row.IdentityKey; sampleTimeMs=$sampleTime
                     cpuSeconds=$cpuTotal }
@@ -221,7 +258,11 @@ try {
         }
         $aggregates = Get-GroupedResourceAggregates @($resourceRows)
         $total = $aggregates.total
+        $endPhase = Read-Phase $PhaseFile
+        $stablePhase = $phase -and $endPhase -and $phase.tickMs -eq $endPhase.tickMs -and $phase.phase -eq $endPhase.phase
         $sample = [pscustomobject]@{ timestampUtc=$now.ToString('o'); sample=$samples.Count; processCount=$resourceRows.Count
+            phase=$(if ($stablePhase) { $phase.phase }); round=$(if ($stablePhase) { $phase.round })
+            phaseAgeMs=$(if ($stablePhase) { $sampleTime - $phase.tickMs })
             childCount=(@($resourceRows | Where-Object group -ne 'shell').Count); totalWorkingSetBytes=$total.workingSetBytes
             totalPrivateWorkingSetBytes=$total.privateWorkingSetBytes; totalPrivateBytes=$total.privateBytes
             totalCpuPercent=$total.cpuPercent; nonWallpaperPrivateWorkingSetBytes=$aggregates.nonWallpaper.privateWorkingSetBytes
@@ -238,7 +279,7 @@ try {
 }
 
 $sampleArray = @($samples | ForEach-Object { $_ })
-$summary = [ordered]@{ schemaVersion=1; startedUtc=$started.ToString('o'); finishedUtc=[DateTime]::UtcNow.ToString('o')
+$summary = [ordered]@{ schemaVersion=2; startedUtc=$started.ToString('o'); finishedUtc=[DateTime]::UtcNow.ToString('o')
     rootProcessId=$RootProcessId; rootCreationUtc=$rootStart.ToString('o'); status=$status; stopReason=$stopReason
     sampleCount=$samples.Count; sampleIntervalMilliseconds=$SampleMilliseconds
     summary=Get-SummaryStats $sampleArray

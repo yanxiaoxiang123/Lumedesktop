@@ -97,7 +97,7 @@ SelfCheck Runtime(const fs::path& install) {
     if (!problems.empty()) {
         check.status = CheckStatus::Problem;
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
-        check.fix = "多半是安全软件删除或替换了这些文件：把 Lume 安装目录加入安全软件的信任区后重新安装 Lume。"
+        check.fix = "多半是安全软件删除或替换了这些文件：把 Silkdesk 安装目录加入安全软件的信任区后重新安装 Silkdesk。"
                     "若提示缺少 ucrtbase.dll，请运行 Windows 更新。";
     } else if (checked) {
         check.status = CheckStatus::Ok;
@@ -119,7 +119,7 @@ SelfCheck Wallpaper(const fs::path& install) {
         check.status = CheckStatus::Problem;
         check.detail = "缺少";
         for (const auto& item : missing) check.detail += " " + item;
-        check.fix = "安全软件可能拦截或删除了壁纸播放器：把 Lume 安装目录加入信任区后重新安装 Lume。";
+        check.fix = "安全软件可能拦截或删除了壁纸播放器：把 Silkdesk 安装目录加入信任区后重新安装 Silkdesk。";
     }
     return check;
 }
@@ -132,7 +132,7 @@ SelfCheck Helpers(const fs::path& install) {
     if (!fs::is_regular_file(install / L"LumeIconHost.exe", error)) {
         check.status = CheckStatus::Problem;
         check.detail = "缺少 LumeIconHost.exe，图标收纳可能无法显示图标。";
-        check.fix = "请重新安装 Lume，恢复缺失的图标辅助程序。";
+        check.fix = "请重新安装 Silkdesk，恢复缺失的图标辅助程序。";
     }
     return check;
 }
@@ -236,7 +236,7 @@ SelfCheck Taskbar(const fs::path& install, bool transparency = true) {
                 const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
                 if (process) {
                     if (!OwnCore(entry, process) && QueryFullProcessImageNameW(process, 0, path, &size))
-                        found.insert("另一份 Lume 的任务栏核心（" + Utf8(path) + "）");
+                        found.insert("另一份 Silkdesk 的任务栏核心（" + Utf8(path) + "）");
                     CloseHandle(process);
                 }
             }
@@ -252,11 +252,11 @@ SelfCheck Taskbar(const fs::path& install, bool transparency = true) {
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
         if (!unknownFramework.empty()) check.detail += (check.detail.empty() ? "" : "；") + unknownFramework;
         if (missingFramework || !unknownFramework.empty())
-            check.fix += "请重新启用透明任务栏，Lume 会自动补齐所需框架；若仍失败，请导出诊断报告。";
+            check.fix += "请重新启用透明任务栏，Silkdesk 会自动补齐所需框架；若仍失败，请导出诊断报告。";
         if (!found.empty())
             check.fix += "同时只能有一个程序修改任务栏：退出上面列出的程序（或其开机启动）后，重新打开透明任务栏。";
         if (missingCore)
-            check.fix += "请把 Lume 安装目录加入安全软件信任区后重新安装，以恢复缺少的核心文件。";
+            check.fix += "请把 Silkdesk 安装目录加入安全软件信任区后重新安装，以恢复缺少的核心文件。";
     } else if (!listed) {
         check.status = CheckStatus::Unknown;
         check.detail = "无法列出正在运行的程序";
@@ -317,7 +317,7 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         check.fix += error == "foreign-taskbar-service"
             ? "请退出 TranslucentTB 并关闭其开机启动，保存工作后在任务管理器中重新启动 Windows 资源管理器。"
             : error == "core-restart-required"
-            ? "请保存工作后重启 Windows，再启动当前安装的 Lume；不需要反复切换透明开关。"
+            ? "请保存工作后重启 Windows，再启动当前安装的 Silkdesk；不需要反复切换透明开关。"
             : "请导出本地诊断报告，以核对任务栏背景、运行错误和权限信息。";
     } else if (check.status == CheckStatus::Ok) {
         if (flag("applying") || (flag("enabled") && !flag("running"))) {

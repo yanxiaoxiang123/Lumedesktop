@@ -81,6 +81,13 @@ int main() {
     if(!isolated.Initialize(local)){Check(false,"isolate user data and registry before any production path is cached");return 1;}
     const auto path=(root/L"calendar-preferences.json").u8string();
     platform::windows::LocalSettingsFileStore files;
+    // Seed a legacy profile so the path assertions exercise legacy selection,
+    // not the fresh install's fallback beside the test executable.
+    const auto legacy=local/L"Lume";
+    std::filesystem::create_directories(legacy);
+    if(!files.Write((legacy/L"ui-preferences.json").u8string(),"{}")) {
+        Check(false,"seed the isolated legacy profile");return 1;
+    }
     const auto instance=GetModuleHandleW(nullptr);
     int notifications=0,settingsOpened=0;
     {
@@ -90,6 +97,19 @@ int main() {
         Check(Has(session.HandlePage(P::Ready,nullptr),L"\"result\":\"snapshot\""),"ready snapshot");
         Check(!session.HandlePage(P::ClockEnable,nullptr),"clock command is outside calendar boundary");
         Check(Has(session.HandlePage(P::CalendarEnable,nullptr),L"\"saved\":true") && session.Running(),"enable actual native calendar and persist");Pump();
+        {
+            const auto resized=session.HandlePage(ui::ParsePageCommand(L"v1|calendar|scale|120"),nullptr);
+            Check(Has(resized,L"\"saved\":true")&&Has(resized,L"\"width\":480,\"height\":228"),
+                  "scale reply reports the saved dimensions in logical pixels");
+            RECT bounds{};
+            const auto dpi=static_cast<int>(GetDpiForWindow(session.Handle()));
+            Check(dpi>0&&GetWindowRect(session.Handle(),&bounds)&&bounds.right-bounds.left==MulDiv(480,dpi,96)&&
+                  bounds.bottom-bounds.top==MulDiv(228,dpi,96),"native HWND dimensions agree with the scale reply at current DPI");
+            Check(Has(session.HandlePage(P::Ready,nullptr),L"\"width\":480,\"height\":228"),
+                  "ready snapshot retains the confirmed size");
+            Check(Has(session.HandlePage(ui::ParsePageCommand(L"v1|calendar|scale|100"),nullptr),L"\"width\":400,\"height\":190"),
+                  "restore default size for subsequent session checks");
+        }
         {
             const auto material=session.Snapshot().MaterialChoice();
             unsigned requests=0;P selected=P::Invalid;HWND source=nullptr;
@@ -112,9 +132,11 @@ int main() {
         std::string retained;files.Read(path,retained);Check(retained==bytes,"failed write retains main file bytes");
         std::filesystem::remove(blocked);
         HWND owner=Owner();
-        const int notificationsBefore=notifications;
         auto cancelled=Edit(session,owner,P::CalendarTextColor,[&](HWND picker){
             Check(!session.HandlePage(P::CalendarHighlightColor,owner),"modal reentry has no response or second editor");
+            // The modal loop can deliver independent async material updates.
+            // Check only the synchronous notification from this bounds action.
+            const int notificationsBefore=notifications;
             session.HandleNative({calendar::ActionType::Bounds,5,6,600,400});
             Check(notifications==notificationsBefore,"modal bounds cannot acknowledge pending page command");
             SendMessageW(picker,WM_KEYDOWN,VK_ESCAPE,0);

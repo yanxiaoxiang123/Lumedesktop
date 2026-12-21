@@ -212,7 +212,7 @@ struct MusicDesktopControls::Impl {
                 try { callback(action, prefs); } catch (...) {}
             }
         };
-        window = std::make_unique<NativeWidgetWindow>(instance, L"Lume Music",
+        window = std::make_unique<NativeWidgetWindow>(instance, L"Silkdesk Music",
             MusicDesktopControls::Limits, std::move(ports));
     }
     ~Impl() { Shutdown(); }
@@ -293,7 +293,7 @@ struct MusicDesktopControls::Impl {
             L"\u4e0a\u4e00\u9996", state.playing ? L"\u6682\u505c" : L"\u64ad\u653e",
             L"\u4e0b\u4e00\u9996", L"\u64ad\u653e\u8fdb\u5ea6",
             state.title + L"\n" + state.artist};
-        SetWindowTextW(window->Handle(), (L"Lume Music: "+state.title).c_str());
+        SetWindowTextW(window->Handle(), (L"Silkdesk Music: "+state.title).c_str());
         for (UINT_PTR id = 1; id <= 5; ++id) {
             const auto r = id <= 3 ? layout.buttons[id-1] : id == 4 ? layout.timeline :
                 WidgetRect{layout.title.x, layout.title.y, layout.title.width,

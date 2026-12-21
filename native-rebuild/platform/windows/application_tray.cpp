@@ -21,8 +21,11 @@ bool ApplicationTray::AddIcon() {
     NOTIFYICONDATAW icon{};
     icon.cbSize = sizeof(icon); icon.hWnd = window_; icon.uID = 1;
     icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; icon.uCallbackMessage = kTrayMessage;
-    icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_LUME_APP));
-    lstrcpynW(icon.szTip, L"Lume", static_cast<int>(sizeof(icon.szTip)/sizeof(wchar_t)));
+    const auto module = GetModuleHandleW(nullptr);
+    icon.hIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_LUME_APP),
+        IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+    if (!icon.hIcon) icon.hIcon = LoadIconW(module, MAKEINTRESOURCEW(IDI_LUME_APP));
+    lstrcpynW(icon.szTip, L"Silkdesk", static_cast<int>(sizeof(icon.szTip)/sizeof(wchar_t)));
     return Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
 }
 bool ApplicationTray::ShowDiagnosticNotice(bool english) {
@@ -30,7 +33,7 @@ bool ApplicationTray::ShowDiagnosticNotice(bool english) {
     NOTIFYICONDATAW notice{};
     notice.cbSize=sizeof(notice);notice.hWnd=window_;notice.uID=1;
     notice.uFlags=NIF_INFO;notice.dwInfoFlags=NIIF_WARNING;
-    lstrcpynW(notice.szInfoTitle,english?L"Lume diagnostics":L"Lume 诊断提醒",
+    lstrcpynW(notice.szInfoTitle,english?L"Silkdesk diagnostics":L"Silkdesk 诊断提醒",
         static_cast<int>(sizeof(notice.szInfoTitle)/sizeof(wchar_t)));
     lstrcpynW(notice.szInfo,english
         ?L"A desktop effect may not be working. Open Diagnostics & maintenance for details."
@@ -53,7 +56,7 @@ bool ApplicationTray::Create(HINSTANCE instance, std::function<void(TrayAction)>
     heartbeat_ = std::move(heartbeat);
     WNDCLASSW wc{}; wc.hInstance=instance; wc.lpfnWndProc=WindowProc; wc.lpszClassName=kTrayClass;
     if (!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return false;
-    window_=CreateWindowExW(WS_EX_TOOLWINDOW,kTrayClass,L"Lume background",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
+    window_=CreateWindowExW(WS_EX_TOOLWINDOW,kTrayClass,L"Silkdesk background",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
     if (!window_) return false;
     if(heartbeat_)SetTimer(window_,kHeartbeatTimer,5000,nullptr);
     return AddIcon();
@@ -79,7 +82,7 @@ LRESULT CALLBACK ApplicationTray::WindowProc(HWND hwnd,UINT message,WPARAM wpara
         else if(lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
             POINT point{}; GetCursorPos(&point); SetForegroundWindow(hwnd);
             const UINT result=LumeWidgetMenu::ShowItems(hwnd,point,
-                {{L"打开 Lume",1},{L"导出诊断报告",3},{L"",0},{L"退出 Lume",2}},true,LumeWidgetMenu::Scope::Application);
+                {{L"打开 Silkdesk",1},{L"导出诊断报告",3},{L"",0},{L"退出 Silkdesk",2}},true,LumeWidgetMenu::Scope::Application);
             PostMessageW(hwnd,WM_NULL,0,0);
             if (self->handler_) {
                 if (const auto action = MapTrayCommand(result)) self->handler_(*action);

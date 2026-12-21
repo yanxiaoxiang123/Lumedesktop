@@ -208,7 +208,9 @@ int RunControlledPlayer(const std::vector<std::string>& arguments) {
                     properties.update(Json::parse(source));
                 }
                 if (file.filename() == "slow-load.mp4") Sleep(1000);
-                if (file.filename() == "reject.mp4") {
+                std::error_code markerError;
+                const auto rejectLoad = std::filesystem::path(file.wstring() + L".reject-load");
+                if (file.filename() == "reject.mp4" || std::filesystem::remove(rejectLoad, markerError)) {
                     response["error"] = "loading failed";
                 } else if (file.filename() == "mismatch.mp4") {
                     mismatch = true;
@@ -252,9 +254,18 @@ int RunControlledPlayer(const std::vector<std::string>& arguments) {
                 else response["error"] = "property not found";
             } else if (name == "set_property") {
                 if (command.at(1) == "pause") {
-                    if (std::filesystem::u8path(media).filename() == "slow-command.mp4" &&
-                        command.at(2).get<bool>()) Sleep(1000);
-                    pause = command.at(2).get<bool>();
+                    const auto requested = command.at(2).get<bool>();
+                    if (std::filesystem::u8path(media).filename() == "slow-command.mp4" && requested) Sleep(1000);
+                    if (requested && !media.empty() && media.find("http://") != 0) {
+                        const auto root = std::filesystem::u8path(media).parent_path();
+                        const auto delay = root / "delay-pause";
+                        std::error_code markerError;
+                        if (std::filesystem::remove(delay, markerError)) {
+                            std::ofstream(root / "pause-entered") << "entered";
+                            Sleep(1500);
+                        }
+                    }
+                    pause = requested;
                 } else if (properties.contains(command.at(1).get<std::string>()))
                     properties[command.at(1).get<std::string>()] = command.at(2);
                 else response["error"] = "property not found";

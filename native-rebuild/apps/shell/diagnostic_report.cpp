@@ -2,6 +2,7 @@
 #include "apps/shell/resource_snapshot.h"
 #include "apps/shell/self_check.h"
 #include "apps/shell/wallpaper_resource_history.h"
+#include "core/application_settings/json_codec.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/text_util.h"
 
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <cwctype>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -383,7 +385,7 @@ Json ShellEnvironment() {
                     if (!GetModuleFileNameExW(process, handles[i], name, MAX_PATH)) continue;
                     const auto lower = Lower(name);
                     if (lower.rfind(system, 0) == 0) continue;
-                    modules.push_back(Utf8(name));
+                    modules.push_back(fs::path(name).filename().u8string());
                 }
             }
             CloseHandle(process);
@@ -416,7 +418,7 @@ Json RelatedSoftware() {
 }
 
 Json Installation(const fs::path& install) {
-    Json result{{"directory", install.u8string()}};
+    Json result = Json::object();
     for (const auto* name : {L"LumeShell.exe",L"LumeGlass.dll", L"wallpaper-runtime\\mpv.exe", L"WebView2Loader.dll"}) {
         const auto file = install / name;
         std::error_code error;
@@ -522,7 +524,7 @@ CrashRecords CrashEvents() {
     records.truncated=records.truncated||scanned>=MaxScanned||GetTickCount64()-started>=3000;
     const std::string truncated=records.truncated?"Event scan stopped at its time, record or byte budget; absence of a match does not rule out older errors.\r\n":"";
     if (records.rows.empty()) {
-        records.text = records.truncated?truncated:"No Lume, mpv or WebView2 crash or hang records in the last 30 days.\r\n";
+        records.text = records.truncated?truncated:"No Silkdesk, mpv or WebView2 crash or hang records in the last 30 days.\r\n";
         return records;
     }
     for (const auto& row : records.rows) records.text += row + "\r\n";
@@ -561,61 +563,88 @@ std::optional<std::string> ReadShared(const fs::path& file, std::uintmax_t limit
     return result;
 }
 
-bool Private(const std::wstring& lowerName) {
-    for (const auto* word : {L"account", L"credential", L"token", L"cookie", L"password", L"secret", L"location", L"session",
-            L"todo-data", L"todo-history", L"reminder-ledger", L"tools.images"})
-        if (Contains(lowerName, word)) return true;
-    return false;
-}
-// Report-specific allowlist. The migration inventory also contains private
-// stores, so it is deliberately not reused whole here; only diagnostic-safe
-// preference files are eligible.
+// Only stores with a report-specific, field-level projection are eligible.
+// The migration inventory is not an export allowlist.
 std::wstring SettingBaseName(const std::wstring& lowerName) {
     std::wstring name = lowerName;
     const auto instance = name.find(L".instance-");
     if (instance != std::wstring::npos) {
         const auto dot = name.rfind(L".json");
-        if (dot == std::wstring::npos || dot < instance) return {};
+        if (dot == std::wstring::npos || dot + 5 != name.size() || dot <= instance + 10) return {};
         const auto number = name.substr(instance + 10, dot - instance - 10);
         if (number.empty() || number.find_first_not_of(L"0123456789") != std::wstring::npos) return {};
         name = name.substr(0, instance) + L".json";
     }
     return name;
 }
-bool ReportSettingFile(const std::wstring& lowerName) {
+enum class ReportSetting { None, Application, Dock, Weather };
+ReportSetting ReportSettingKind(const std::wstring& lowerName) {
     const auto name = SettingBaseName(lowerName);
-    if (name.empty()) return false;
-    static constexpr std::wstring_view files[]{
-        L"application-settings.json", L"ui-preferences.json", L"glass-settings.json",
-        L"dock-preferences.json", L"organizer-preferences.json",
-        L"desktop-icons-preferences.json", L"taskbar-state.json",
-        L"dynamic-island-preferences.json", L"dynamic-island-preferences-display.json",
-        L"dynamic-island-preferences-notifications.json",
-        L"dynamic-island-preferences-reminder-history.json",
-        L"weather-display.json", L"weather-providers.json",
-        L"calendar-preferences.json", L"performance-preferences.json",
-        L"pomodoro-preferences.json", L"countdown-preferences.json",
-        L"moments-preferences.json", L"spectrum-preferences.json",
-        L"almanac-preferences.json", L"today-todo-preferences.json",
-        L"weather-preferences.json", L"music-widget.json"
-    };
-    for (const auto file : files) if (std::wstring_view(name) == file) return !Private(lowerName);
-    return false;
+    if (name == L"application-settings.json") return ReportSetting::Application;
+    if (name == L"dock-preferences.json") return ReportSetting::Dock;
+    if (name == L"weather-preferences.json") return ReportSetting::Weather;
+    return ReportSetting::None;
 }
-// Application settings store user-selected folders and game paths. Keep only
-// diagnostic-safe preference fields when copying this file into the report.
-std::optional<std::string> SanitizedApplicationSettingsFile(const fs::path& file) {
-    std::error_code error;
-    const auto size = fs::file_size(file, error);
-    if (error || size > MaxSettingBytes) return std::nullopt;
-    const auto raw = ReadShared(file, MaxSettingBytes);
-    if (!raw) return std::nullopt;
-    const auto value = Json::parse(*raw, nullptr, false);
+std::optional<std::string> SettingSummary(ReportSetting kind, const std::string& raw) {
+    Json value;
+    try {
+        if (raw.find('\0') != std::string::npos) return std::nullopt;
+        value = settings::ParseStrictJson<16>(raw);
+    } catch (const std::exception&) { return std::nullopt; }
     if (!value.is_object()) return std::nullopt;
-    Json safe = value;
-    for (const auto* key : {"wallpaperDirectory", "dataDirectory", "pendingDataDirectory", "gamePrograms"})
-        safe.erase(key);
-    return safe.dump(2, ' ', false, Json::error_handler_t::replace);
+    Json safe = Json::object();
+    const auto flags = [](Json& out, const Json& in, std::initializer_list<const char*> fields) {
+        for (const auto* field : fields) {
+            const auto it = in.find(field);
+            if (it != in.end() && it->is_boolean()) out[field] = *it;
+        }
+    };
+    const auto integer = [](Json& out, const Json& in, const char* field, int minValue, int maxValue) {
+        const auto it = in.find(field);
+        if (it != in.end() && it->is_number_integer() && *it >= minValue && *it <= maxValue) out[field] = *it;
+    };
+    const auto choice = [](Json& out, const Json& in, const char* field, std::initializer_list<const char*> allowed) {
+        const auto it = in.find(field);
+        if (it != in.end() && it->is_string())
+            for (const auto* option : allowed) if (*it == option) { out[field] = option; break; }
+    };
+    switch (kind) {
+    case ReportSetting::Application: {
+        integer(safe, value, "version", 1, 6);
+        flags(safe, value, {"autostart", "balancedMode"});
+        integer(safe, value, "interfaceScale", 50, 75);
+        choice(safe, value, "language", {"zh-CN", "zh-TW", "en"});
+        choice(safe, value, "uiTheme", {"dark-violet", "light-blue"});
+        const auto policy = value.find("performanceSettings");
+        application_settings::Preferences::PerformanceSettings validated;
+        if (policy != value.end() && application_settings::detail::DecodePerformanceSettings(*policy, validated))
+            safe["performanceSettings"] = *policy;
+        break;
+    }
+    case ReportSetting::Dock:
+        integer(safe, value, "version", 1, 1);
+        flags(safe, value, {"enabled", "frosted", "transparent", "acrylic", "reflection", "animation",
+                            "showRunning", "runningPreview", "lumeVisible", "summonEnabled"});
+        choice(safe, value, "summonMode", {"shortcut", "edge"});
+        for (const auto* field : {"pinned", "added", "collections"}) {
+            const auto it = value.find(field);
+            if (it != value.end() && it->is_array()) safe[std::string(field) + "Count"] = it->size();
+        }
+        break;
+    case ReportSetting::Weather: {
+        integer(safe, value, "style", 1, 4);
+        const auto window = value.find("window");
+        if (window != value.end() && window->is_object()) {
+            Json display = Json::object();
+            flags(display, *window, {"enabled", "locked", "transparent", "acrylic", "frosted"});
+            if (!display.empty()) safe["window"] = std::move(display);
+        }
+        break;
+    }
+    default: break;
+    }
+    if (safe.empty()) return std::nullopt;
+    return safe.dump(2);
 }
 // Explicit legacy logs written beside settings by old builds.
 bool ReportLegacyLog(const std::wstring& lowerName) {
@@ -777,7 +806,7 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
                     const std::vector<std::string>& crashes, const std::vector<std::string>& skipped,
                     const std::vector<SelfCheck>& checks, bool report, std::size_t skippedOmitted = 0) {
     std::string text;
-    text += std::string(report ? "Lume 诊断报告" : "Lume 诊断信息") + "\r\n生成时间: " + Now() + "\r\nLume 版本: " + input.version + "\r\n";
+    text += std::string(report ? "Silkdesk 诊断报告" : "Silkdesk 诊断信息") + "\r\n生成时间: " + Now() + "\r\nSilkdesk 版本: " + input.version + "\r\n";
     const auto& os = system["windows"];
     // Windows 11 keeps "Windows 10" in ProductName; the build tells them apart.
     auto product = os.value("productName", std::string{});
@@ -815,7 +844,7 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
     if (!report) {
         text += "\r\n日志位置: " + input.logDirectory.u8string() + "\r\n";
         if (!input.note.empty()) text += "\r\n用户描述: " + input.note + "\r\n";
-        text += "\r\n可在 Lume 设置 > 本地诊断报告 中生成 ZIP 文件，保存到桌面。\r\n";
+        text += "\r\n可在 Silkdesk 设置 > 本地诊断报告 中生成 ZIP 文件，保存到桌面。\r\n";
         return text;
     }
     if (!skipped.empty()) {
@@ -836,24 +865,25 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
             "  每手势仅写一条汇总，无图标路径、名称或原始坐标；日志约 1 MiB 轮转，保留当前与上一份。\r\n"
             "  processes.json 是导出时单点快照；显存 coverage=unavailable 表示未采集到，不代表占用为零。\r\n";
     text += "\r\n动态壁纸长时间占用的采集方法:\r\n"
-            "  本版本运行时每分钟记录一次 Lume 拥有的壁纸进程 CPU、内存、显存及播放状态，无需额外开启采集。\r\n"
+            "  本版本运行时每分钟记录一次 Silkdesk 拥有的壁纸进程 CPU、内存、显存及播放状态，无需额外开启采集。\r\n"
             "  持续记录最近 72 小时，轮转文件总量上限 8 MiB；数据多时实际保留时段可能更短。\r\n"
             "  出现整夜占用升高、游戏退出或息屏恢复后停住时，请在设置的本地诊断报告页生成报告，并注明异常的大致时间。\r\n"
             "  wallpaper-resource-summary.txt / .json 汇总记录时段、异常时间、峰值与变化、进程更换和播放器重建线索；CSV 可按时间核对。\r\n"
             "  显存计数仅作辅助分析，缺测不是零；占用升高或一次计数不能单独判定泄漏。\r\n"
-            "  历史用于归因 Lume 壁纸进程占用，不能单独证明动态壁纸导致全机异常。旧版本未记录的时段不会凭空补出历史。\r\n"
+            "  历史用于归因 Silkdesk 壁纸进程占用，不能单独证明动态壁纸导致全机异常。旧版本未记录的时段不会凭空补出历史。\r\n"
             "  诊断 ZIP 自动保留最多 5 份、总量不超过 160 MiB，成功生成新包后清理最旧的自有报告；解压目录和其他文件不会清理。\r\n";
     text += "\r\n文件说明:\r\n"
             "  system.json      系统、显卡、显示器、外观与任务栏环境\r\n"
-            "  processes.json   Lume 进程树（内存、显存、命令行）\r\n"
+            "  processes.json   Silkdesk 进程树（进程名、内存与显存）\r\n"
             "  modules.json     各组件当前诊断字段（不含壁纸库、标题、路径等私有内容）\r\n"
             "  wallpaper-resources.jsonl / .csv  脱敏的壁纸资源历史与表格\r\n"
             "  wallpaper-resource-summary.txt / .json  壁纸资源历史摘要与采集覆盖情况\r\n"
-            "  logs/            Lume 运行日志（错误时间线、退出码、内存心跳）\r\n"
+            "  logs/            Silkdesk 运行日志（错误时间线、退出码、内存心跳）\r\n"
             "  logs/launchpad-frames*.log  启动台打开与图标拖动汇总（新版才有拖动数据）\r\n"
-            "  crashes/         Lume 崩溃转储\r\n"
+            "  crashes/         Silkdesk 崩溃转储\r\n"
             "  windows-events.txt / wer/  Windows 记录的崩溃与无响应\r\n"
-            "  settings/        白名单内的组件偏好设置（不含账号、位置、待办与无关文件）\r\n";
+            "  settings/        应用、Dock 与天气的偏好摘要（不含原始设置文件、本机路径、城市或坐标）\r\n"
+            "  分享前请检查运行日志、Windows 事件、崩溃转储和用户描述，这些内容仍可能包含本机信息。\r\n";
     return text;
 }
 
@@ -881,7 +911,7 @@ std::string DiagnosticText(const DiagnosticReportInput& input) {
         for (const auto& problem : Problems(input.modules)) problems.push_back(problem);
         return Summary(input, system, problems, 0, CrashEvents().rows, {}, RunSelfChecks(input.installDirectory, input.modules), false);
     } catch (const std::exception& error) {
-        return std::string("Lume ") + input.version + " 诊断信息生成失败: " + error.what();
+        return std::string("Silkdesk ") + input.version + " 诊断信息生成失败: " + error.what();
     }
 }
 
@@ -959,21 +989,15 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
             for (const auto& entry : fs::directory_iterator(input.dataDirectory, error)) {
                 if (!entry.is_regular_file(error)) continue;
                 const auto name = Lower(entry.path().filename().wstring());
-                if (Private(name)) continue;
-                if (ReportSettingFile(name)) {
-                    const auto archiveName = "settings/" + entry.path().filename().u8string();
-                    if (SettingBaseName(name) == L"application-settings.json") {
-                        std::error_code sizeError;
-                        const auto size = fs::file_size(entry.path(), sizeError);
-                        if (sizeError) continue;
-                        if (entries.size() >= MaxReportEntries - 1) { budget.Skip(archiveName + " (条目数量上限)"); continue; }
-                        if (size > MaxSettingBytes) { budget.Skip(archiveName + " (" + std::to_string(size >> 10) + " KB)"); continue; }
-                        auto safe = SanitizedApplicationSettingsFile(entry.path());
-                        if (!safe) continue;
-                        if (safe->size() > budget.remaining) { budget.Skip(archiveName + " (" + std::to_string(safe->size() >> 10) + " KB)"); continue; }
-                        budget.Charge(safe->size());
-                        entries.push_back({archiveName, std::move(*safe), WriteTime(entry.path())});
-                    } else AddFile(entries, budget, entry.path(), archiveName, MaxSettingBytes);
+                const auto kind = ReportSettingKind(name);
+                if (kind != ReportSetting::None) {
+                    const auto archiveName = "settings/" + Utf8(name);
+                    const auto size = entry.file_size(error);
+                    if (error) continue;
+                    if (size > MaxSettingBytes) { budget.Skip(archiveName + " (" + std::to_string(size >> 10) + " KB)"); continue; }
+                    const auto raw = ReadShared(entry.path(), MaxSettingBytes);
+                    if (!raw || raw->size() != size) continue;
+                    if (auto safe = SettingSummary(kind, *raw)) add(archiveName, std::move(*safe));
                 } else if (ReportLegacyLog(name)) {
                     // Explicit historical logs only; arbitrary .json/.log files
                     // in a user-chosen folder never enter the report.

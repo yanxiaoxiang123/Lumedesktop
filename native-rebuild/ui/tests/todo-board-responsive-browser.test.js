@@ -22,6 +22,9 @@ function fixture({language,page}){
       });
       if(command?.scope!=='todo-board')return;
       const {scope,action,requestId}=command;
+      if(action==='complete'||action==='restore'){
+        const task=tasks.find(item=>item.id===command.id);if(task)task.completed=action==='complete';
+      }
       queueMicrotask(()=>emit(state(action==='snapshot'?'snapshot':'applied','',requestId)));
     },
   }};
@@ -68,7 +71,7 @@ test('to-do board date entry remains reachable at medium widths and narrow colum
           await add.click();
           const form=board.locator('[data-tb-form]');await form.waitFor({state:'visible'});
           assert.equal(await form.locator('[data-tb-field="date"]').inputValue(),'2026-11-05',`${width}: editor uses selected date`);
-          await form.locator('[data-tb-close]').first().click();await form.waitFor({state:'hidden'});
+          await tab.keyboard.press('Escape');await form.waitFor({state:'hidden'});
           assert.deepEqual(errors,[]);
         }finally{await tab.close();}
       }
@@ -91,9 +94,14 @@ test('to-do board date entry remains reachable at medium widths and narrow colum
         const form=board.locator('[data-tb-form]');await form.waitFor({state:'visible'});
         assert.equal(await form.locator('[data-tb-field="date"]').evaluate(node=>node===document.activeElement),true);
         await tab.keyboard.press('Escape');await form.waitFor({state:'hidden'});
-        // Date entry opens and Escape closes it.
+        // Date entry opens and Escape closes it; toggling from the agenda keeps
+        // keyboard focus on the same agenda checkbox after the host refresh.
         const toggle=board.locator('[data-tb-date-toggle]');await toggle.click();
         await board.locator('.tb-side').waitFor({state:'visible'});
+        await board.locator('.tb-agenda [data-tb-toggle="a"]').focus();
+        await board.locator('.tb-agenda [data-tb-toggle="a"]').click();
+        await tab.waitForFunction(()=>document.querySelector('.tb-agenda [data-tb-toggle="a"]')?.getAttribute('aria-checked')==='true');
+        assert.equal(await tab.evaluate(()=>document.activeElement?.closest('.tb-agenda')?.querySelector('[data-tb-toggle="a"]')===document.activeElement),true);
         await tab.keyboard.press('Escape');
         await board.locator('.tb-side').waitFor({state:'hidden'});
         assert.equal(await tab.evaluate(()=>document.activeElement?.hasAttribute('data-tb-date-toggle')),true);

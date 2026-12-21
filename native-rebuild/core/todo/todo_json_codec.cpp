@@ -388,7 +388,7 @@ Error TodoJsonCodec::Operation(const TaskRecord &task, const std::string &id, bo
                          {"type", deleted ? "delete" : "upsert"},
                          {"task", WriteTask(task)},
                          {"createdAt", now}},
-                    output);
+                    output, MaxBytes);
     } catch (const std::exception &) {
         return Error::InvalidJson;
     }

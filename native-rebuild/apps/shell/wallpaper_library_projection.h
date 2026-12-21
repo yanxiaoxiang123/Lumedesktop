@@ -36,11 +36,12 @@ public:
     Prepared Prepare(bool active,bool fullPendingView,bool deltaPendingView);
     void Reset();
     void ApplyPendingCards(std::shared_ptr<CardFiles>& cardFiles);
+    // Actor thread only: serialize the latest prepared records.
+    std::shared_ptr<const std::string> SerializeCached();
 private:
     std::string LibraryItemJson(const lume::wallpaper::LibraryEntry& entry,bool missing)const;
     static bool CardEligible(const lume::wallpaper::LibraryEntry& entry,bool missing);
     std::pair<std::shared_ptr<const std::string>,std::shared_ptr<CardFiles>> BuildFull();
-    std::shared_ptr<const std::string> SerializeCached();
     std::shared_ptr<const std::string> SerializePendingDelta()const;
     bool ProcessDirty();
     const lume::wallpaper::Library& library_;

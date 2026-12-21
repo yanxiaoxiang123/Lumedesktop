@@ -313,10 +313,12 @@ int main() {
     fs::create_directories(logs / L"crashes");
     fs::create_directories(out);
     Write(data / L"dock-preferences.json", R"({"enabled":true})");
+    Write(data / L"application-settings.json",
+          R"({"version":6,"language":"zh-CN","wallpaperDirectory":"C:\\Users\\PRIVATE-USER\\Wallpapers","gamePrograms":["C:\\PRIVATE-GAME\\game.exe"]})");
     Write(data / L"account-session.json", R"({"token":"SECRET-TOKEN"})");
     Write(data / L"weather-location.json", R"({"city":"PRIVATE-CITY"})");
     Write(logs / L"crashes" / L"LumeShell-1.dmp", "MDMP-fake");
-    Write(data / L"huge-preferences.json", std::string(600 * 1024, 'x'));
+    Write(data / L"glass-settings.json", std::string(600 * 1024, 'x'));
     Write(logs / L"crashes" / L"LumeShell-0.dmp", std::string(17u << 20, 'd'));
     const auto frameLog = logs / L"launchpad-frames.log";
     Write(frameLog, std::string(1u << 20, 'r'));
@@ -359,6 +361,10 @@ int main() {
     input.modules = {{"taskbar-state", {{"type", "taskbar-state"}, {"error", "core-start"}}},
                      {"dock-state", {{"type", "dock-state"}, {"error", ""}, {"materialStatus", "ready"}}},
                      {"performance-state",{{"materialStatus","transparent-fallback"},{"error",""}}},
+                     {"application-settings-state",{{"type","app-settings-state"},{"dataDirectory","C:\\Users\\PRIVATE-USER\\Data"},
+                         {"wallpaperDirectory","C:\\Users\\PRIVATE-USER\\Wallpapers"},
+                         {"pendingDataDirectory","D:\\PRIVATE-PENDING"},
+                         {"gamePrograms",nlohmann::json::array({"C:\\PRIVATE-GAME\\game.exe"})},{"language","zh-CN"}}},
                      {"wallpaper-state",{{"loadStatus","loaded"},{"error",""},{"library",nlohmann::json::array({{{"id","PRIVATE-MEDIA-ID"},{"title","PRIVATE-WALLPAPER-TITLE"}}})}}}};
     auto deniedModules = input.modules;
     deniedModules["taskbar-state"] = {{"error", "core-access-denied"}, {"enabled", true}, {"running", false},
@@ -384,7 +390,7 @@ int main() {
     Check(zip.size() > 22 && zip.compare(0, 4, "PK\x03\x04") == 0 && zip.find("PK\x05\x06") != std::string::npos, "zip structure");
     for (const auto* name : {"system.json", "processes.json", "modules.json", "windows-events.txt", "logs/lume.log",
                              "logs/launchpad-frames.log", "logs/launchpad-frames.1.log","logs/material.log","logs/material.1.log",
-                             "settings/dock-preferences.json", "crashes/LumeShell-1.dmp", "wallpaper-resources.jsonl",
+                             "settings/dock-preferences.json", "settings/application-settings.json", "crashes/LumeShell-1.dmp", "wallpaper-resources.jsonl",
                              "wallpaper-resources.csv", "wallpaper-resource-summary.txt", "wallpaper-resource-summary.json"})
         Check(Has(zip, name), name);
     Check(Has(zip,"MATERIAL-ROTATED-EVIDENCE")&&Has(zip,"hr=0x80070005")&&Has(zip,"LumeGlass.dll"),
@@ -394,13 +400,17 @@ int main() {
     Check(!Has(zip, "dock-state: "), "healthy module not listed as a problem");
     Check(Has(zip,"performance-state: materialStatus=transparent-fallback")&&!Has(zip,"wallpaper-state: "),
           "summary exposes real material fallback without treating a healthy local library as a fault");
-    Check(!Has(zip, std::string(4096, 'x')) && Has(zip, "settings/huge-preferences.json (600 KB)"), "oversized settings file left out and named");
+    Check(!Has(zip, std::string(4096, 'x')) && Has(zip, "settings/glass-settings.json (600 KB)"), "oversized settings file left out and named");
     Check(!Has(zip, std::string(4096, 'd')) && Has(zip, "crashes/LumeShell-0.dmp (17408 KB)") && zip.size() < (32u << 20), "oversized dump left out, report under the cap");
     Check(!Has(zip, "SECRET-TOKEN") && !Has(zip, "PRIVATE-CITY"), "account and location excluded");
     Check(!Has(zip, "UNRELATED-JSON") && !Has(zip, "UNRELATED-LOG") && !Has(zip, "settings/sample-notebook") && !Has(zip, "logs/sample-notebook"),
           "unrelated files in the user data directory never enter the report");
     Check(!Has(zip, "PRIVATE-MEDIA-ID") && !Has(zip, "PRIVATE-WALLPAPER-TITLE") && !Has(zip, "\"library\""),
           "module snapshot omits wallpaper library titles and media identifiers");
+    Check(!Has(zip, "PRIVATE-USER") && !Has(zip, "PRIVATE-GAME") && !Has(zip, "PRIVATE-PENDING"),
+          "module snapshot and application settings omit user folders and game paths");
+    Check(Has(ZipPart(zip, "settings/application-settings.json"), "zh-CN"),
+          "sanitized application settings retain non-private preference fields");
     Check(Has(zip, "TRACE-NEW-DATA") && !Has(zip, "TRACE-LEGACY-DUPLICATE"),
           "report includes current and rotated drag data without duplicate names");
     Check(Has(zip, "启动台图标拖动卡顿的采集方法") && Has(zip, "同一格附近") && Has(zip, "slow_frame_gaps") &&

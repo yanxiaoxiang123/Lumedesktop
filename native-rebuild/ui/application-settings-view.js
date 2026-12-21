@@ -305,12 +305,12 @@ function syncPath(root,key,path,t) {
   code.closest('.application-settings__copy').querySelector('[data-copy-status]').hidden=true;
 }
 
-export function revealSettingsTab(root) {
+export function revealSettingsTab(root,{reveal=true}={}) {
   const links=root.querySelector('.application-settings__nav .settings-side-nav__links');
   const active=links?.querySelector('button[aria-current="page"]');
   if(!links)return;
   const nav=links.closest('.application-settings__nav');
-  if(active&&links.clientWidth) {
+  if(reveal&&active&&links.clientWidth) {
     const linkRect=links.getBoundingClientRect(),activeRect=active.getBoundingClientRect();
     if(activeRect.left<linkRect.left)links.scrollLeft-=linkRect.left-activeRect.left+8;
     else if(activeRect.right>linkRect.right)links.scrollLeft+=activeRect.right-linkRect.right+8;

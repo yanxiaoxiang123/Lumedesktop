@@ -147,7 +147,7 @@ struct WallpaperSession::Impl {
         // State() can materialize the full text lazily, once per revision.
         bool libraryBuilt=false;
         bool libraryStale=false;
-        bool librarySerializing=false;
+
         std::wstring Encode(bool includeLibrary,bool includeDelta) const {
             if(!metadata)return {};
             const bool full=includeLibrary&&library;
@@ -167,9 +167,9 @@ struct WallpaperSession::Impl {
             return Wide(text);
         }
     };
-    Published published{nullptr,nullptr,nullptr,false,false,false,false,false};
+    Published published{};
     mutable std::condition_variable lazyCv;
-    std::thread::id actorThreadId;
+    bool actorExited=false;
     // Manager-page snapshot state is independent from runtime playback state.
     // The UI thread updates these atomics; the actor builds/releases snapshots.
     std::atomic<bool> managerActive{true},managerReset{false};
@@ -549,50 +549,32 @@ struct WallpaperSession::Impl {
     // State() is actually inspected after an incremental update. The page
     // notification path never calls this; it only sends the delta. Repeated
     // reads of the same revision reuse the cached immutable buffer.
-    void EnsureLibrarySnapshot()const {
-        auto* self=const_cast<Impl*>(this);
-        std::unique_lock<std::mutex> lock(snapshotMutex);
-        if(!published.libraryBuilt||!published.libraryStale||published.library)return;
-        if(actorThreadId==std::this_thread::get_id()){
-            auto full=const_cast<WallpaperLibraryProjection&>(libraryProjection).SerializeCached();
+    // A read must not count as a page command or cause an extra notification.
+    void MaterializeRequestedLibrary() {
+        {
+            std::lock_guard lock(snapshotMutex);
+            if(!snapshotRequested)return;
+            snapshotRequested=false;
+            if(!published.libraryStale)return;
+        }
+        auto full=libraryProjection.SerializeCached();
+        std::lock_guard lock(snapshotMutex);
+        if(published.libraryStale){
             published.library=std::move(full);
             published.libraryStale=false;
-            return;
-        }
-        if(published.librarySerializing){
-            lazyCv.wait(lock,[&]{return !published.libraryBuilt||!published.libraryStale||!published.librarySerializing;});
-            return;
-        }
-        published.librarySerializing=true;
-        lock.unlock();
-        const bool queued=self->Enqueue([self]{
-            auto full=self->libraryProjection.SerializeCached();
-            {
-                std::lock_guard<std::mutex> guard(self->snapshotMutex);
-                if(self->published.libraryBuilt){
-                    self->published.library=std::move(full);
-                    self->published.libraryStale=false;
-                }
-                self->published.librarySerializing=false;
-            }
-            self->lazyCv.notify_all();
-        });
-        if(!queued){
-            lock.lock();
-            published.librarySerializing=false;
             lazyCv.notify_all();
-            return;
         }
-        lock.lock();
-        lazyCv.wait(lock,[&]{return !published.libraryBuilt||!published.libraryStale||!published.librarySerializing;});
     }
-    std::wstring Snapshot()const {
-        const_cast<Impl*>(this)->EnsureLibrarySnapshot();
-        Published ready;
-        {
-            std::lock_guard<std::mutex> lock(snapshotMutex);
-            ready=published;
+    bool snapshotRequested=false;
+    std::wstring Snapshot() {
+        std::unique_lock lock(snapshotMutex);
+        while(published.libraryStale&&!actorExited&&!stopping){
+            snapshotRequested=true;
+            SetEvent(wake);
+            lazyCv.wait(lock);
         }
+        const auto ready=published;
+        lock.unlock();
         return ready.Encode(true,false);
     }
     std::wstring MetadataSnapshot()const {
@@ -729,6 +711,7 @@ struct WallpaperSession::Impl {
                 if(publishFull) {
                     published.library.swap(nextFull);
                     published.libraryBuilt=true;
+                    lazyCv.notify_all();
                     published.libraryStale=false;
                     published.delta.reset();
                     published.libraryFullPending=true;
@@ -1225,7 +1208,7 @@ struct WallpaperSession::Impl {
         importWorker.Join();
     }
     void RunActor() {
-        actorThreadId=std::this_thread::get_id();
+
         const auto historyDirectory=!options.verification?diag::Directory():
             options.verificationParent?fs::u8path(options.verificationResourceHistoryDirectory):fs::path{};
         if(!historyDirectory.empty())try{resourceMonitor=std::make_unique<WallpaperResourceMonitor>(historyDirectory,
@@ -1290,6 +1273,7 @@ struct WallpaperSession::Impl {
                 }
             }
             for(auto& job:pending){if(stopping)break;job.run();--pendingCommands;}
+            MaterializeRequestedLibrary();
             if(rejected.exchange(false)&&!stopping){error="WALLPAPER_BUSY";Publish();}
             if(!stopping) {
                 ReactToPageState();
@@ -1349,6 +1333,8 @@ struct WallpaperSession::Impl {
                 std::lock_guard<std::mutex> lock(queueMutex);
                 CancelPerformanceRequests();
             }
+            {std::lock_guard guard(snapshotMutex);actorExited=true;}
+            lazyCv.notify_all();
             SetEvent(actorFinished);
         });}catch(...){Shutdown();return false;}
         return true;

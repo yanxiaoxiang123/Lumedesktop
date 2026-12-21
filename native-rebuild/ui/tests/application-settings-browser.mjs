@@ -174,6 +174,12 @@ async function testRecoveryAndReports(browser,origin,errors) {
   });
   await page.evaluate(()=>harness.navigate('general'));
   assert.equal(await page.locator('.application-settings__nav nav').evaluate(node=>node.scrollLeft),0);
+  await page.evaluate(()=>harness.navigate('about'));
+  await page.waitForFunction(()=>document.querySelector('.application-settings__nav nav').scrollLeft>0);
+  await page.locator('.application-settings__nav nav').evaluate(node=>{node.scrollLeft=0;});
+  await page.waitForTimeout(120);
+  assert.equal(await page.locator('.application-settings__nav nav').evaluate(node=>node.scrollLeft),0,
+    'manual category scrolling is not snapped back to the active tab');
   await page.setViewportSize({width:680,height:560});
   await back.click();await back.waitFor({state:'detached'});
   await page.close();

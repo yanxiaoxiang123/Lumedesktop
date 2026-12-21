@@ -369,6 +369,12 @@ export function mountTodoBoards(root,{bridge,notify=()=>{}}={}){
           `<div class="tb-agenda__empty">${icon.empty}<p>${t('这一天还没有安排','Nothing planned for this day')}</p>${data.writable?`<button type="button" class="tb-soft" data-tb-new-day="${s.selected}">${t('添加任务','Add task')}</button>`:''}</div>`}
       </div>`;
     if(markup!==s.sideMarkup){s.sideMarkup=markup;side.innerHTML=markup;}
+    if(s.sideFocus){
+      const focus=s.sideFocus;s.sideFocus=null;
+      const toggle=[...side.querySelectorAll('[data-tb-toggle]')].find(node=>node.dataset.tbToggle===focus.id);
+      const target=toggle&&!toggle.disabled?toggle:side.querySelector(`[data-tb-day="${focus.day||''}"]`);
+      target?.focus({preventScroll:true});
+    }
   }
   function renderHead(board,s,projection){
     const counts=projection.counts||{open:0,completed:0,all:0,today:0,week:0,overdue:0};
@@ -553,7 +559,10 @@ export function mountTodoBoards(root,{bridge,notify=()=>{}}={}){
     else if(d.tbDateToggle!==undefined){s.dateOpen=!s.dateOpen;renderHead(board,s,viewOf(board));if(!s.dateOpen)board.querySelector('[data-tb-date-toggle]')?.focus({preventScroll:true});}
     else if(d.tbDateClose!==undefined){s.dateOpen=false;renderHead(board,s,viewOf(board));board.querySelector('[data-tb-date-toggle]')?.focus({preventScroll:true});}
     else if(d.tbCheck!==undefined){send('snapshot');}
-    else if(d.tbToggle){const task=taskOf(d.tbToggle);if(task){s.columnsMarkup=s.sideMarkup=null;const all=[...board.querySelectorAll('[data-tb-card]')].map(node=>node.dataset.tbCard),at=all.indexOf(task.id);s.focusAfter={id:task.id,order:[...all.slice(at+1),...all.slice(0,Math.max(0,at)).reverse()]};target.setAttribute('aria-checked',String(!task.completed));target.closest('.tb-card,li')?.classList.toggle('is-done',!task.completed);
+    else if(d.tbToggle){const task=taskOf(d.tbToggle);if(task){s.columnsMarkup=s.sideMarkup=null;
+      if(target.closest('.tb-agenda')){s.focusAfter=null;s.sideFocus={id:task.id,day:s.selected};}
+      else{const all=[...board.querySelectorAll('[data-tb-card]')].map(node=>node.dataset.tbCard),at=all.indexOf(task.id);s.sideFocus=null;s.focusAfter={id:task.id,order:[...all.slice(at+1),...all.slice(0,Math.max(0,at)).reverse()]};}
+      target.setAttribute('aria-checked',String(!task.completed));target.closest('.tb-card,li')?.classList.toggle('is-done',!task.completed);
       setTimeout(()=>send(task.completed?'restore':'complete',{id:task.id}),180);}}
     else if(d.tbEdit){const task=taskOf(d.tbEdit);if(task)openSheet(board,draftOf(task,today()));}
     else if(d.tbReschedule){const task=taskOf(d.tbReschedule);if(task)openSheet(board,draftOf(task,today()),{focusField:'date'});}
@@ -598,6 +607,7 @@ export function mountTodoBoards(root,{bridge,notify=()=>{}}={}){
   const onKey=event=>{
     const board=boardOf(event.target);if(!board)return;const s=stateOf(board);
     if(event.key!=='Escape')return;
+    if(s.sheet||event.target.closest?.('[data-tb-sheet]'))return;
     if(s.dateOpen){s.dateOpen=false;refresh(board);board.querySelector('[data-tb-date-toggle]')?.focus({preventScroll:true});event.stopPropagation();}
     else if(s.adding&&!s.quickPending){s.adding=null;refresh(board);event.stopPropagation();}
   };

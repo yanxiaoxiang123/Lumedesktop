@@ -289,6 +289,7 @@ ManifestData ReadManifest(const std::string& root, const fs::path& path, bool jo
 }
 }
 
+namespace {
 // Save-time validation only needs to know whether the old manifest is a safe
 // recovery source and keep its raw bytes for the backup copy. Parse one record
 // at a time with the exact same checks so a full JSON tree and entry vector do

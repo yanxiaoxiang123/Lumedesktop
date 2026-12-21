@@ -570,16 +570,21 @@ bool Private(const std::wstring& lowerName) {
 // Report-specific allowlist. The migration inventory also contains private
 // stores, so it is deliberately not reused whole here; only diagnostic-safe
 // preference files are eligible.
-bool ReportSettingFile(const std::wstring& lowerName) {
+std::wstring SettingBaseName(const std::wstring& lowerName) {
     std::wstring name = lowerName;
     const auto instance = name.find(L".instance-");
     if (instance != std::wstring::npos) {
         const auto dot = name.rfind(L".json");
-        if (dot == std::wstring::npos || dot < instance) return false;
+        if (dot == std::wstring::npos || dot < instance) return {};
         const auto number = name.substr(instance + 10, dot - instance - 10);
-        if (number.empty() || number.find_first_not_of(L"0123456789") != std::wstring::npos) return false;
+        if (number.empty() || number.find_first_not_of(L"0123456789") != std::wstring::npos) return {};
         name = name.substr(0, instance) + L".json";
     }
+    return name;
+}
+bool ReportSettingFile(const std::wstring& lowerName) {
+    const auto name = SettingBaseName(lowerName);
+    if (name.empty()) return false;
     static constexpr std::wstring_view files[]{
         L"application-settings.json", L"ui-preferences.json", L"glass-settings.json",
         L"dock-preferences.json", L"organizer-preferences.json",
@@ -597,6 +602,21 @@ bool ReportSettingFile(const std::wstring& lowerName) {
     for (const auto file : files) if (std::wstring_view(name) == file) return !Private(lowerName);
     return false;
 }
+// Application settings store user-selected folders and game paths. Keep only
+// diagnostic-safe preference fields when copying this file into the report.
+std::optional<std::string> SanitizedApplicationSettingsFile(const fs::path& file) {
+    std::error_code error;
+    const auto size = fs::file_size(file, error);
+    if (error || size > MaxSettingBytes) return std::nullopt;
+    const auto raw = ReadShared(file, MaxSettingBytes);
+    if (!raw) return std::nullopt;
+    const auto value = Json::parse(*raw, nullptr, false);
+    if (!value.is_object()) return std::nullopt;
+    Json safe = value;
+    for (const auto* key : {"wallpaperDirectory", "dataDirectory", "pendingDataDirectory", "gamePrograms"})
+        safe.erase(key);
+    return safe.dump(2, ' ', false, Json::error_handler_t::replace);
+}
 // Explicit legacy logs written beside settings by old builds.
 bool ReportLegacyLog(const std::wstring& lowerName) {
     return lowerName == L"launchpad-frames.log" || lowerName == L"launchpad-frames.1.log";
@@ -605,7 +625,8 @@ Json SanitizeModuleValue(const Json& value) {
     static const std::set<std::string> denied{
         "library", "libraryDelta", "title", "artist", "album", "artwork", "url", "path",
         "thumbnail", "fileName", "file", "mediaId", "name", "city", "location", "locations",
-        "tools", "items", "entries", "history", "note", "description", "lyrics", "cover"
+        "tools", "items", "entries", "history", "note", "description", "lyrics", "cover",
+        "dataDirectory", "wallpaperDirectory", "pendingDataDirectory", "gamePrograms"
     };
     if (value.is_object()) {
         Json out = Json::object();
@@ -940,7 +961,19 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
                 const auto name = Lower(entry.path().filename().wstring());
                 if (Private(name)) continue;
                 if (ReportSettingFile(name)) {
-                    AddFile(entries, budget, entry.path(), "settings/" + entry.path().filename().u8string(), MaxSettingBytes);
+                    const auto archiveName = "settings/" + entry.path().filename().u8string();
+                    if (SettingBaseName(name) == L"application-settings.json") {
+                        std::error_code sizeError;
+                        const auto size = fs::file_size(entry.path(), sizeError);
+                        if (sizeError) continue;
+                        if (entries.size() >= MaxReportEntries - 1) { budget.Skip(archiveName + " (条目数量上限)"); continue; }
+                        if (size > MaxSettingBytes) { budget.Skip(archiveName + " (" + std::to_string(size >> 10) + " KB)"); continue; }
+                        auto safe = SanitizedApplicationSettingsFile(entry.path());
+                        if (!safe) continue;
+                        if (safe->size() > budget.remaining) { budget.Skip(archiveName + " (" + std::to_string(safe->size() >> 10) + " KB)"); continue; }
+                        budget.Charge(safe->size());
+                        entries.push_back({archiveName, std::move(*safe), WriteTime(entry.path())});
+                    } else AddFile(entries, budget, entry.path(), archiveName, MaxSettingBytes);
                 } else if (ReportLegacyLog(name)) {
                     // Explicit historical logs only; arbitrary .json/.log files
                     // in a user-chosen folder never enter the report.

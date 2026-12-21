@@ -43,7 +43,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   const tabObserver=doc.defaultView.ResizeObserver && new doc.defaultView.ResizeObserver(()=>revealSettingsTab(root));
   tabObserver?.observe($('.settings-side-nav__links'));
   const navLinks=$('.application-settings__nav .settings-side-nav__links');
-  const onNavScroll=()=>revealSettingsTab(root);
+  const onNavScroll=()=>revealSettingsTab(root,{reveal:false});
   navLinks?.addEventListener('scroll',onNavScroll,{passive:true});
   if(state.busy&&settingsStore.hasConfirmed)saveCheck.begin();
   // 脱离文档或 display:none 后浏览器会把 scrollTop 读成 0，不能用它覆盖离开前的位置。

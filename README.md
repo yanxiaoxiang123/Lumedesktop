@@ -2,6 +2,12 @@
 
 Silkdesk 是基于 [Lume Desktop 1.1.7](https://github.com/HloongDev/Lumedesktop/tree/a0435a714804e553391f0d1aa25cfaed06e42820) 的 Windows x64 桌面定制分支。它保留桌面组件、Dock、灵动岛和任务栏美化，把壁纸管理改为使用本机文件。打开管理窗口即可进入「桌面美化」，无需登录 Lume 账号。
 
+[![Silkdesk 演示：关闭管理窗口后的内存变化、Dock、灵动岛与桌面组件](showcase/silkdesk-preview.webp)](https://raw.githubusercontent.com/yanxiaoxiang123/Lumedesktop/main/showcase/silkdesk.mp4)
+
+**[▶ 观看有声完整版（32.5 秒 · 1080p）](https://raw.githubusercontent.com/yanxiaoxiang123/Lumedesktop/main/showcase/silkdesk.mp4)**
+
+短片记录了两次关窗前后的内存变化，也展示了 Dock、灵动岛和桌面组件。Silkdesk 0.0.5 在本机首次关闭管理窗口（「关于」页）后，进程树私有提交量中位数从 **323.55 MiB 降至 6.94 MiB**，降幅约 **97.9%**。测试时未启用组件、Dock 和动态壁纸。
+
 [0.0.6 对应源码](https://github.com/yanxiaoxiang123/Lumedesktop/tree/84344169549d858706a3254a5ffe8d0e1fa84ef7) · [构建说明](BUILDING.md) · [更新记录](CHANGELOG.md) · [第三方许可](THIRD-PARTY.md)
 
 > **版本说明：** Silkdesk 独立编号，0.0.6 是这个分支的版本，并非上游的降级包。当前 Windows 安装包仅供本机验收，尚未公开分发。仓库中的 [SOURCE-REVISION.txt](SOURCE-REVISION.txt) 记录上游导出信息；复现本版请使用上面的源码提交。

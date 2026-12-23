@@ -4,9 +4,9 @@ Silkdesk 是基于 [Lume Desktop 1.1.7](https://github.com/HloongDev/Lumedesktop
 
 [![Silkdesk 演示：关闭管理窗口后的内存变化、Dock、灵动岛与桌面组件](showcase/silkdesk-preview.webp)](https://raw.githubusercontent.com/yanxiaoxiang123/Lumedesktop/main/showcase/silkdesk.mp4)
 
-**[▶ 观看有声完整版（32.5 秒 · 1080p）](https://raw.githubusercontent.com/yanxiaoxiang123/Lumedesktop/main/showcase/silkdesk.mp4)**
+**[↓ 下载有声完整版（32.5 秒 · 1080p · 26.8 MB）](https://raw.githubusercontent.com/yanxiaoxiang123/Lumedesktop/main/showcase/silkdesk.mp4)**
 
-短片记录了两次关窗前后的内存变化，也展示了 Dock、灵动岛和桌面组件。Silkdesk 0.0.5 在本机首次关闭管理窗口（「关于」页）后，进程树私有提交量中位数从 **323.55 MiB 降至 6.94 MiB**，降幅约 **97.9%**。测试时未启用组件、Dock 和动态壁纸。
+短片展示了两次关窗实测，以及 Dock、灵动岛和桌面组件的交互。首次关闭「关于」页所在的管理窗口后，进程树私有提交量中位数从 **323.55 MiB 降至 6.94 MiB**，下降约 **97.9%**。本机测试使用 Silkdesk 0.0.5，未启用组件、Dock 和动态壁纸。
 
 [0.0.6 对应源码](https://github.com/yanxiaoxiang123/Lumedesktop/tree/84344169549d858706a3254a5ffe8d0e1fa84ef7) · [构建说明](BUILDING.md) · [更新记录](CHANGELOG.md) · [第三方许可](THIRD-PARTY.md)
 
